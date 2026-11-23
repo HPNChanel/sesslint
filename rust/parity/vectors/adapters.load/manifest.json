@@ -4,6 +4,6 @@
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "load_py_sha256": "7347f2916d1d76169b872825f25d4a4dceff7eccc30a9957ba39f13f7ae87e43",
   "vector_count": 5,
-  "vectors_sha256": "7c92a94df242bc9fe4ffe85d6159e9d7c9939433fd3858f3fc8b76f1b864e843",
+  "vectors_sha256": "388fb685002674b9c0078f773ea7b5fb2805e853ee946dfc7b51dcc0e33756b1",
   "generator": "rust/parity/vectors/adapters.load/generate"
 }

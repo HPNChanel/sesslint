@@ -3,12 +3,9 @@
   "module": "sesslint.adapters.codex_rollout",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "codex_rollout_py_sha256": "b6c87bb5d5d761d24dbc4df2170dd05bfe73c4ba3b4ffffb553f1e9a5e462be7",
-  "codex_rollout_rs_sha256": "9a3e89f6f251cbc4349039ff434216afc495c06e9ad6491e407acd24230850fd",
+  "codex_rollout_rs_sha256": "5760e896d279d327fee284bf18cc34dd748a342c08f237b79cbc3905a4f377a5",
   "known_parity_gaps": [
-    "GAP-codex-secret-scan-tracker: load_codex_rollout with a supplied SecretScanTracker stops at sesslint.checks.hygiene.SecretScanTracker. Rust returns that seam before path, size, or SQLite handling.",
-    "GAP-codex-session-envelope: load_codex_rollout_session on success would build sesslint.canonical.Session. Rust stops at Session and does not read events into an envelope.",
-    "GAP-codex-content-hash: _process_jsonl_line and successful envelope classification stop at sesslint._canonical_codec.payload_content_hash before appending events the pin would emit.",
-    "GAP-codex-finding-fingerprint: loader gates that call make_finding in the pin stop at sesslint.determinism.canonical_json_bytes when the fingerprint is omitted. Findings are not appended."
+    "GAP-codex-secret-scan-tracker: load_codex_rollout with a supplied SecretScanTracker stops at sesslint.checks.hygiene.SecretScanTracker. Rust returns that seam before path, size, or SQLite handling. SecretScanTracker lives in checks and cannot be constructed from adapters."
   ],
   "vectors": [
     {
@@ -438,7 +435,12 @@
           "finding_codes": []
         },
         "rust_assertion": {
-          "mode": "gap_content_hash"
+          "mode": "loaded",
+          "event_count": 1,
+          "findings": [],
+          "event_id": "sesslint:synthetic:codex_rollout:1:4985f3f9",
+          "content_hash": "sha256:4e39f6abbcad26773d2c437a612edabf718470a12eff99e85219db8ed64441fb",
+          "source_record_hash": "sha256:b4f23976bfd3c3b5ed3e2f6b7d6a43c64cce0f45dc1b2a7031ab8af004356b4b"
         }
       }
     },
@@ -477,7 +479,9 @@
           "finding_codes": []
         },
         "rust_assertion": {
-          "mode": "gap_tail_finalize"
+          "mode": "loaded",
+          "event_count": 0,
+          "findings": []
         }
       }
     },
@@ -499,8 +503,18 @@
           ]
         },
         "rust_assertion": {
-          "mode": "gap_finding_fingerprint",
-          "gate": "sqlite"
+          "mode": "loaded",
+          "event_count": 0,
+          "findings": [
+            {
+              "code": "SL001",
+              "fingerprint": "303b11c2f3e9f3fb",
+              "related_ids": [],
+              "evidence": {
+                "reason": "refused_live_db"
+              }
+            }
+          ]
         }
       }
     },
@@ -523,8 +537,19 @@
           ]
         },
         "rust_assertion": {
-          "mode": "gap_finding_fingerprint",
-          "gate": "size"
+          "mode": "loaded",
+          "event_count": 0,
+          "findings": [
+            {
+              "code": "SL001",
+              "fingerprint": "519c198be1a6bb5e",
+              "related_ids": [],
+              "evidence": {
+                "reason": "size_limit_exceeded",
+                "limit": 8
+              }
+            }
+          ]
         }
       }
     },
@@ -546,8 +571,20 @@
           ]
         },
         "rust_assertion": {
-          "mode": "gap_finding_fingerprint",
-          "gate": "malformed"
+          "mode": "loaded",
+          "event_count": 0,
+          "findings": [
+            {
+              "code": "SL001",
+              "fingerprint": "2bc03c4975d1602c",
+              "related_ids": [],
+              "evidence": {
+                "byte_offset": 0,
+                "byte_end": 19,
+                "record_ordinal": 1
+              }
+            }
+          ]
         }
       }
     },
@@ -603,8 +640,20 @@
           ]
         },
         "rust_assertion": {
-          "mode": "gap_finding_fingerprint",
-          "gate": "line"
+          "mode": "loaded",
+          "event_count": 0,
+          "findings": [
+            {
+              "code": "SL001",
+              "fingerprint": "6c6b70b39239f900",
+              "related_ids": [],
+              "evidence": {
+                "byte_offset": 0,
+                "byte_end": 2,
+                "record_ordinal": 1
+              }
+            }
+          ]
         }
       }
     },
@@ -625,7 +674,15 @@
           "session_id": "codex-rollout-session"
         },
         "rust_assertion": {
-          "mode": "gap_session_envelope"
+          "mode": "loaded",
+          "event_count": 1,
+          "findings": [],
+          "event_id": "sess-syn-parity",
+          "content_hash": "sha256:4bd061b1c4cc26fbecaa52faa94a2aed9f342e19e0ea651f4e4bc756c49503e1",
+          "source_record_hash": "sha256:a6710c80df97b0ff0d6b624dc8e3558f495ab8a4961ac04c5af2b921d5a55f1e",
+          "session_id": "codex-rollout-session",
+          "created_at": "2026-09-17T10:00:00Z",
+          "schema_version": "sesslint.session/v1"
         }
       }
     },

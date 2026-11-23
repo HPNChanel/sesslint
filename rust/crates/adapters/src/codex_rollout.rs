@@ -478,7 +478,6 @@ use model::codes::{Repairability, Severity, SL301, SL302};
 use model::errors::{AdapterError, FindingError};
 use model::finding::{
     make_finding, Finding, MakeFindingInput, PyValue as FindingValue, SourceLine, SourceRef,
-    FINGERPRINT_CODEC_UNAVAILABLE,
 };
 
 use crate::openai_agents::{
@@ -693,7 +692,7 @@ pub fn _check_version(
     path_str: &str,
     line_number: i64,
     rec_id: Option<&str>,
-    findings: &[Finding],
+    findings: &mut Vec<Finding>,
     source_metadata: &mut SourceMetadata,
     seen_version_sl301: bool,
     byte_offset: Option<i64>,
@@ -724,11 +723,13 @@ pub fn _check_version(
         let version_norm = normalize_version(&version_raw);
         if !supported_version(&version_norm) && !seen_version_sl301 {
             let evidence = version_evidence(VersionText::Scalar(&version_raw), &coordinates);
-            return Err(refuse_version(path_str, line_number, &rec_id_str, evidence));
+            findings.push(refuse_version(path_str, line_number, &rec_id_str, evidence)?);
+            return Ok(true);
         }
     } else if !seen_version_sl301 {
         let evidence = version_evidence(VersionText::InvalidType, &coordinates);
-        return Err(refuse_version(path_str, line_number, &rec_id_str, evidence));
+        findings.push(refuse_version(path_str, line_number, &rec_id_str, evidence)?);
+        return Ok(true);
     }
     Ok(seen_version_sl301)
 }
@@ -758,19 +759,20 @@ pub fn _emit_sl302(
     field_path: &str,
     type_value: &MetaValue,
     coord_ev: &[(&str, FindingValue)],
-    findings: &[Finding],
+    findings: &mut Vec<Finding>,
 ) -> Result<(), FindingError> {
-    let _unchanged = findings.len();
     let evidence = sl302_evidence(field_path, type_value, rec_id, coord_ev);
     let source = SourceRef::try_new(path_str, Some(SourceLine::Int(line_number)), Some(rec_id))?;
-    Err(omitted_fingerprint(
+    let finding = omitted_fingerprint(
         SL302,
         Severity::Error,
         Repairability::Manual,
         UNKNOWN_CRITICAL_TEMPLATE,
         source,
         evidence,
-    ))
+    )?;
+    findings.push(finding);
+    Ok(())
 }
 
 /// Normalize a tool input into a canonical payload.
@@ -1148,23 +1150,22 @@ fn refuse_version(
     line_number: i64,
     record_id: &str,
     evidence: FindingValue,
-) -> CheckVersionError {
-    let source = match SourceRef::try_new(
+) -> Result<Finding, CheckVersionError> {
+    let source = SourceRef::try_new(
         path_str,
         Some(SourceLine::Int(line_number)),
         Some(record_id),
-    ) {
-        Ok(source) => source,
-        Err(error) => return CheckVersionError::Finding(error),
-    };
-    CheckVersionError::Finding(omitted_fingerprint(
+    )
+    .map_err(CheckVersionError::Finding)?;
+    omitted_fingerprint(
         SL301,
         Severity::Error,
         Repairability::Unsupported,
         UNSUPPORTED_VERSION_TEMPLATE,
         source,
         evidence,
-    ))
+    )
+    .map_err(CheckVersionError::Finding)
 }
 
 fn omitted_fingerprint(
@@ -1174,8 +1175,8 @@ fn omitted_fingerprint(
     message_template: &str,
     source: SourceRef,
     evidence: FindingValue,
-) -> FindingError {
-    match make_finding(&MakeFindingInput {
+) -> Result<Finding, FindingError> {
+    make_finding(&MakeFindingInput {
         code: FindingValue::string(code),
         severity: FindingValue::severity(severity),
         repairability: FindingValue::repairability(repairability),
@@ -1191,10 +1192,7 @@ fn omitted_fingerprint(
         profile_version: None,
         ordinal: None,
         context: None,
-    }) {
-        Err(error) => error,
-        Ok(_finding) => FindingError::new(FINGERPRINT_CODEC_UNAVAILABLE),
-    }
+    })
 }
 
 fn copied_mapping(map: &MapValue) -> Result<MapValue, ToolInputError> {
@@ -1346,7 +1344,7 @@ mod rollout_record_tests {
     };
     use crate::safe_value::{safe_discriminator, PyValue};
     use crate::synthetic::{synthetic_event_id, SyntheticIdCollisionGuard};
-    use model::codes::{Repairability, Severity};
+    use model::codes::{Repairability, Severity, SL301, SL302};
     use model::finding::{
         Finding, FindingInput, SourceLine, SourceRef, FINGERPRINT_CODEC_UNAVAILABLE, SCHEMA_VERSION,
     };
@@ -1631,7 +1629,7 @@ mod rollout_record_tests {
     #[test]
     fn supported_versions_store_raw_text_and_skip_make_finding() {
         let kept = sample_finding();
-        let findings = [kept.clone()];
+        let mut findings = vec![kept.clone()];
         for version in ["1", "1.0", "1.0.0", "codex-rollout-v1"] {
             let mut meta = SourceMetadata::new();
             let flag = _check_version(
@@ -1639,7 +1637,7 @@ mod rollout_record_tests {
                 "session.jsonl",
                 0,
                 Some("evt"),
-                &findings,
+                &mut findings,
                 &mut meta,
                 false,
                 None,
@@ -1658,7 +1656,7 @@ mod rollout_record_tests {
             "session.jsonl",
             4,
             Some("evt"),
-            &[],
+            &mut Vec::new(),
             &mut marked,
             false,
             None,
@@ -1677,7 +1675,7 @@ mod rollout_record_tests {
             "session.jsonl",
             1,
             Some("evt"),
-            &[],
+            &mut Vec::new(),
             &mut upper,
             true,
             None,
@@ -1695,7 +1693,7 @@ mod rollout_record_tests {
             "session.jsonl",
             1,
             Some("evt"),
-            &[],
+            &mut Vec::new(),
             &mut number,
             false,
             None,
@@ -1713,7 +1711,7 @@ mod rollout_record_tests {
             "session.jsonl",
             1,
             Some("evt"),
-            &[],
+            &mut Vec::new(),
             &mut one,
             false,
             None,
@@ -1738,7 +1736,7 @@ mod rollout_record_tests {
             "session.jsonl",
             1,
             None,
-            &[],
+            &mut Vec::new(),
             &mut meta,
             false,
             Some(i64::MIN),
@@ -1752,18 +1750,26 @@ mod rollout_record_tests {
         assert!(guard.seen_synthetic_ids().is_empty());
     }
 
+    fn assert_one_code(findings: &[Finding], code: &str) {
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].code(), code);
+        let fingerprint = findings[0].fingerprint();
+        assert_eq!(fingerprint.len(), 16);
+        assert!(fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
     #[test]
-    fn bool_is_not_an_int_and_stops_at_the_codec() {
+    fn bool_is_not_an_int_and_appends_sl301() {
         let kept = sample_finding();
-        let findings = [kept.clone()];
         for sample in [MetaValue::Bool(true), MetaValue::Bool(false)] {
             let mut meta = SourceMetadata::new();
-            let err = _check_version(
+            let mut findings = vec![kept.clone()];
+            let flag = _check_version(
                 &sample,
                 "session.jsonl",
                 2,
                 Some("evt"),
-                &findings,
+                &mut findings,
                 &mut meta,
                 false,
                 Some(4),
@@ -1771,21 +1777,22 @@ mod rollout_record_tests {
                 Some(0),
                 None,
             )
-            .expect_err("bool");
-            assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
-            assert_eq!(err.message(), FINGERPRINT_CODEC_UNAVAILABLE);
-            assert!(matches!(err, CheckVersionError::Finding(_)));
+            .expect("bool");
+            assert!(flag);
             assert_eq!(stored_raw(&meta), None);
             assert_eq!(findings[0], kept);
+            assert_eq!(findings[1].code(), SL301);
+            assert_eq!(findings[1].fingerprint().len(), 16);
         }
 
         let mut zero = SourceMetadata::new();
-        let err = _check_version(
+        let mut zero_findings = Vec::new();
+        let flag = _check_version(
             &MetaValue::Int(0),
             "session.jsonl",
             2,
             Some("evt"),
-            &[],
+            &mut zero_findings,
             &mut zero,
             false,
             None,
@@ -1793,17 +1800,19 @@ mod rollout_record_tests {
             None,
             None,
         )
-        .expect_err("zero");
-        assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
+        .expect("zero");
+        assert!(flag);
         assert_eq!(stored_raw(&zero), Some("0"));
+        assert_one_code(&zero_findings, SL301);
 
         let mut negative = SourceMetadata::new();
-        let err = _check_version(
+        let mut negative_findings = Vec::new();
+        let flag = _check_version(
             &MetaValue::float(-0.0),
             "session.jsonl",
             2,
             Some("evt"),
-            &[],
+            &mut negative_findings,
             &mut negative,
             false,
             None,
@@ -1811,13 +1820,14 @@ mod rollout_record_tests {
             None,
             None,
         )
-        .expect_err("negzero");
+        .expect("negzero");
+        assert!(flag);
         assert_eq!(stored_raw(&negative), Some("-0.0"));
-        assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
+        assert_one_code(&negative_findings, SL301);
     }
 
     #[test]
-    fn other_invalid_types_do_not_store_raw_or_append() {
+    fn other_invalid_types_append_sl301_without_version_raw() {
         let samples = [
             MetaValue::Bytes(2),
             MetaValue::List(vec![MetaValue::Int(1)]),
@@ -1831,12 +1841,13 @@ mod rollout_record_tests {
         ];
         for sample in &samples {
             let mut meta = SourceMetadata::new();
-            let err = _check_version(
+            let mut findings = Vec::new();
+            let flag = _check_version(
                 sample,
                 "session.jsonl",
                 3,
                 Some("evt"),
-                &[],
+                &mut findings,
                 &mut meta,
                 false,
                 None,
@@ -1844,22 +1855,24 @@ mod rollout_record_tests {
                 None,
                 None,
             )
-            .expect_err("invalid");
-            assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
+            .expect("invalid");
+            assert!(flag);
             assert_eq!(stored_raw(&meta), None);
+            assert_one_code(&findings, SL301);
         }
     }
 
     #[test]
-    fn unsupported_scalar_mints_registers_and_stops_before_append() {
+    fn unsupported_scalar_mints_registers_and_appends_sl301() {
         let mut meta = SourceMetadata::new();
         let mut guard = SyntheticIdCollisionGuard::new();
-        let err = _check_version(
+        let mut findings = Vec::new();
+        let flag = _check_version(
             &MetaValue::Str("  V99 ".to_owned()),
             "session.jsonl",
             3,
             None,
-            &[],
+            &mut findings,
             &mut meta,
             false,
             Some(4),
@@ -1867,13 +1880,14 @@ mod rollout_record_tests {
             Some(2),
             Some(&mut guard),
         )
-        .expect_err("unsupported");
-        assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
+        .expect("unsupported");
+        assert!(flag);
         assert_eq!(stored_raw(&meta), Some("V99"));
         assert_eq!(normalize_version("V99"), "99");
         let expected = synthetic_event_id("codex_rollout", 2, "session.jsonl", 5);
         assert!(guard.seen_synthetic_ids().contains(&expected));
         assert_eq!(guard.seen_synthetic_ids().len(), 1);
+        assert_one_code(&findings, SL301);
     }
 
     #[test]
@@ -1885,7 +1899,7 @@ mod rollout_record_tests {
             "session.jsonl",
             1,
             None,
-            &[],
+            &mut Vec::new(),
             &mut meta,
             true,
             None,
@@ -1904,7 +1918,7 @@ mod rollout_record_tests {
             "session.jsonl",
             1,
             Some("evt"),
-            &[],
+            &mut Vec::new(),
             &mut flagged,
             true,
             None,
@@ -1920,12 +1934,13 @@ mod rollout_record_tests {
     #[test]
     fn empty_string_is_a_scalar_and_a_bad_line_is_not_the_codec() {
         let mut meta = SourceMetadata::new();
-        let err = _check_version(
+        let mut findings = Vec::new();
+        let flag = _check_version(
             &MetaValue::Str("   ".to_owned()),
             "session.jsonl",
             1,
             Some("evt"),
-            &[],
+            &mut findings,
             &mut meta,
             false,
             None,
@@ -1933,9 +1948,10 @@ mod rollout_record_tests {
             None,
             None,
         )
-        .expect_err("blank");
+        .expect("blank");
+        assert!(flag);
         assert_eq!(stored_raw(&meta), Some(""));
-        assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
+        assert_one_code(&findings, SL301);
 
         let mut lined = SourceMetadata::new();
         let err = _check_version(
@@ -1943,7 +1959,7 @@ mod rollout_record_tests {
             "session.jsonl",
             0,
             Some("evt"),
-            &[],
+            &mut Vec::new(),
             &mut lined,
             false,
             None,
@@ -1962,7 +1978,7 @@ mod rollout_record_tests {
             "",
             1,
             Some("evt"),
-            &[],
+            &mut Vec::new(),
             &mut blank_bool,
             false,
             None,
@@ -1985,7 +2001,7 @@ mod rollout_record_tests {
             "session.jsonl",
             1,
             None,
-            &[],
+            &mut Vec::new(),
             &mut meta,
             false,
             Some(i64::MIN),
@@ -2006,7 +2022,7 @@ mod rollout_record_tests {
             "session.jsonl",
             1,
             Some("evt"),
-            &[],
+            &mut Vec::new(),
             &mut kept,
             false,
             Some(i64::MIN),
@@ -2028,7 +2044,7 @@ mod rollout_record_tests {
             "session.jsonl",
             1,
             None,
-            &[],
+            &mut Vec::new(),
             &mut missed,
             false,
             Some(10),
@@ -2045,12 +2061,13 @@ mod rollout_record_tests {
 
         let mut negative = SourceMetadata::new();
         let mut guard = SyntheticIdCollisionGuard::new();
-        let err = _check_version(
+        let mut findings = Vec::new();
+        let flag = _check_version(
             &MetaValue::Str("99".to_owned()),
             "session.jsonl",
             1,
             None,
-            &[],
+            &mut findings,
             &mut negative,
             false,
             Some(10),
@@ -2058,8 +2075,9 @@ mod rollout_record_tests {
             None,
             Some(&mut guard),
         )
-        .expect_err("negative span");
-        assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
+        .expect("negative span");
+        assert!(flag);
+        assert_one_code(&findings, SL301);
         let expected = synthetic_event_id("codex_rollout", 0, "session.jsonl", -7);
         assert!(guard.seen_synthetic_ids().contains(&expected));
     }
@@ -2125,23 +2143,24 @@ mod rollout_record_tests {
     }
 
     #[test]
-    fn emit_sl302_stops_at_the_codec_and_does_not_append() {
+    fn emit_sl302_appends_the_finding() {
         let kept = sample_finding();
-        let findings = [kept.clone()];
-        let err = _emit_sl302(
+        let mut findings = vec![kept.clone()];
+        _emit_sl302(
             "session.jsonl",
             2,
             "evt",
             "type",
             &MetaValue::Bool(true),
             &[("record_ordinal", FindingValue::int(0))],
-            &findings,
+            &mut findings,
         )
-        .expect_err("codec");
-        assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
-        assert_eq!(err.message(), FINGERPRINT_CODEC_UNAVAILABLE);
+        .expect("finding");
         assert_eq!(findings[0], kept);
+        assert_eq!(findings[1].code(), SL302);
+        assert_eq!(findings[1].fingerprint().len(), 16);
 
+        let mut rejected = Vec::new();
         let err = _emit_sl302(
             "session.jsonl",
             0,
@@ -2149,11 +2168,12 @@ mod rollout_record_tests {
             "type",
             &MetaValue::Str("weird_item".to_owned()),
             &[],
-            &[],
+            &mut rejected,
         )
         .expect_err("line");
         assert_ne!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
         assert!(err.to_string().contains("SourceRef.line"));
+        assert!(rejected.is_empty());
 
         let err = _emit_sl302(
             "session.jsonl",
@@ -2162,11 +2182,12 @@ mod rollout_record_tests {
             "payload.type",
             &MetaValue::Str("weird_item".to_owned()),
             &[],
-            &[],
+            &mut rejected,
         )
         .expect_err("record");
         assert!(err.to_string().contains("record_id"));
         assert_ne!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
+        assert!(rejected.is_empty());
     }
 
     #[test]
@@ -2403,7 +2424,6 @@ use crate::drift::DriftTracker;
 use crate::links::{extract_links, Link, ObjectValue};
 use crate::metadata::{has_semantic_fields, MetadataKey, MetadataValue, UnknownMetadataTracker};
 use crate::openai_agents::STR_UNRENDERED;
-use crate::synthetic::CheckEventError;
 
 const EVENTS_LEN_OUTSIDE_I64: &str = "len(events) does not fit in i64";
 
@@ -2448,8 +2468,6 @@ pub enum ProcessRolloutRecordError {
     ContentHash(CanonicalUnavailable),
     /// `canonical_bytes` for `source_record_hash` failed.
     RecordHash(CanonicalUnavailable),
-    /// `check_event` failed after a record hash was actually produced.
-    CheckEvent(CheckEventError),
 }
 
 impl ProcessRolloutRecordError {
@@ -2468,7 +2486,6 @@ impl ProcessRolloutRecordError {
             Self::Count => GUARDIAN_LEN_OUTSIDE_I64,
             Self::LinkShape => LINK_SHAPE,
             Self::ContentHash(error) | Self::RecordHash(error) => error.message(),
-            Self::CheckEvent(error) => error.message(),
         }
     }
 }
@@ -2487,7 +2504,6 @@ impl Error for ProcessRolloutRecordError {
             Self::Finding(error) => Some(error),
             Self::ToolInput(error) => Some(error),
             Self::ContentHash(error) | Self::RecordHash(error) => Some(error),
-            Self::CheckEvent(error) => Some(error),
             Self::SeqIndex
             | Self::CanonicalLen
             | Self::Unrendered
@@ -2705,24 +2721,49 @@ pub fn _process_rollout_record(
 }
 
 fn canonical_payload_len(envelope: &MapValue) -> Result<i64, ProcessRolloutRecordError> {
-    match canonical_bytes(envelope) {
+    match envelope_canonical_bytes(envelope) {
         Err(_unavailable) => Ok(0),
         Ok(bytes) => i64::try_from(bytes.len()).map_err(|_| ProcessRolloutRecordError::CanonicalLen),
     }
 }
 
-/// `source_record_hash` from the uncaught [`canonical_bytes`] call.
+/// `source_record_hash` from [`model::canonical::canonical_bytes`].
 ///
-/// Both arms return [`ProcessRolloutRecordError::RecordHash`]. The Display is
-/// `sesslint._canonical_codec.canonical_json_bytes is not available`. The
-/// bytes are not passed to sha256.
+/// Python: `sha256:{hashlib.sha256(canonical_bytes(envelope)).hexdigest()}`.
+/// `canonical_bytes` is the hash-domain encoding (`newline=False`). A
+/// non-string key or a value the codec cannot encode is
+/// [`ProcessRolloutRecordError::RecordHash`].
 fn source_record_hash(envelope: &MapValue) -> Result<String, ProcessRolloutRecordError> {
-    match canonical_bytes(envelope) {
-        Err(error) => Err(ProcessRolloutRecordError::RecordHash(error)),
-        Ok(_bytes) => Err(ProcessRolloutRecordError::RecordHash(
-            CanonicalUnavailable::canonical_json_bytes(),
-        )),
+    let bytes =
+        envelope_canonical_bytes(envelope).map_err(ProcessRolloutRecordError::RecordHash)?;
+    Ok(prefixed_sha256(&bytes))
+}
+
+/// Canonical bytes of a string-key envelope. Non-string keys fail closed.
+fn envelope_canonical_bytes(envelope: &MapValue) -> Result<Vec<u8>, CanonicalUnavailable> {
+    if envelope
+        .entries
+        .iter()
+        .any(|(key, _)| !matches!(key, MapKey::Str(_)))
+    {
+        return Err(CanonicalUnavailable::canonical_json_bytes());
     }
+    let payload = meta_to_payload(&MetaValue::Map(envelope.clone()))
+        .map_err(|_| CanonicalUnavailable::canonical_json_bytes())?;
+    canonical_bytes(&payload)
+}
+
+fn prefixed_sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(7 + digest.len() * 2);
+    out.push_str("sha256:");
+    for byte in digest {
+        out.push(char::from(HEX[usize::from(byte >> 4)]));
+        out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    out
 }
 
 fn finish_record(
@@ -2771,12 +2812,12 @@ fn finish_record(
     event.source_adapter = Some("codex-rollout".to_owned());
     event.side_effects = side_effects;
     event.extra_fields = extra_node;
-    events.push(event);
     if let Some(guard) = guard {
         guard
-            .check_event()
-            .map_err(ProcessRolloutRecordError::CheckEvent)?;
+            .check_event(&event, None)
+            .map_err(ProcessRolloutRecordError::Collision)?;
     }
+    events.push(event);
     Ok((seen, ordinal_out))
 }
 
@@ -3547,7 +3588,7 @@ fn mark_reasoning(codex: &mut MapValue, payload: &MapValue) {
 fn reject_payload_critical(
     payload: &MetaValue,
     loc: &RecordLoc<'_>,
-    findings: &[Finding],
+    findings: &mut Vec<Finding>,
 ) -> Result<(), ProcessRolloutRecordError> {
     let MetaValue::Map(map) = payload else {
         return Ok(());
@@ -3559,7 +3600,7 @@ fn reject_unknown_critical(
     map: &MapValue,
     known: &[&str],
     loc: &RecordLoc<'_>,
-    findings: &[Finding],
+    findings: &mut Vec<Finding>,
 ) -> Result<(), ProcessRolloutRecordError> {
     for key in sorted_string_keys(map)? {
         if !is_unknown_critical(&key, known) {
@@ -3614,7 +3655,7 @@ fn emit_at(
     loc: &RecordLoc<'_>,
     field_path: &str,
     type_value: &MetaValue,
-    findings: &[Finding],
+    findings: &mut Vec<Finding>,
 ) -> Result<(), ProcessRolloutRecordError> {
     _emit_sl302(
         loc.path_str,
@@ -3979,10 +4020,7 @@ mod process_rollout_tests {
         MapKey, MapValue, MetaValue, SourceMetadata, STRICT_JSON_DECODE_UNAVAILABLE, STR_UNRENDERED,
     };
     use crate::synthetic::{synthetic_event_id, SyntheticIdCollisionGuard};
-    use model::canonical::{
-        compute_content_hash, Payload, SessionEvent, CANONICAL_JSON_BYTES_UNAVAILABLE,
-        PAYLOAD_CONTENT_HASH_UNAVAILABLE,
-    };
+    use model::canonical::SessionEvent;
     use model::codes::{Repairability, Severity};
     use model::finding::PyValue as FindingValue;
     use model::finding::{
@@ -4095,29 +4133,6 @@ mod process_rollout_tests {
         .expect("finding")
     }
 
-    fn record_hash_seam(err: &ProcessRolloutRecordError) {
-        assert!(matches!(err, ProcessRolloutRecordError::RecordHash(_)));
-        assert_eq!(err.to_string(), CANONICAL_JSON_BYTES_UNAVAILABLE);
-        assert_ne!(err.to_string(), PAYLOAD_CONTENT_HASH_UNAVAILABLE);
-        assert!(!err.to_string().contains("sha256"));
-        assert_ne!(
-            err.to_string(),
-            "sesslint.canonical.SessionEvent is not available"
-        );
-    }
-
-    fn version_seam(err: &ProcessRolloutRecordError) {
-        assert!(matches!(err, ProcessRolloutRecordError::Version(_)));
-        assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
-        assert!(!err.to_string().contains("sha256"));
-    }
-
-    fn finding_seam(err: &ProcessRolloutRecordError) {
-        assert!(matches!(err, ProcessRolloutRecordError::Finding(_)));
-        assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
-        assert!(!err.to_string().contains("sha256"));
-    }
-
     fn raw(meta: &SourceMetadata) -> Option<&str> {
         match meta.get("version_raw") {
             Some(MetaValue::Str(text)) => Some(text.as_str()),
@@ -4166,27 +4181,27 @@ mod process_rollout_tests {
     fn first_canonical_failure_continues_until_the_content_hash() {
         let envelope = empty_payload("event_msg");
         let mut held = bag();
-        let err = run(&mut held, &envelope, input(), None, None).unwrap_err();
-        record_hash_seam(&err);
-        let empty = Payload::map(Vec::new());
-        assert_eq!(
-            compute_content_hash(&empty).expect("empty payload digest"),
-            "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
-        );
-        assert_eq!(canonical_payload_len(&envelope).expect("len"), 0);
-        let expected = synthetic_event_id("codex_rollout", 0, PATH, 0);
+        let len = canonical_payload_len(&envelope).expect("len");
+        assert!(len > 0);
+        run(&mut held, &envelope, input(), None, None).expect("record");
+        let expected = synthetic_event_id("codex_rollout", 0, PATH, len);
         assert!(held.guard.seen_synthetic_ids().contains(&expected));
-        assert!(held.events.is_empty());
+        assert_eq!(held.events.len(), 1);
         assert!(held.findings.is_empty());
+        let record = source_record_hash(&envelope).expect("hash");
+        assert_eq!(
+            held.events[0].source_record_hash.as_deref(),
+            Some(record.as_str())
+        );
     }
 
     #[test]
     fn source_record_hash_propagates_the_uncaught_codec() {
-        let err = source_record_hash(&MapValue::new(vec![])).unwrap_err();
-        assert!(matches!(err, ProcessRolloutRecordError::RecordHash(_)));
-        assert_eq!(err.to_string(), CANONICAL_JSON_BYTES_UNAVAILABLE);
-        assert!(!err.to_string().contains("sha256"));
-        assert_ne!(err.to_string(), PAYLOAD_CONTENT_HASH_UNAVAILABLE);
+        let hash = source_record_hash(&MapValue::new(vec![])).expect("empty map");
+        assert_eq!(
+            hash,
+            "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        );
     }
 
     #[test]
@@ -4221,8 +4236,8 @@ mod process_rollout_tests {
             ]),
         );
         let mut held = bag();
-        record_hash_seam(&run(&mut held, &envelope, input(), None, None).unwrap_err());
-        assert!(held.events.is_empty());
+        run(&mut held, &envelope, input(), None, None).expect("record");
+        assert_eq!(held.events.len(), 1);
         assert!(held.findings.is_empty());
     }
 
@@ -4332,8 +4347,8 @@ mod process_rollout_tests {
         let mut options = input();
         options.last_id = Some("prior");
         options.last_ordinal = Some(1);
-        record_hash_seam(&run(&mut held, &bool_ordinal, options, None, None).unwrap_err());
-        assert!(held.events.is_empty());
+        run(&mut held, &bool_ordinal, options, None, None).expect("record");
+        assert_eq!(held.events.len(), 1);
 
         let max_ordinal = MapValue::new(vec![
             kv("type", s("event_msg")),
@@ -4344,8 +4359,8 @@ mod process_rollout_tests {
         let mut max_options = input();
         max_options.last_id = Some("prior");
         max_options.last_ordinal = Some(i64::MAX);
-        record_hash_seam(&run(&mut again, &max_ordinal, max_options, None, None).unwrap_err());
-        assert!(again.events.is_empty());
+        run(&mut again, &max_ordinal, max_options, None, None).expect("record");
+        assert_eq!(again.events.len(), 1);
     }
 
     #[test]
@@ -4362,11 +4377,12 @@ mod process_rollout_tests {
         let mut options = input();
         options.start = Some(10);
         options.end = Some(18);
-        version_seam(&run(&mut held, &envelope, options, None, None).unwrap_err());
+        run(&mut held, &envelope, options, None, None).expect("version");
         assert_eq!(raw(&held.meta), Some("9"));
-        assert_eq!(held.findings.len(), 1);
-        assert!(sizes(&held.meta).is_empty());
-        assert!(held.events.is_empty());
+        assert_eq!(held.findings.len(), 2);
+        assert_eq!(held.findings[1].code(), "SL301");
+        assert_eq!(sizes(&held.meta), vec![8]);
+        assert_eq!(held.events.len(), 1);
     }
 
     #[test]
@@ -4380,10 +4396,10 @@ mod process_rollout_tests {
         let mut drift = DriftTracker::new("codex-rollout");
         let mut options = input();
         options.seen = true;
-        record_hash_seam(&run(&mut held, &envelope, options, Some(&mut drift), None).unwrap_err());
+        run(&mut held, &envelope, options, Some(&mut drift), None).expect("record");
         assert_eq!(raw(&held.meta), Some("9"));
         assert!(drift.into_findings(PATH).expect("suppressed").is_empty());
-        assert!(held.events.is_empty());
+        assert_eq!(held.events.len(), 1);
         assert!(held.findings.is_empty());
     }
 
@@ -4396,10 +4412,11 @@ mod process_rollout_tests {
             kv("payload", MetaValue::Map(MapValue::new(vec![]))),
         ]);
         let mut held = bag();
-        version_seam(&run(&mut held, &envelope, input(), None, None).unwrap_err());
+        run(&mut held, &envelope, input(), None, None).expect("version");
         assert_eq!(raw(&held.meta), None);
-        assert!(held.findings.is_empty());
-        assert!(held.events.is_empty());
+        assert_eq!(held.findings.len(), 1);
+        assert_eq!(held.findings[0].code(), "SL301");
+        assert_eq!(held.events.len(), 1);
     }
 
     #[test]
@@ -4412,9 +4429,9 @@ mod process_rollout_tests {
         entries.insert(1, kv("rollout_version", MetaValue::Bool(false)));
         let envelope = MapValue::new(entries);
         let mut held = bag();
-        record_hash_seam(&run(&mut held, &envelope, input(), None, None).unwrap_err());
+        run(&mut held, &envelope, input(), None, None).expect("record");
         assert_eq!(raw(&held.meta), Some("1"));
-        assert!(held.events.is_empty());
+        assert_eq!(held.events.len(), 1);
     }
 
     #[test]
@@ -4424,9 +4441,9 @@ mod process_rollout_tests {
             MapValue::new(vec![kv("rollout_version", s("1"))]),
         );
         let mut held = bag();
-        record_hash_seam(&run(&mut held, &envelope, input(), None, None).unwrap_err());
+        run(&mut held, &envelope, input(), None, None).expect("record");
         assert_eq!(raw(&held.meta), Some("1"));
-        assert!(held.events.is_empty());
+        assert_eq!(held.events.len(), 1);
     }
 
     #[test]
@@ -4440,9 +4457,10 @@ mod process_rollout_tests {
         );
         let mut held = bag();
         held.findings.push(marker());
-        finding_seam(&run(&mut held, &envelope, input(), None, None).unwrap_err());
-        assert_eq!(held.findings.len(), 1);
-        assert!(held.events.is_empty());
+        run(&mut held, &envelope, input(), None, None).expect("finding");
+        assert_eq!(held.findings.len(), 2);
+        assert_eq!(held.findings[1].code(), "SL302");
+        assert_eq!(held.events.len(), 1);
         match held.meta.attribute("session_meta").expect("attr") {
             MetaValue::Map(map) => assert_eq!(text_at(map, "session_id"), "s"),
             _ => panic!("session_meta"),
@@ -4468,7 +4486,7 @@ mod process_rollout_tests {
         let mut options = input();
         options.start = Some(10);
         options.end = Some(18);
-        record_hash_seam(&run(&mut held, &envelope, options, None, None).unwrap_err());
+        run(&mut held, &envelope, options, None, None).expect("record");
         assert_eq!(stored_session(&held.meta), "thread-1");
         assert!(held.guard.seen_real_ids().contains("thread-1"));
         assert_eq!(sizes(&held.meta), vec![8]);
@@ -4490,7 +4508,7 @@ mod process_rollout_tests {
         assert_eq!(text_at(link, "target"), "parent");
         assert_eq!(text_at(link, "record_id"), "thread-1");
         assert_eq!(entry(link, "line"), &MetaValue::Int(LINE));
-        assert!(held.events.is_empty());
+        assert_eq!(held.events.len(), 1);
     }
 
     #[test]
@@ -4504,9 +4522,9 @@ mod process_rollout_tests {
             ]),
         );
         let mut held = bag();
-        record_hash_seam(&run(&mut held, &bool_id, input(), None, None).unwrap_err());
+        run(&mut held, &bool_id, input(), None, None).expect("record");
         assert_eq!(stored_session(&held.meta), "sess-9");
-        assert!(held.events.is_empty());
+        assert_eq!(held.events.len(), 1);
 
         let int_id = typed(
             "session_meta",
@@ -4517,10 +4535,10 @@ mod process_rollout_tests {
             ]),
         );
         let mut again = bag();
-        record_hash_seam(&run(&mut again, &int_id, input(), None, None).unwrap_err());
+        run(&mut again, &int_id, input(), None, None).expect("record");
         assert_eq!(stored_session(&again.meta), "42");
         assert!(again.guard.seen_real_ids().contains("42"));
-        assert!(again.events.is_empty());
+        assert_eq!(again.events.len(), 1);
     }
 
     #[test]
@@ -4531,7 +4549,7 @@ mod process_rollout_tests {
         );
         let mut held = bag();
         held.meta.insert("links", MetaValue::List(Vec::new()));
-        record_hash_seam(&run(&mut held, &bool_parent, input(), None, None).unwrap_err());
+        run(&mut held, &bool_parent, input(), None, None).expect("record");
         assert_eq!(held.meta.get("links"), Some(&MetaValue::List(Vec::new())));
 
         let int_parent = typed(
@@ -4540,7 +4558,7 @@ mod process_rollout_tests {
         );
         let mut again = bag();
         again.meta.insert("links", MetaValue::List(Vec::new()));
-        record_hash_seam(&run(&mut again, &int_parent, input(), None, None).unwrap_err());
+        run(&mut again, &int_parent, input(), None, None).expect("record");
         let Some(MetaValue::List(links)) = again.meta.get("links") else {
             panic!("links");
         };
@@ -4549,7 +4567,7 @@ mod process_rollout_tests {
         };
         assert_eq!(text_at(link, "target"), "15");
         assert_eq!(text_at(link, "kind"), "session_ref");
-        let expected = synthetic_event_id("codex_rollout", 0, PATH, 0);
+        let expected = synthetic_event_id("codex_rollout", 0, PATH, canonical_payload_len(&int_parent).expect("len"));
         assert_eq!(text_at(link, "record_id"), expected);
     }
 
@@ -4654,8 +4672,8 @@ mod process_rollout_tests {
             )]),
         );
         let mut held = bag();
-        record_hash_seam(&run(&mut held, &usage, input(), None, None).unwrap_err());
-        assert!(held.events.is_empty());
+        run(&mut held, &usage, input(), None, None).expect("record");
+        assert_eq!(held.events.len(), 1);
 
         let raising = typed(
             "token_usage_record",
@@ -4680,8 +4698,8 @@ mod process_rollout_tests {
             )]),
         );
         let mut again = bag();
-        record_hash_seam(&run(&mut again, &compacted, input(), None, None).unwrap_err());
-        assert!(again.events.is_empty());
+        run(&mut again, &compacted, input(), None, None).expect("record");
+        assert_eq!(again.events.len(), 1);
     }
 
     #[test]
@@ -4692,20 +4710,20 @@ mod process_rollout_tests {
         );
         let mut held = bag();
         held.findings.push(marker());
-        record_hash_seam(&run(&mut held, &item, input(), None, None).unwrap_err());
+        run(&mut held, &item, input(), None, None).expect("record");
         assert_eq!(held.findings.len(), 2);
         assert_eq!(held.findings[1].code(), "SL306");
         assert_eq!(held.findings[1].fingerprint().len(), 16);
-        assert!(held.events.is_empty());
+        assert_eq!(held.events.len(), 1);
 
         let mut tracker = UnknownMetadataTracker::new();
         let mut noted = bag();
-        record_hash_seam(&run(&mut noted, &item, input(), None, Some(&mut tracker)).unwrap_err());
+        run(&mut noted, &item, input(), None, Some(&mut tracker)).expect("record");
         let noted_findings = tracker.findings(PATH).expect("noted");
         assert_eq!(noted_findings.len(), 1);
         assert_eq!(noted_findings[0].code(), "SL306");
         assert_eq!(noted_findings[0].fingerprint().len(), 16);
-        assert!(noted.events.is_empty());
+        assert_eq!(noted.events.len(), 1);
         assert!(noted.findings.is_empty());
 
         let semantic = typed(
@@ -4714,41 +4732,38 @@ mod process_rollout_tests {
         );
         let mut semantic_tracker = UnknownMetadataTracker::new();
         let mut semantic_bag = bag();
-        finding_seam(
-            &run(
-                &mut semantic_bag,
-                &semantic,
-                input(),
-                None,
-                Some(&mut semantic_tracker),
-            )
-            .unwrap_err(),
-        );
+        run(
+            &mut semantic_bag,
+            &semantic,
+            input(),
+            None,
+            Some(&mut semantic_tracker),
+        )
+        .expect("finding");
         assert!(semantic_tracker
             .findings(PATH)
             .expect("not noted")
             .is_empty());
-        assert!(semantic_bag.events.is_empty());
-        assert!(semantic_bag.findings.is_empty());
+        assert_eq!(semantic_bag.events.len(), 1);
+        assert_eq!(semantic_bag.findings.len(), 1);
+        assert_eq!(semantic_bag.findings[0].code(), "SL302");
 
         let opaque = empty_payload("widget");
         let mut opaque_tracker = UnknownMetadataTracker::new();
         let mut opaque_bag = bag();
-        record_hash_seam(
-            &run(
-                &mut opaque_bag,
-                &opaque,
-                input(),
-                None,
-                Some(&mut opaque_tracker),
-            )
-            .unwrap_err(),
-        );
+        run(
+            &mut opaque_bag,
+            &opaque,
+            input(),
+            None,
+            Some(&mut opaque_tracker),
+        )
+        .expect("record");
         let opaque_findings = opaque_tracker.findings(PATH).expect("opaque notes");
         assert_eq!(opaque_findings.len(), 1);
         assert_eq!(opaque_findings[0].code(), "SL306");
         assert_eq!(opaque_findings[0].fingerprint().len(), 16);
-        assert!(opaque_bag.events.is_empty());
+        assert_eq!(opaque_bag.events.len(), 1);
     }
 
     #[test]
@@ -4757,21 +4772,19 @@ mod process_rollout_tests {
         let mut tracker = UnknownMetadataTracker::new();
         let mut drift = DriftTracker::new("codex-rollout");
         let mut held = bag();
-        record_hash_seam(
-            &run(
-                &mut held,
-                &summary,
-                input(),
-                Some(&mut drift),
-                Some(&mut tracker),
-            )
-            .unwrap_err(),
-        );
+        run(
+            &mut held,
+            &summary,
+            input(),
+            Some(&mut drift),
+            Some(&mut tracker),
+        )
+        .expect("record");
         let flushed = drift.into_findings(PATH).expect("signature");
         assert_eq!(flushed.len(), 1);
         assert_eq!(flushed[0].code(), "SL304");
-        assert_eq!(flushed[0].fingerprint(), "c4b0ee57e4463a49");
-        assert!(held.events.is_empty());
+        assert_eq!(flushed[0].fingerprint(), "fa5d2fa127d219ba");
+        assert_eq!(held.events.len(), 1);
 
         let mut versions = DriftTracker::new("codex-rollout");
         let first = MapValue::new(vec![
@@ -4780,7 +4793,7 @@ mod process_rollout_tests {
             kv("payload", MetaValue::Map(MapValue::new(vec![]))),
         ]);
         let mut first_bag = bag();
-        record_hash_seam(&run(&mut first_bag, &first, input(), Some(&mut versions), None).unwrap_err());
+        run(&mut first_bag, &first, input(), Some(&mut versions), None).expect("record");
         assert!(versions.into_findings(PATH).expect("baseline").is_empty());
         let second = MapValue::new(vec![
             kv("type", s("event_msg")),
@@ -4788,13 +4801,13 @@ mod process_rollout_tests {
             kv("payload", MetaValue::Map(MapValue::new(vec![]))),
         ]);
         let mut second_bag = bag();
-        record_hash_seam(&run(&mut second_bag, &second, input(), Some(&mut versions), None).unwrap_err());
+        run(&mut second_bag, &second, input(), Some(&mut versions), None).expect("record");
         let version_findings = versions.into_findings(PATH).expect("version");
         assert_eq!(version_findings.len(), 1);
         assert_eq!(version_findings[0].code(), "SL304");
         assert_eq!(version_findings[0].fingerprint().len(), 16);
-        assert!(first_bag.events.is_empty());
-        assert!(second_bag.events.is_empty());
+        assert_eq!(first_bag.events.len(), 1);
+        assert_eq!(second_bag.events.len(), 1);
     }
 
     #[test]
@@ -4826,12 +4839,17 @@ mod process_rollout_tests {
         let mut held = bag();
         let mut options = input();
         options.ordinal = Some(4);
-        record_hash_seam(&run(&mut held, &envelope, options, None, None).unwrap_err());
-        let used = synthetic_event_id("codex_rollout", 4, PATH, 0);
+        run(&mut held, &envelope, options, None, None).expect("record");
+        let used = synthetic_event_id(
+            "codex_rollout",
+            4,
+            PATH,
+            canonical_payload_len(&envelope).expect("len"),
+        );
         let unused = synthetic_event_id("codex_rollout", 0, PATH, 0);
         assert!(held.guard.seen_synthetic_ids().contains(&used));
         assert!(!held.guard.seen_synthetic_ids().contains(&unused));
-        assert!(held.events.is_empty());
+        assert_eq!(held.events.len(), 1);
 
         let mut prior = bag();
         prior.events.push(SessionEvent::new(
@@ -4850,10 +4868,15 @@ mod process_rollout_tests {
             "system",
             "opaque",
         ));
-        record_hash_seam(&run(&mut prior, &envelope, input(), None, None).unwrap_err());
-        let from_len = synthetic_event_id("codex_rollout", 2, PATH, 0);
+        run(&mut prior, &envelope, input(), None, None).expect("record");
+        let from_len = synthetic_event_id(
+            "codex_rollout",
+            2,
+            PATH,
+            canonical_payload_len(&envelope).expect("len"),
+        );
         assert!(prior.guard.seen_synthetic_ids().contains(&from_len));
-        assert_eq!(prior.events.len(), 2);
+        assert_eq!(prior.events.len(), 3);
     }
 
     #[test]
@@ -4897,8 +4920,8 @@ mod process_rollout_tests {
             kv("payload", MetaValue::Map(MapValue::new(vec![]))),
         ]);
         let mut held = bag();
-        record_hash_seam(&run(&mut held, &live, input(), None, None).unwrap_err());
-        assert!(held.events.is_empty());
+        run(&mut held, &live, input(), None, None).expect("record");
+        assert_eq!(held.events.len(), 1);
     }
 
     #[test]
@@ -4913,10 +4936,10 @@ mod process_rollout_tests {
             ]),
         );
         let mut held = bag();
-        record_hash_seam(&run(&mut held, &message, input(), None, None).unwrap_err());
+        run(&mut held, &message, input(), None, None).expect("record");
         assert!(held.guard.seen_real_ids().contains("m1"));
         assert!(held.guard.seen_synthetic_ids().is_empty());
-        assert!(held.events.is_empty());
+        assert_eq!(held.events.len(), 1);
         assert!(held.findings.is_empty());
 
         let invalid = MapValue::new(vec![
@@ -4925,9 +4948,10 @@ mod process_rollout_tests {
         ]);
         let mut again = bag();
         again.findings.push(marker());
-        finding_seam(&run(&mut again, &invalid, input(), None, None).unwrap_err());
-        assert_eq!(again.findings.len(), 1);
-        assert!(again.events.is_empty());
+        run(&mut again, &invalid, input(), None, None).expect("finding");
+        assert_eq!(again.findings.len(), 2);
+        assert_eq!(again.findings[1].code(), "SL302");
+        assert_eq!(again.events.len(), 1);
     }
 
     #[test]
@@ -4941,9 +4965,10 @@ mod process_rollout_tests {
             ]),
         );
         let mut held = bag();
-        finding_seam(&run(&mut held, &critical, input(), None, None).unwrap_err());
-        assert!(held.findings.is_empty());
-        assert!(held.events.is_empty());
+        run(&mut held, &critical, input(), None, None).expect("finding");
+        assert_eq!(held.findings.len(), 1);
+        assert_eq!(held.findings[0].code(), "SL302");
+        assert_eq!(held.events.len(), 1);
 
         let unrendered = typed(
             "response_item",
@@ -4969,7 +4994,7 @@ mod process_rollout_tests {
         let mut zero_options = input();
         zero_options.start = Some(4);
         zero_options.end = Some(4);
-        record_hash_seam(&run(&mut zero, &envelope, zero_options, None, None).unwrap_err());
+        run(&mut zero, &envelope, zero_options, None, None).expect("record");
         assert_eq!(sizes(&zero.meta), vec![0]);
 
         let mut backwards = bag();
@@ -4979,7 +5004,7 @@ mod process_rollout_tests {
         let mut back_options = input();
         back_options.start = Some(5);
         back_options.end = Some(4);
-        record_hash_seam(&run(&mut backwards, &envelope, back_options, None, None).unwrap_err());
+        run(&mut backwards, &envelope, back_options, None, None).expect("record");
         assert!(sizes(&backwards.meta).is_empty());
 
         let mut tuple = bag();
@@ -4989,7 +5014,7 @@ mod process_rollout_tests {
         let mut tuple_options = input();
         tuple_options.start = Some(1);
         tuple_options.end = Some(2);
-        record_hash_seam(&run(&mut tuple, &envelope, tuple_options, None, None).unwrap_err());
+        run(&mut tuple, &envelope, tuple_options, None, None).expect("record");
         assert_eq!(
             tuple.meta.get("record_sizes"),
             Some(&MetaValue::Tuple(vec![MetaValue::Int(4)]))
@@ -5002,9 +5027,9 @@ mod process_rollout_tests {
         let mut overflow_options = input();
         overflow_options.start = Some(i64::MIN);
         overflow_options.end = Some(i64::MAX);
-        record_hash_seam(&run(&mut overflow, &envelope, overflow_options, None, None).unwrap_err());
+        run(&mut overflow, &envelope, overflow_options, None, None).expect("record");
         assert!(sizes(&overflow.meta).is_empty());
-        assert!(zero.events.is_empty());
+        assert_eq!(zero.events.len(), 1);
     }
 
     #[test]
@@ -5320,65 +5345,86 @@ pub fn _process_jsonl_line(
     }
     if raw.truncated_limit() {
         let rec_id = jsonl_record_id(Some(&jsonl_lossy(raw.raw_bytes())), None);
-        return Err(jsonl_plain(
+        findings.push(jsonl_plain(
             SL001,
             JSONL_LIMIT_TEMPLATE,
             path_str,
             raw,
             rec_id.as_deref(),
             jsonl_coord_map(raw),
-        ));
+        )?);
+        return Ok((seen_version_sl301, false, None));
     }
     if raw.raw_bytes().contains(&0) {
-        return Err(jsonl_byte_defect(raw, is_terminal, path_str, JSONL_NUL_TEMPLATE));
+        findings.push(jsonl_byte_defect(
+            raw,
+            is_terminal,
+            path_str,
+            JSONL_NUL_TEMPLATE,
+        )?);
+        return Ok((seen_version_sl301, false, None));
     }
     let decoded = match jsonl_strict_text(raw) {
         Ok(text) => text,
         Err(()) => {
-            return Err(jsonl_byte_defect(
+            findings.push(jsonl_byte_defect(
                 raw,
                 is_terminal,
                 path_str,
                 JSONL_UTF8_TEMPLATE,
-            ));
+            )?);
+            return Ok((seen_version_sl301, false, None));
         }
     };
     let parsed = match jsonl_parse(&decoded) {
         Ok(value) => value,
-        Err(fail) => return Err(jsonl_decode_defect(raw, is_terminal, path_str, &decoded, fail)),
+        Err(fail) => {
+            findings.push(jsonl_decode_defect(
+                raw,
+                is_terminal,
+                path_str,
+                &decoded,
+                fail,
+            )?);
+            return Ok((seen_version_sl301, false, None));
+        }
     };
     let (dups, dups_truncated) = jsonl_duplicates(&parsed);
     let value = jsonl_meta(&parsed);
-    if let Some(dup) = dups.first() {
+    if !dups.is_empty() {
         let rec_id = jsonl_mapped_id(&decoded, &value);
-        return Err(jsonl_dup_finding(
-            raw,
-            path_str,
-            rec_id.as_deref(),
-            dup,
-            dups_truncated,
-        ));
+        for dup in &dups {
+            findings.push(jsonl_dup_finding(
+                raw,
+                path_str,
+                rec_id.as_deref(),
+                dup,
+                dups_truncated,
+            )?);
+        }
     }
     let MetaValue::Map(envelope) = value else {
-        return Err(jsonl_plain(
+        findings.push(jsonl_plain(
             SL001,
             JSONL_MALFORMED_TEMPLATE,
             path_str,
             raw,
             None,
             jsonl_coord_map(raw),
-        ));
+        )?);
+        return Ok((seen_version_sl301, false, None));
     };
     if !jsonl_within_depth(&envelope, limits.max_depth) {
         let rec_id = jsonl_record_id(Some(&decoded), Some(&envelope));
-        return Err(jsonl_plain(
+        findings.push(jsonl_plain(
             SL001,
             JSONL_NESTING_TEMPLATE,
             path_str,
             raw,
             rec_id.as_deref(),
             jsonl_coord_map(raw),
-        ));
+        )?);
+        return Ok((seen_version_sl301, false, None));
     }
     let (latch, env_ord) = _process_rollout_record(
         &envelope,
@@ -5407,7 +5453,7 @@ fn jsonl_byte_defect(
     is_terminal: bool,
     path_str: &str,
     template: &str,
-) -> ProcessJsonlLineError {
+) -> Result<Finding, ProcessJsonlLineError> {
     let code = jsonl_defect_code(raw, is_terminal);
     let rec_id = jsonl_record_id(Some(&jsonl_lossy(raw.raw_bytes())), None);
     jsonl_plain(
@@ -5426,7 +5472,7 @@ fn jsonl_decode_defect(
     path_str: &str,
     decoded: &str,
     fail: JsonlFail,
-) -> ProcessJsonlLineError {
+) -> Result<Finding, ProcessJsonlLineError> {
     if matches!(fail, JsonlFail::Nesting) {
         let rec_id = jsonl_record_id(Some(decoded), None);
         return jsonl_plain(
@@ -5464,7 +5510,7 @@ fn jsonl_plain(
     raw: &CodexRawLine,
     record_id: Option<&str>,
     evidence: FindingValue,
-) -> ProcessJsonlLineError {
+) -> Result<Finding, ProcessJsonlLineError> {
     jsonl_refuse(
         code,
         FindingValue::None,
@@ -5483,7 +5529,7 @@ fn jsonl_dup_finding(
     record_id: Option<&str>,
     dup: &JsonlDup,
     truncated: bool,
-) -> ProcessJsonlLineError {
+) -> Result<Finding, ProcessJsonlLineError> {
     let mut entries = vec![
         (
             FindingValue::string("key_path"),
@@ -5535,12 +5581,10 @@ fn jsonl_refuse(
     line: i64,
     record_id: Option<&str>,
     evidence: FindingValue,
-) -> ProcessJsonlLineError {
-    let source = match SourceRef::try_new(path_str, Some(SourceLine::Int(line)), record_id) {
-        Ok(source) => source,
-        Err(error) => return ProcessJsonlLineError::Finding(error),
-    };
-    match make_finding(&MakeFindingInput {
+) -> Result<Finding, ProcessJsonlLineError> {
+    let source = SourceRef::try_new(path_str, Some(SourceLine::Int(line)), record_id)
+        .map_err(ProcessJsonlLineError::Finding)?;
+    make_finding(&MakeFindingInput {
         code: FindingValue::string(code),
         severity,
         repairability,
@@ -5556,12 +5600,8 @@ fn jsonl_refuse(
         profile_version: None,
         ordinal: None,
         context: None,
-    }) {
-        Err(error) => ProcessJsonlLineError::Finding(error),
-        Ok(_finding) => {
-            ProcessJsonlLineError::Finding(FindingError::new(FINGERPRINT_CODEC_UNAVAILABLE))
-        }
-    }
+    })
+    .map_err(ProcessJsonlLineError::Finding)
 }
 
 fn jsonl_coord_entries(raw: &CodexRawLine) -> Vec<(FindingValue, FindingValue)> {
@@ -6737,13 +6777,11 @@ mod process_jsonl_line_tests {
         jsonl_defect_code, jsonl_duplicates, jsonl_line_is_torn, jsonl_meta, jsonl_parse,
         jsonl_record_id, last_string_value, _process_jsonl_line, CodexLineLimits, CodexRawLine,
         Finding, FindingValue, JsonlFail, JsonlParser, MetaValue, ProcessJsonlLineError,
-        ProcessRolloutRecordError, Repairability, SessionEvent, Severity, SourceLine, SourceMetadata,
+        Repairability, SessionEvent, Severity, SourceLine, SourceMetadata,
         SourceRef, SuppliedSecretScanTracker, SL001, SL002,
     };
 
     const EVENT: &str = r#"{"type":"event_msg","payload":{}}"#;
-    const FINGERPRINT: &str = "sesslint.determinism.canonical_json_bytes is not available";
-    const RECORD_HASH: &str = "sesslint._canonical_codec.canonical_json_bytes is not available";
     const SECRET: &str = "sesslint.checks.hygiene.SecretScanTracker is not available";
 
     struct Hold {
@@ -6866,24 +6904,42 @@ mod process_jsonl_line_tests {
         unchanged(&truncated);
     }
 
-    #[test]
-    fn absent_tracker_reaches_the_content_hash_and_appends_nothing() {
-        let mut held = hold();
-        let err = run(&mut held, EVENT.as_bytes(), true, 100, None).expect_err("hash");
-        assert!(matches!(
-            err,
-            ProcessJsonlLineError::Record(ref error)
-                if matches!(error.as_ref(), ProcessRolloutRecordError::RecordHash(_))
-        ));
-        assert_eq!(err.to_string(), RECORD_HASH);
-        assert_eq!(err.message(), RECORD_HASH);
-        unchanged(&held);
+    fn assert_real_finding(held: &Hold, code: &str) {
+        assert_eq!(held.events.len(), 1);
+        assert_eq!(held.events[0].id, "seed");
+        assert_eq!(held.findings.len(), 2);
+        assert_eq!(held.findings[0].fingerprint(), "0123456789abcdef");
+        assert_eq!(held.findings[1].code(), code);
+        assert_eq!(held.findings[1].fingerprint().len(), 16);
+        assert!(held.findings[1].evidence().is_some());
+    }
 
-        let mut ordinal = hold();
+    #[test]
+    fn absent_tracker_appends_the_event_and_its_hashes() {
+        let mut held = hold();
+        let (seen, emitted, ordinal) =
+            run(&mut held, EVENT.as_bytes(), true, 100, None).expect("event");
+        assert!(!seen);
+        assert!(emitted);
+        assert_eq!(ordinal, None);
+        assert_eq!(held.events.len(), 2);
+        assert_eq!(held.findings.len(), 1);
+        assert_eq!(
+            held.events[1].content_hash.as_deref(),
+            Some("sha256:4e39f6abbcad26773d2c437a612edabf718470a12eff99e85219db8ed64441fb")
+        );
+        assert_eq!(
+            held.events[1].source_record_hash.as_deref(),
+            Some("sha256:b4f23976bfd3c3b5ed3e2f6b7d6a43c64cce0f45dc1b2a7031ab8af004356b4b")
+        );
+
+        let mut ordinal_hold = hold();
         let bool_line = br#"{"type":"event_msg","payload":{},"ordinal":true}"#;
-        let bool_err = run(&mut ordinal, bool_line, false, 2, None).expect_err("bool ordinal");
-        assert_eq!(bool_err.to_string(), RECORD_HASH);
-        unchanged(&ordinal);
+        let (_seen, emitted, ordinal) =
+            run(&mut ordinal_hold, bool_line, false, 2, None).expect("bool ordinal");
+        assert!(emitted);
+        assert_eq!(ordinal, None);
+        assert_eq!(ordinal_hold.events.len(), 2);
         assert_eq!(field(r#"{"ordinal":true}"#, "ordinal"), MetaValue::Bool(true));
         assert_eq!(field(r#"{"ordinal":1}"#, "ordinal"), MetaValue::Int(1));
         assert_eq!(field(r#"{"ordinal":false}"#, "ordinal"), MetaValue::Bool(false));
@@ -6895,30 +6951,27 @@ mod process_jsonl_line_tests {
     }
 
     #[test]
-    fn make_finding_stops_without_appending_a_finding() {
+    fn defects_append_real_findings_and_keep_the_seed() {
         let mut nested = hold();
-        let err = run(&mut nested, EVENT.as_bytes(), true, 1, None).expect_err("depth");
-        assert!(matches!(err, ProcessJsonlLineError::Finding(_)));
-        assert_eq!(err.to_string(), FINGERPRINT);
-        unchanged(&nested);
+        let stopped = run(&mut nested, EVENT.as_bytes(), true, 1, None).expect("depth");
+        assert_eq!(stopped, (false, false, None));
+        assert_real_finding(&nested, SL001);
 
         let mut bad = hold();
-        let syntax = run(&mut bad, b"{", true, 100, None).expect_err("torn");
-        assert!(matches!(syntax, ProcessJsonlLineError::Finding(_)));
-        assert_eq!(syntax.to_string(), FINGERPRINT);
-        unchanged(&bad);
+        run(&mut bad, b"{", true, 100, None).expect("torn");
+        assert_real_finding(&bad, SL002);
 
         let mut duplicated = hold();
         let dup_line = br#"{"a":1,"a":true}"#;
-        let dup = run(&mut duplicated, dup_line, true, 100, None).expect_err("dup");
-        assert!(matches!(dup, ProcessJsonlLineError::Finding(_)));
-        assert_eq!(dup.to_string(), FINGERPRINT);
-        unchanged(&duplicated);
+        let (_seen, emitted, _) = run(&mut duplicated, dup_line, true, 100, None).expect("dup");
+        assert!(emitted);
+        assert_eq!(duplicated.events.len(), 2);
+        assert!(duplicated.findings.iter().any(|finding| finding.code() == "SL303"));
         assert_eq!(field(r#"{"a":1,"a":true}"#, "a"), MetaValue::Bool(true));
 
         let mut scalar = hold();
-        let flag = run(&mut scalar, b"true", true, 100, None).expect_err("bool");
-        assert!(matches!(flag, ProcessJsonlLineError::Finding(_)));
+        run(&mut scalar, b"true", true, 100, None).expect("bool");
+        assert_real_finding(&scalar, SL001);
         assert_eq!(jsonl_meta(&jsonl_parse("true").expect("true")), MetaValue::Bool(true));
         assert_eq!(jsonl_meta(&jsonl_parse("1").expect("one")), MetaValue::Int(1));
         assert_eq!(jsonl_meta(&jsonl_parse("0").expect("zero")), MetaValue::Int(0));
@@ -6927,28 +6980,22 @@ mod process_jsonl_line_tests {
             jsonl_meta(&jsonl_parse("1.0").expect("float")),
             MetaValue::Float(_)
         ));
-        unchanged(&scalar);
     }
 
     #[test]
-    fn decode_defects_use_the_fingerprint_seam() {
+    fn decode_defects_append_real_findings() {
         let mut nul = hold();
-        let nul_err = run(&mut nul, b"{\x00", true, 100, None).expect_err("nul");
-        assert!(matches!(nul_err, ProcessJsonlLineError::Finding(_)));
-        assert_eq!(nul_err.to_string(), FINGERPRINT);
-        unchanged(&nul);
+        run(&mut nul, b"{\x00", true, 100, None).expect("nul");
+        assert_real_finding(&nul, SL002);
 
         let mut utf8 = hold();
-        let utf8_err = run(&mut utf8, b"\xff", false, 100, None).expect_err("utf8");
-        assert_eq!(utf8_err.to_string(), FINGERPRINT);
-        unchanged(&utf8);
+        run(&mut utf8, b"\xff", false, 100, None).expect("utf8");
+        assert_real_finding(&utf8, SL001);
 
         let mut lone = hold();
         let lone_line = br#"{"type":"event_msg","payload":{"text":"\ud800"}}"#;
-        let lone_err = run(&mut lone, lone_line, true, 100, None).expect_err("surrogate");
-        assert!(matches!(lone_err, ProcessJsonlLineError::Finding(_)));
-        assert_eq!(lone_err.to_string(), FINGERPRINT);
-        unchanged(&lone);
+        run(&mut lone, lone_line, true, 100, None).expect("surrogate");
+        assert_real_finding(&lone, SL001);
         assert!(matches!(
             jsonl_parse(r#"{"t":"\ud800"}"#),
             Err(JsonlFail::LoneSurrogate)
@@ -6957,15 +7004,14 @@ mod process_jsonl_line_tests {
 
         let mut wide = hold();
         let big = format!("1{}", "0".repeat(40));
-        let big_err = run(&mut wide, big.as_bytes(), false, 100, None).expect_err("i64");
-        assert!(matches!(big_err, ProcessJsonlLineError::Finding(_)));
+        run(&mut wide, big.as_bytes(), false, 100, None).expect("i64");
+        assert_real_finding(&wide, SL001);
         assert!(matches!(jsonl_parse("1e309"), Err(JsonlFail::Syntax)));
         assert!(matches!(jsonl_parse("01"), Err(JsonlFail::Syntax)));
         assert!(matches!(
             jsonl_meta(&jsonl_parse("1e2").expect("float")),
             MetaValue::Float(_)
         ));
-        unchanged(&wide);
     }
 
     #[test]
@@ -7101,17 +7147,18 @@ mod rollout_loader {
     use std::io::{self, Read};
     use std::path::{Component, Path, PrefixComponent};
 
-    use model::canonical::SessionEvent;
-    use model::codes::{Repairability, Severity, SL001};
-    use model::errors::{FindingError, MaxRecordsExceededError};
+    use codec::io_raw::{MalformedTailTracker, ObservedRecord};
+    use model::canonical::{Session, SessionEvent, SessionHeader};
+    use model::codes::{Repairability, Severity, SL001, SL002};
+    use model::errors::{AdapterError, FindingError, MaxRecordsExceededError};
     use model::finding::{
-        make_finding, Finding, MakeFindingInput, PyValue as FindingValue, SourceLine, SourceRef,
-        FINGERPRINT_CODEC_UNAVAILABLE,
+        make_finding, sort_findings, Finding, MakeFindingInput, PyValue as FindingValue,
+        SourceLine, SourceRef,
     };
 
     use crate::drift::DriftTracker;
     use crate::metadata::UnknownMetadataTracker;
-    use crate::openai_agents::{EventList, MetaValue, SourceMetadata};
+    use crate::openai_agents::{EventList, MapKey, MapValue, MetaValue, SourceMetadata};
     use crate::synthetic::SyntheticIdCollisionGuard;
 
     use super::{
@@ -7283,6 +7330,8 @@ mod rollout_loader {
         Count(CodexCountOverflow),
         /// `MalformedTailTracker` method. Events are not returned.
         Tail(CodexTailCall),
+        /// `SyntheticIdCollisionGuard.assert_no_collision`.
+        Collision(AdapterError),
     }
 
     impl LoadCodexRolloutError {
@@ -7319,6 +7368,7 @@ mod rollout_loader {
                 Self::Coordinates(error) => error.fmt(formatter),
                 Self::Count(overflow) => formatter.write_str(overflow.message()),
                 Self::Tail(call) => formatter.write_str(call.message()),
+                Self::Collision(error) => error.fmt(formatter),
             }
         }
     }
@@ -7331,6 +7381,7 @@ mod rollout_loader {
                 Self::MaxRecords(error) => Some(error),
                 Self::Line(error) => Some(error),
                 Self::Coordinates(error) => Some(error),
+                Self::Collision(error) => Some(error),
                 Self::SecretScanTracker
                 | Self::NotFound(_)
                 | Self::IsADirectory(_)
@@ -7438,11 +7489,10 @@ mod rollout_loader {
         source: CodexLoadSource<'_>,
         limits: Option<CodexLoadLimits>,
         secret_tracker: Option<SuppliedSecretScanTracker>,
-    ) -> Result<std::convert::Infallible, LoadCodexRolloutSessionError> {
-        match load_codex_rollout(source, limits, secret_tracker) {
-            Err(error) => Err(LoadCodexRolloutSessionError::Load(error)),
-            Ok(_loaded) => Err(LoadCodexRolloutSessionError::Session),
-        }
+    ) -> Result<(Session, Vec<Finding>), LoadCodexRolloutSessionError> {
+        let (list, findings) = load_codex_rollout(source, limits, secret_tracker)
+            .map_err(LoadCodexRolloutSessionError::Load)?;
+        Ok(session_envelope(list, findings))
     }
 
     /// Python module `__all__`, lines 1563–1575, in that order.
@@ -7522,8 +7572,8 @@ mod rollout_loader {
         if meta.is_dir() {
             return Err(is_directory(&displayed));
         }
-        if meta.is_file() && exceeds_u64(meta.len(), limits.max_file_bytes) {
-            return Err(size_gate(&finding_path, limits.max_file_bytes));
+            if meta.is_file() && exceeds_u64(meta.len(), limits.max_file_bytes) {
+            return size_gate(&finding_path, limits.max_file_bytes);
         }
         let mut file = File::open(path).map_err(LoadCodexRolloutError::Io)?;
         let outcome = ingest_reader(&mut file, &finding_path, limits);
@@ -7548,13 +7598,13 @@ mod rollout_loader {
     ) -> Result<(EventList, Vec<Finding>), LoadCodexRolloutError> {
         let first = read_limited(reader, 16)?;
         if first.starts_with(SQLITE_MAGIC) {
-            return Err(sqlite_gate(path_str));
+            return sqlite_gate(path_str);
         }
         let extra = extra_to_read(limits.max_file_bytes, first.len());
         let mut full = first;
         full.extend(read_limited(reader, extra)?);
         if exceeds_usize(full.len(), limits.max_file_bytes) {
-            return Err(size_gate(path_str, limits.max_file_bytes));
+            return size_gate(path_str, limits.max_file_bytes);
         }
         scan_lines(&full, path_str, limits)
     }
@@ -7599,7 +7649,10 @@ mod rollout_loader {
         exceeds_u64(u64::try_from(len).map_or(u64::MAX, |value| value), max_bytes)
     }
 
-    fn size_gate(path_str: &str, max_bytes: i64) -> LoadCodexRolloutError {
+    fn size_gate(
+        path_str: &str,
+        max_bytes: i64,
+    ) -> Result<(EventList, Vec<Finding>), LoadCodexRolloutError> {
         let evidence = FindingValue::map(vec![
             (
                 FindingValue::string("reason"),
@@ -7614,13 +7667,18 @@ mod rollout_loader {
             Repairability::Manual,
             SIZE_LIMIT_TEMPLATE,
             evidence,
+            None,
         )
     }
 
-    fn sqlite_gate(path_str: &str) -> LoadCodexRolloutError {
+    fn sqlite_gate(path_str: &str) -> Result<(EventList, Vec<Finding>), LoadCodexRolloutError> {
         let evidence = FindingValue::map(vec![(
             FindingValue::string("reason"),
             FindingValue::string("refused_live_db"),
+        )]);
+        let source = SourceMetadata::from_entries([(
+            "format",
+            MetaValue::Str("refused_live_db".to_owned()),
         )]);
         omitted_gate(
             CodexFindingGate::Sqlite,
@@ -7629,6 +7687,7 @@ mod rollout_loader {
             Repairability::Unsupported,
             SQLITE_REFUSAL_TEMPLATE,
             evidence,
+            Some(source),
         )
     }
 
@@ -7639,15 +7698,16 @@ mod rollout_loader {
         repairability: Repairability,
         template: &str,
         evidence: FindingValue,
-    ) -> LoadCodexRolloutError {
-        let path = path_str.to_owned();
-        let source = match SourceRef::try_new(path_str, Some(SourceLine::Int(1)), None) {
-            Ok(source) => source,
-            Err(error) => {
-                return LoadCodexRolloutError::Finding { gate, path, error };
-            }
-        };
-        let error = match make_finding(&MakeFindingInput {
+        source_meta: Option<SourceMetadata>,
+    ) -> Result<(EventList, Vec<Finding>), LoadCodexRolloutError> {
+        let source = SourceRef::try_new(path_str, Some(SourceLine::Int(1)), None).map_err(
+            |error| LoadCodexRolloutError::Finding {
+                gate,
+                path: path_str.to_owned(),
+                error,
+            },
+        )?;
+        let finding = make_finding(&MakeFindingInput {
             code: FindingValue::string(SL001),
             severity: FindingValue::severity(severity),
             repairability: FindingValue::repairability(repairability),
@@ -7663,11 +7723,13 @@ mod rollout_loader {
             profile_version: None,
             ordinal: None,
             context: None,
-        }) {
-            Err(error) => error,
-            Ok(_finding) => FindingError::new(FINGERPRINT_CODEC_UNAVAILABLE),
-        };
-        LoadCodexRolloutError::Finding { gate, path, error }
+        })
+        .map_err(|error| LoadCodexRolloutError::Finding {
+            gate,
+            path: path_str.to_owned(),
+            error,
+        })?;
+        Ok((EventList::new(Vec::new(), source_meta), vec![finding]))
     }
 
     fn scan_lines(
@@ -7676,6 +7738,8 @@ mod rollout_loader {
         limits: &CodexLoadLimits,
     ) -> Result<(EventList, Vec<Finding>), LoadCodexRolloutError> {
         let mut state = LoadState::new();
+        let mut tail = MalformedTailTracker::new();
+        let mut torn_tail_offset: Option<i64> = None;
         let mut offset = 0_usize;
         let mut line_number = 0_i64;
         let mut record_count = 0_i64;
@@ -7704,18 +7768,48 @@ mod rollout_loader {
             )
             .map_err(LoadCodexRolloutError::Coordinates)?;
             if let Some(pending_raw) = pending.as_ref() {
-                enforce_max_records(pending_raw, limits.max_records)?;
-                run_line(&mut state, pending_raw, false, path_str, limits)?;
-                return Err(LoadCodexRolloutError::Tail(CodexTailCall::NoteProduced));
+                accept_line(
+                    &mut state,
+                    &mut tail,
+                    &mut torn_tail_offset,
+                    pending_raw,
+                    false,
+                    path_str,
+                    limits,
+                )?;
             }
             pending = Some(raw);
         }
         if let Some(pending_raw) = pending.as_ref() {
-            enforce_max_records(pending_raw, limits.max_records)?;
-            run_line(&mut state, pending_raw, true, path_str, limits)?;
-            return Err(LoadCodexRolloutError::Tail(CodexTailCall::NoteProduced));
+            accept_line(
+                &mut state,
+                &mut tail,
+                &mut torn_tail_offset,
+                pending_raw,
+                true,
+                path_str,
+                limits,
+            )?;
         }
-        Err(LoadCodexRolloutError::Tail(CodexTailCall::Finalize))
+        let total = i64::try_from(data.len())
+            .map_err(|_| LoadCodexRolloutError::Count(CodexCountOverflow::Offset))?;
+        tail.finalize(total, torn_tail_offset);
+        state
+            .guard
+            .assert_no_collision()
+            .map_err(LoadCodexRolloutError::Collision)?;
+        let drift = state.drift.into_findings(path_str).map_err(|error| {
+            LoadCodexRolloutError::Line(ProcessJsonlLineError::Finding(error))
+        })?;
+        state.findings.extend(drift);
+        let unknown = state.unknown.findings(path_str).map_err(|error| {
+            LoadCodexRolloutError::Line(ProcessJsonlLineError::Finding(error))
+        })?;
+        state.findings.extend(unknown);
+        let events = std::mem::take(&mut state.events);
+        let source = std::mem::take(&mut state.source);
+        let findings = sort_findings(&state.findings);
+        Ok((EventList::new(events, Some(source)), findings))
     }
 
     fn next_line(
@@ -7795,14 +7889,19 @@ mod rollout_loader {
         Ok(())
     }
 
-    fn run_line(
+    fn accept_line(
         state: &mut LoadState,
+        tail: &mut MalformedTailTracker,
+        torn_tail_offset: &mut Option<i64>,
         raw: &CodexRawLine,
         is_terminal: bool,
         path_str: &str,
         limits: &CodexLoadLimits,
     ) -> Result<(), LoadCodexRolloutError> {
-        _process_jsonl_line(
+        enforce_max_records(raw, limits.max_records)?;
+        let prev_events = state.events.len();
+        let prev_findings = state.findings.len();
+        let (seen, emitted, ordinal) = _process_jsonl_line(
             raw,
             is_terminal,
             path_str,
@@ -7821,8 +7920,72 @@ mod rollout_loader {
             None,
             Some(&mut state.unknown),
         )
-        .map(|_| ())
-        .map_err(LoadCodexRolloutError::Line)
+        .map_err(LoadCodexRolloutError::Line)?;
+        state.seen_version_sl301 = seen;
+        let new_events = state.events.len().saturating_sub(prev_events);
+        tail.note_produced(
+            state.findings.get(prev_findings..).unwrap_or(&[]),
+            std::iter::repeat_n(ObservedRecord, new_events),
+        );
+        if state
+            .findings
+            .get(prev_findings..)
+            .unwrap_or(&[])
+            .iter()
+            .any(|finding| finding.code() == SL002)
+        {
+            *torn_tail_offset = Some(raw.byte_offset());
+        }
+        if !is_terminal {
+            if emitted && new_events > 0 {
+                state.last_event_id = state.events.last().map(|event| event.id.clone());
+                state.last_envelope_ordinal = ordinal;
+                state.gap_after_drop = false;
+            } else {
+                state.gap_after_drop = true;
+            }
+        }
+        Ok(())
+    }
+
+    fn session_envelope(list: EventList, findings: Vec<Finding>) -> (Session, Vec<Finding>) {
+        let (events, source) = list.into_parts();
+        let created_at = events
+            .first()
+            .map(|event| event.ts.clone())
+            .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_owned());
+        let mut header = SessionHeader::new(
+            "sesslint.session/v1",
+            session_id_of(&source),
+            created_at,
+        );
+        header.source = metadata_payload(&source);
+        let mut session = Session::new(header);
+        session.events = events;
+        (session, findings)
+    }
+
+    fn session_id_of(source: &SourceMetadata) -> String {
+        let Some(MetaValue::Map(map)) = source.get("session_meta") else {
+            return "codex-rollout-session".to_owned();
+        };
+        for (key, value) in map.entries.iter().rev() {
+            if let (MapKey::Str(name), MetaValue::Str(text)) = (key, value) {
+                if name == "session_id" && !text.is_empty() {
+                    return text.clone();
+                }
+            }
+        }
+        "codex-rollout-session".to_owned()
+    }
+
+    fn metadata_payload(source: &SourceMetadata) -> Option<model::canonical::Payload> {
+        let entries = source
+            .entries()
+            .iter()
+            .map(|(key, value)| (MapKey::Str(key.clone()), value.clone()))
+            .collect();
+        super::meta_to_payload(&MetaValue::Map(MapValue::new(entries))).ok()
     }
 
     fn python_path_text(path: &Path) -> String {
@@ -7884,17 +8047,21 @@ mod rollout_loader {
 
         use super::{
             extra_to_read, load_codex_rollout, load_codex_rollout_session, python_path_text,
-            CodexCountOverflow, CodexFindingGate, CodexLoadLimits, CodexLoadSource,
+            CodexCountOverflow, CodexLoadLimits, CodexLoadSource,
             CodexTailCall, LoadCodexRolloutError, LoadCodexRolloutSessionError, ALL,
             DEFAULT_MAX_DEPTH, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_LINE_BYTES,
-            SECRET_SCAN_TRACKER_UNAVAILABLE, SESSION_UNAVAILABLE, TAIL_FINALIZE_UNAVAILABLE,
-            TAIL_NOTE_PRODUCED_UNAVAILABLE,
+            SECRET_SCAN_TRACKER_UNAVAILABLE, SESSION_UNAVAILABLE, TAIL_NOTE_PRODUCED_UNAVAILABLE,
         };
+        use model::canonical::Session;
+        use model::codes::SL001;
+        use model::finding::Finding;
+
+        use crate::openai_agents::MetaValue;
+
         use crate::codex_rollout::SQLITE_MAGIC;
         use crate::codex_rollout::SuppliedSecretScanTracker;
+        use crate::openai_agents::EventList;
 
-        const FINGERPRINT: &str = "sesslint.determinism.canonical_json_bytes is not available";
-        const RECORD_HASH: &str = "sesslint._canonical_codec.canonical_json_bytes is not available";
         const MARKER: &str = "SYNTHETIC-MARKER-CODEX-05";
 
         fn limits(max_file_bytes: i64, max_line_bytes: i64, max_records: Option<i64>) -> CodexLoadLimits {
@@ -7917,19 +8084,16 @@ mod rollout_loader {
             bytes: &[u8],
             limits: Option<CodexLoadLimits>,
             secret: Option<SuppliedSecretScanTracker>,
-        ) -> LoadCodexRolloutError {
-            load_codex_rollout(CodexLoadSource::Bytes(bytes), limits, secret).expect_err("load")
+        ) -> Result<(EventList, Vec<Finding>), LoadCodexRolloutError> {
+            load_codex_rollout(CodexLoadSource::Bytes(bytes), limits, secret)
         }
 
         fn session_bytes(
             bytes: &[u8],
             limits: Option<CodexLoadLimits>,
             secret: Option<SuppliedSecretScanTracker>,
-        ) -> LoadCodexRolloutSessionError {
-            match load_codex_rollout_session(CodexLoadSource::Bytes(bytes), limits, secret) {
-                Ok(never) => match never {},
-                Err(error) => error,
-            }
+        ) -> Result<(Session, Vec<Finding>), LoadCodexRolloutSessionError> {
+            load_codex_rollout_session(CodexLoadSource::Bytes(bytes), limits, secret)
         }
 
         fn assert_not_a_session(text: &str) {
@@ -7947,9 +8111,19 @@ mod rollout_loader {
         ) {
             let loaded = load_bytes(bytes, limits, secret);
             let wrapped = session_bytes(bytes, limits, secret);
-            assert_eq!(wrapped.to_string(), loaded.to_string());
-            assert_not_a_session(&wrapped.to_string());
-            assert!(!matches!(wrapped, LoadCodexRolloutSessionError::Session));
+            match (loaded, wrapped) {
+                (Ok((list, load_findings)), Ok((session, session_findings))) => {
+                    assert_eq!(session.events.len(), list.events().len());
+                    assert_eq!(load_findings, session_findings);
+                }
+                (Err(load_error), Err(session_error)) => {
+                    assert_eq!(session_error.to_string(), load_error.to_string());
+                    assert_not_a_session(&session_error.to_string());
+                    assert!(!matches!(session_error, LoadCodexRolloutSessionError::Session));
+                }
+                (Ok(_), Err(session_error)) => panic!("session failed: {session_error}"),
+                (Err(load_error), Ok(_)) => panic!("load failed: {load_error}"),
+            }
         }
 
         struct Scratch {
@@ -8079,14 +8253,15 @@ mod rollout_loader {
             assert!(!err.to_string().contains("missing.jsonl"));
 
             let marker = format!("{MARKER}\n");
-            let bytes = load_bytes(marker.as_bytes(), Some(limits(1, 1, Some(0))), secret);
+            let bytes = load_bytes(marker.as_bytes(), Some(limits(1, 1, Some(0))), secret)
+                .expect_err("secret bytes");
             assert!(matches!(bytes, LoadCodexRolloutError::SecretScanTracker));
             assert_eq!(bytes.to_string(), SECRET_SCAN_TRACKER_UNAVAILABLE);
             assert_not_a_session(&bytes.to_string());
 
             let mut sqlite = SQLITE_MAGIC.to_vec();
             sqlite.extend(MARKER.as_bytes());
-            let early = load_bytes(&sqlite, Some(limits(1, 8, None)), secret);
+            let early = load_bytes(&sqlite, Some(limits(1, 8, None)), secret).expect_err("secret sqlite");
             assert!(matches!(early, LoadCodexRolloutError::SecretScanTracker));
             assert_same_session(&sqlite, Some(limits(1, 8, None)), secret);
         }
@@ -8119,56 +8294,61 @@ mod rollout_loader {
             let body = format!("{MARKER}-over");
             fs::write(&over, body.as_bytes()).expect("write");
             let over_text = over.to_str().expect("utf8");
-            let too_big = load_codex_rollout(
+            let (too_big, too_big_findings) = load_codex_rollout(
                 CodexLoadSource::Str(over_text),
                 Some(limits(4, DEFAULT_MAX_LINE_BYTES, None)),
                 None,
             )
-            .expect_err("size");
-            assert_eq!(too_big.finding_gate(), Some(CodexFindingGate::Size));
-            assert_eq!(too_big.to_string(), FINGERPRINT);
-            assert!(too_big.source_path().is_some_and(|path| !path.contains('\\')));
-            assert!(too_big.source_path().is_some_and(|path| path.ends_with("over.jsonl")));
-            assert_not_a_session(&too_big.to_string());
+            .expect("size");
+            assert!(too_big.events().is_empty());
+            assert_eq!(too_big_findings.len(), 1);
+            assert_eq!(too_big_findings[0].code(), SL001);
+            assert_eq!(too_big_findings[0].fingerprint().len(), 16);
+            let size_path = too_big_findings[0].source().path();
+            assert!(!size_path.contains('\\'));
+            assert!(size_path.ends_with("over.jsonl"));
             assert_eq!(fs::read(&over).expect("still"), body.as_bytes());
 
             let exact = scratch.child("exact.jsonl");
             fs::write(&exact, b"abcd").expect("write");
             let exact_text = exact.to_str().expect("utf8");
-            let kept = load_codex_rollout(
+            let (kept, kept_findings) = load_codex_rollout(
                 CodexLoadSource::Str(exact_text),
                 Some(limits(4, DEFAULT_MAX_LINE_BYTES, None)),
                 None,
             )
-            .expect_err("line");
-            assert!(matches!(kept, LoadCodexRolloutError::Line(_)));
-            assert_eq!(kept.to_string(), FINGERPRINT);
+            .expect("line");
+            assert!(kept.events().is_empty());
+            assert_eq!(kept_findings.len(), 1);
+            assert_eq!(kept_findings[0].fingerprint().len(), 16);
 
             let live = scratch.child("live.db");
             let mut sqlite = SQLITE_MAGIC.to_vec();
             sqlite.extend(MARKER.as_bytes());
             fs::write(&live, &sqlite).expect("write");
-            let refused = load_codex_rollout(
+            let (refused, refused_findings) = load_codex_rollout(
                 CodexLoadSource::Path(live.as_path()),
                 Some(limits(i64::try_from(sqlite.len()).expect("len"), 64, None)),
                 None,
             )
-            .expect_err("sqlite");
-            assert_eq!(refused.finding_gate(), Some(CodexFindingGate::Sqlite));
-            assert_eq!(refused.to_string(), FINGERPRINT);
-            assert_not_a_session(&refused.to_string());
+            .expect("sqlite");
+            assert!(refused.events().is_empty());
+            assert_eq!(refused.source.get("format"), Some(&MetaValue::Str("refused_live_db".to_owned())));
+            assert_eq!(refused_findings.len(), 1);
+            assert_eq!(refused_findings[0].code(), SL001);
 
             let huge = scratch.child("huge.db");
             fs::write(&huge, &sqlite).expect("write");
             let huge_text = huge.to_str().expect("utf8");
-            let sized = load_codex_rollout(
+            let (sized, sized_findings) = load_codex_rollout(
                 CodexLoadSource::Str(huge_text),
                 Some(limits(4, 64, None)),
                 None,
             )
-            .expect_err("stat");
-            assert_eq!(sized.finding_gate(), Some(CodexFindingGate::Size));
-            assert_eq!(sized.to_string(), FINGERPRINT);
+            .expect("stat");
+            assert!(sized.events().is_empty());
+            assert_eq!(sized_findings.len(), 1);
+            assert_eq!(sized_findings[0].code(), SL001);
             assert_eq!(fs::read(&huge).expect("unread"), sqlite);
         }
 
@@ -8176,17 +8356,19 @@ mod rollout_loader {
         fn bytes_and_streams_check_sqlite_before_the_rest_of_the_buffer() {
             let mut sqlite = SQLITE_MAGIC.to_vec();
             sqlite.extend(MARKER.as_bytes());
-            let refused = load_bytes(&sqlite, Some(limits(1, 8, None)), None);
-            assert_eq!(refused.finding_gate(), Some(CodexFindingGate::Sqlite));
-            assert_eq!(refused.source_path(), Some("<bytes>"));
-            assert_eq!(refused.to_string(), FINGERPRINT);
-            assert_not_a_session(&refused.to_string());
+            let (refused, refused_findings) =
+                load_bytes(&sqlite, Some(limits(1, 8, None)), None).expect("sqlite");
+            assert!(refused.events().is_empty());
+            assert_eq!(refused_findings[0].source().path(), "<bytes>");
+            assert_eq!(refused_findings[0].code(), SL001);
+            assert_same_session(&sqlite, Some(limits(1, 8, None)), None);
 
             let marker = format!("hello {MARKER}");
-            let sized = load_bytes(marker.as_bytes(), Some(limits(4, 8, None)), None);
-            assert_eq!(sized.finding_gate(), Some(CodexFindingGate::Size));
-            assert_eq!(sized.to_string(), FINGERPRINT);
-            assert_not_a_session(&sized.to_string());
+            let (sized, sized_findings) =
+                load_bytes(marker.as_bytes(), Some(limits(4, 8, None)), None).expect("size");
+            assert!(sized.events().is_empty());
+            assert_eq!(sized_findings[0].code(), SL001);
+            assert_eq!(sized_findings[0].source().path(), "<bytes>");
 
             let mut reader = CountRead {
                 data: &sqlite,
@@ -8201,9 +8383,10 @@ mod rollout_loader {
                 Some(limits(1, 8, None)),
                 None,
             )
-            .expect_err("stream");
-            assert_eq!(streamed.finding_gate(), Some(CodexFindingGate::Sqlite));
-            assert_eq!(streamed.source_path(), Some("a/b"));
+            .expect("stream");
+            assert!(streamed.0.events().is_empty());
+            assert_eq!(streamed.1[0].source().path(), "a/b");
+            assert_eq!(streamed.1[0].code(), SL001);
             assert_eq!(reader.reads, 1);
             assert_eq!(reader.pos, SQLITE_MAGIC.len());
 
@@ -8221,62 +8404,79 @@ mod rollout_loader {
                 Some(limits(4, 8, None)),
                 None,
             )
-            .expect_err("cap");
-            assert_eq!(stopped.finding_gate(), Some(CodexFindingGate::Size));
-            assert_eq!(stopped.source_path(), Some("<stream>"));
+            .expect("cap");
+            assert!(stopped.0.events().is_empty());
+            assert_eq!(stopped.1[0].source().path(), "<stream>");
+            assert_eq!(stopped.1[0].code(), SL001);
             assert_eq!(sized_reader.reads, 1);
-            assert_eq!(stopped.to_string(), FINGERPRINT);
         }
 
         #[test]
-        fn line_errors_come_from_process_jsonl_line_without_a_hash() {
+        fn lines_build_events_or_real_findings() {
             let object = b"{\"type\":\"event_msg\",\"payload\":{}}\n";
-            let hashed = load_bytes(object, None, None);
-            assert!(matches!(hashed, LoadCodexRolloutError::Line(_)));
-            assert_eq!(hashed.to_string(), RECORD_HASH);
-            assert_not_a_session(&hashed.to_string());
+            let (hashed, hashed_findings) = load_bytes(object, None, None).expect("event");
+            assert_eq!(hashed.events().len(), 1);
+            assert!(hashed_findings.is_empty());
+            let event = &hashed.events()[0];
+            assert_eq!(event.actor, "system");
+            assert_eq!(event.kind, "opaque");
+            assert_eq!(
+                event.id,
+                "sesslint:synthetic:codex_rollout:1:4985f3f9"
+            );
+            assert_eq!(
+                event.content_hash.as_deref(),
+                Some("sha256:4e39f6abbcad26773d2c437a612edabf718470a12eff99e85219db8ed64441fb")
+            );
+            assert_eq!(
+                event.source_record_hash.as_deref(),
+                Some("sha256:b4f23976bfd3c3b5ed3e2f6b7d6a43c64cce0f45dc1b2a7031ab8af004356b4b")
+            );
             assert_same_session(object, None, None);
 
             let boolean = b"{\"type\":\"event_msg\",\"payload\":{},\"ordinal\":true}\n";
-            let flag = load_bytes(boolean, None, None);
-            assert_eq!(flag.to_string(), RECORD_HASH);
-            assert_ne!(flag.to_string(), "1");
+            let (flag, flag_findings) = load_bytes(boolean, None, None).expect("bool ordinal");
+            assert_eq!(flag.events().len(), 1);
+            assert!(flag_findings.is_empty());
             let one = b"{\"type\":\"event_msg\",\"payload\":{},\"ordinal\":1}\n";
-            let number = load_bytes(one, None, None);
-            assert_eq!(number.to_string(), RECORD_HASH);
+            let (number, _) = load_bytes(one, None, None).expect("int ordinal");
+            assert_ne!(flag.events()[0].id, number.events()[0].id);
 
-            let torn = load_bytes(b"{\n", None, None);
-            assert!(matches!(torn, LoadCodexRolloutError::Line(_)));
-            assert_eq!(torn.to_string(), FINGERPRINT);
+            let (torn, torn_findings) = load_bytes(b"{\n", None, None).expect("torn");
+            assert!(torn.events().is_empty());
+            assert_eq!(torn_findings.len(), 1);
+            assert_eq!(torn_findings[0].fingerprint().len(), 16);
 
-            let nested = load_bytes(br#"{"a":{"b":true}}"#, Some(depth_limits(1)), None);
-            assert_eq!(nested.to_string(), FINGERPRINT);
+            let (nested, nested_findings) =
+                load_bytes(br#"{"a":{"b":true}}"#, Some(depth_limits(1)), None).expect("depth");
+            assert!(nested.events().is_empty());
+            assert_eq!(nested_findings[0].code(), SL001);
 
-            let spaces = load_bytes(b" \n\t\n", None, None);
-            assert!(matches!(
-                spaces,
-                LoadCodexRolloutError::Tail(CodexTailCall::Finalize)
-            ));
-            assert_eq!(spaces.to_string(), TAIL_FINALIZE_UNAVAILABLE);
-            assert_not_a_session(&spaces.to_string());
+            let (spaces, space_findings) = load_bytes(b" \n\t\n", None, None).expect("blank");
+            assert!(spaces.events().is_empty());
+            assert!(space_findings.is_empty());
+            assert_same_session(b" \n\t\n", None, None);
 
-            let wide = load_bytes(b"   \n", Some(limits(100, 1, None)), None);
-            assert!(matches!(wide, LoadCodexRolloutError::Line(_)));
-            assert_eq!(wide.to_string(), FINGERPRINT);
+            let (_wide, wide_findings) =
+                load_bytes(b"   \n", Some(limits(100, 1, None)), None).expect("wide");
+            assert_eq!(wide_findings.len(), 1);
+            assert_eq!(wide_findings[0].fingerprint().len(), 16);
 
-            let nbsp = load_bytes(&[0xc2, 0xa0, b'\n'], None, None);
-            assert!(matches!(nbsp, LoadCodexRolloutError::Line(_)));
-            assert_eq!(nbsp.to_string(), FINGERPRINT);
+            let (nbsp, nbsp_findings) = load_bytes(&[0xc2, 0xa0, b'\n'], None, None).expect("nbsp");
+            assert_eq!(nbsp_findings.len(), 1);
+            assert!(nbsp.events().is_empty());
 
-            let capped = load_bytes(object, Some(limits(100, 64, Some(0))), None);
+            let capped = load_bytes(object, Some(limits(100, 64, Some(0))), None).expect_err("cap");
             assert!(matches!(capped, LoadCodexRolloutError::MaxRecords(_)));
             assert_eq!(capped.to_string(), "Record count 1 exceeds limit of 0");
             assert_not_a_session(&capped.to_string());
 
             let second = b"{\"type\":\"event_msg\",\"payload\":{}}\n{\"type\":\"event_msg\",\"payload\":{}}\n";
-            let first_wins = load_bytes(second, Some(limits(100, 64, Some(1))), None);
-            assert_eq!(first_wins.to_string(), RECORD_HASH);
-            let both_capped = load_bytes(second, Some(limits(100, 64, Some(0))), None);
+            let first_wins =
+                load_bytes(second, Some(limits(100, 64, Some(1))), None).expect_err("second");
+            assert_eq!(first_wins.to_string(), "Record count 2 exceeds limit of 1");
+            let both_capped =
+                load_bytes(second, Some(limits(100, 64, Some(0))), None).expect_err("zero");
             assert_eq!(both_capped.to_string(), "Record count 1 exceeds limit of 0");
 
             assert_eq!(
@@ -8286,13 +8486,10 @@ mod rollout_loader {
         }
 
         #[test]
-        fn empty_bytes_stop_at_finalize_and_the_session_arm_is_separate() {
-            let empty = load_bytes(b"", None, None);
-            assert!(matches!(
-                empty,
-                LoadCodexRolloutError::Tail(CodexTailCall::Finalize)
-            ));
-            assert_eq!(empty.to_string(), TAIL_FINALIZE_UNAVAILABLE);
+        fn empty_bytes_return_an_empty_session() {
+            let (empty, findings) = load_bytes(b"", None, None).expect("empty");
+            assert!(empty.events().is_empty());
+            assert!(findings.is_empty());
             assert_same_session(b"", None, None);
             assert_eq!(
                 LoadCodexRolloutSessionError::Session.to_string(),

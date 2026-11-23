@@ -15,12 +15,12 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 CODEX_PY_SHA256 = (
     "b6c87bb5d5d761d24dbc4df2170dd05bfe73c4ba3b4ffffb553f1e9a5e462be7"
 )
 CODEX_RS_SHA256 = (
-    "9a3e89f6f251cbc4349039ff434216afc495c06e9ad6491e407acd24230850fd"
+    "5760e896d279d327fee284bf18cc34dd748a342c08f237b79cbc3905a4f377a5"
 )
 MODULE = "sesslint.adapters.codex_rollout"
 SYN_MISSING = "fixtures/syn-missing-rollout.jsonl"
@@ -30,16 +30,8 @@ SYN_MIN = "fixtures/syn-min.jsonl"
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
     "GAP-codex-secret-scan-tracker: load_codex_rollout with a supplied "
     "SecretScanTracker stops at sesslint.checks.hygiene.SecretScanTracker. "
-    "Rust returns that seam before path, size, or SQLite handling.",
-    "GAP-codex-session-envelope: load_codex_rollout_session on success would "
-    "build sesslint.canonical.Session. Rust stops at Session and does not read "
-    "events into an envelope.",
-    "GAP-codex-content-hash: _process_jsonl_line and successful envelope "
-    "classification stop at sesslint._canonical_codec.payload_content_hash "
-    "before appending events the pin would emit.",
-    "GAP-codex-finding-fingerprint: loader gates that call make_finding in the "
-    "pin stop at sesslint.determinism.canonical_json_bytes when the fingerprint "
-    "is omitted. Findings are not appended.",
+    "Rust returns that seam before path, size, or SQLite handling. "
+    "SecretScanTracker lives in checks and cannot be constructed from adapters.",
 )
 
 COVERAGE_TEST_FILES: Final[tuple[str, ...]] = (

@@ -20,16 +20,13 @@
 //!   digits (category Nd). This port accepts ASCII `0-9` only.
 
 use std::collections::BTreeSet;
-use std::error::Error;
-use std::fmt;
 
+use model::canonical::SessionEvent;
 use model::errors::AdapterError;
 use sha2::{Digest, Sha256};
 
 /// Python: `SYNTHETIC_ID_PREFIX`.
 pub const SYNTHETIC_ID_PREFIX: &str = "sesslint:synthetic:";
-
-const SESSION_EVENT_UNAVAILABLE: &str = "sesslint.canonical.SessionEvent is not available";
 
 /// Python `__all__`, in that order.
 pub const ALL: [&str; 4] = [
@@ -38,26 +35,6 @@ pub const ALL: [&str; 4] = [
     "is_synthetic_id",
     "synthetic_event_id",
 ];
-
-/// Late import of unported `sesslint.canonical.SessionEvent`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CheckEventError {
-    Unsupported,
-}
-
-impl CheckEventError {
-    pub fn message(self) -> &'static str {
-        SESSION_EVENT_UNAVAILABLE
-    }
-}
-
-impl fmt::Display for CheckEventError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.message())
-    }
-}
-
-impl Error for CheckEventError {}
 
 /// Generate a collision-resistant synthetic event ID in the reserved namespace.
 ///
@@ -161,11 +138,22 @@ impl SyntheticIdCollisionGuard {
         }
     }
 
-    /// Python `check_event`. `SessionEvent` is not ported, so this takes no
-    /// event and does not register a guessed id.
-    pub fn check_event(&self) -> Result<(), CheckEventError> {
-        let _observed = self.seen_real_ids.len() + self.seen_synthetic_ids.len();
-        Err(CheckEventError::Unsupported)
+    /// Python `check_event`.
+    ///
+    /// `is_synthetic == None` uses `event.original_id.is_none()`. The id is
+    /// registered through [`Self::register`].
+    ///
+    /// # Errors
+    ///
+    /// [`AdapterError`] when the id collides with the other namespace.
+    pub fn check_event(
+        &mut self,
+        event: &SessionEvent,
+        is_synthetic: Option<bool>,
+    ) -> Result<(), AdapterError> {
+        let synthetic_flag = is_synthetic.unwrap_or(event.original_id.is_none());
+        self.register(&event.id, synthetic_flag)?;
+        Ok(())
     }
 
     /// Assert that no real ID equals any synthetic ID in this load.
@@ -258,8 +246,7 @@ fn python_str_repr(value: &str) -> String {
 mod tests {
     use super::{
         advance_synthetic_id, is_synthetic_id, python_str_repr, synthetic_event_id,
-        CheckEventError, SyntheticIdCollisionGuard, ALL, SESSION_EVENT_UNAVAILABLE,
-        SYNTHETIC_ID_PREFIX,
+        SyntheticIdCollisionGuard, ALL, SYNTHETIC_ID_PREFIX,
     };
 
     const SYNTH_A: &str = "sesslint:synthetic:adapter:0:12345678";
@@ -456,22 +443,40 @@ mod tests {
         );
     }
 
-    #[test]
-    fn check_event_fails_closed_without_session_event() {
-        let mut guard = SyntheticIdCollisionGuard::new();
-        let err = guard.check_event().unwrap_err();
-        assert_eq!(err, CheckEventError::Unsupported);
-        assert_eq!(err.to_string(), SESSION_EVENT_UNAVAILABLE);
-        assert_eq!(err.message(), SESSION_EVENT_UNAVAILABLE);
-        assert!(guard.seen_real_ids().is_empty());
-        assert!(guard.seen_synthetic_ids().is_empty());
-        guard.register_synthetic(SYNTH_A).unwrap();
-        assert_eq!(
-            guard.check_event().unwrap_err().to_string(),
-            SESSION_EVENT_UNAVAILABLE
+    fn event(id: &str, original_id: Option<&str>) -> model::canonical::SessionEvent {
+        let mut event = model::canonical::SessionEvent::new(
+            id,
+            None,
+            0,
+            "1970-01-01T00:00:00Z",
+            "user",
+            "message",
         );
-        assert_eq!(guard.seen_synthetic_ids().len(), 1);
+        event.original_id = original_id.map(str::to_owned);
+        event
+    }
+
+    #[test]
+    fn check_event_registers_the_session_event_id() {
+        let mut guard = SyntheticIdCollisionGuard::new();
+        let synthetic = event(SYNTH_A, None);
+        guard.check_event(&synthetic, None).expect("synthetic");
+        assert!(guard.seen_synthetic_ids().contains(SYNTH_A));
         assert!(guard.seen_real_ids().is_empty());
+
+        let real = event("evt-real", Some("evt-real"));
+        guard.check_event(&real, None).expect("real");
+        assert!(guard.seen_real_ids().contains("evt-real"));
+
+        let forced = event("evt-flagged", Some("kept"));
+        guard.check_event(&forced, Some(true)).expect("flag");
+        assert!(guard.seen_synthetic_ids().contains("evt-flagged"));
+
+        let collision = event(SYNTH_A, Some(SYNTH_A));
+        let err = guard.check_event(&collision, None).expect_err("collision");
+        assert!(err.to_string().contains("collides"));
+        assert_eq!(guard.seen_synthetic_ids().len(), 2);
+        assert_eq!(guard.seen_real_ids().len(), 1);
     }
 
     #[test]

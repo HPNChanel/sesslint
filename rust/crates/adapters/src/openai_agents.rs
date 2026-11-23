@@ -1291,6 +1291,12 @@ impl EventList {
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
+
+    /// Consume the list into events and source metadata.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<SessionEvent>, SourceMetadata) {
+        (self.events, self.source)
+    }
 }
 
 /// Normalize a raw version string.
@@ -5238,7 +5244,11 @@ mod tests {
             FindingGate::Size => "File size exceeds maximum limit",
             FindingGate::Sqlite => "Refused live SQLite database",
         };
-        assert!(finding.message().contains(expected), "{}", finding.message());
+        assert!(
+            finding.message().contains(expected),
+            "{}",
+            finding.message()
+        );
         assert!(!finding.message().contains("MARKER"));
     }
 

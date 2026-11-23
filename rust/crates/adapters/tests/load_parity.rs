@@ -9,7 +9,7 @@ const VECTORS_REL: &str = "../../parity/vectors/adapters.load/vectors.json";
 const PROVENANCE_REL: &str = "../../parity/vectors/adapters.load/PROVENANCE.json";
 const EXPECTED_VECTOR_COUNT: usize = 5;
 const EXPECTED_VECTORS_SHA256: &str =
-    "7c92a94df242bc9fe4ffe85d6159e9d7c9939433fd3858f3fc8b76f1b864e843";
+    "388fb685002674b9c0078f773ea7b5fb2805e853ee946dfc7b51dcc0e33756b1";
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.adapters.load";
@@ -17,7 +17,7 @@ const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_LOAD_PY_SHA256: &str =
     "7347f2916d1d76169b872825f25d4a4dceff7eccc30a9957ba39f13f7ae87e43";
 const EXPECTED_LOAD_RS_SHA256: &str =
-    "18316fc446d26e7f68876a4d588b8700ea56f81fa61d4b7c8b7e4b85633a2298";
+    "a6d23bc9278c8e73a478981553dd37e5753605f87a403ed386a0cc714ee436dd";
 
 const BANNED_CHECKOUT_MARK: &str = "FOR_WORK";
 const BANNED_SUPABASE_SHAPE: &str = "sbp_";
@@ -171,7 +171,7 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
     for prefix in [
         "GAP-load-claude-canonical-no-events",
         "GAP-load-valueerror-repr",
-        "GAP-load-payload-content-hash",
+        "GAP-load-reader-limits",
     ] {
         assert!(
             gaps.iter()

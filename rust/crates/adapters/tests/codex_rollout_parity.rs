@@ -1,15 +1,15 @@
 //! Parity for `sesslint.adapters.codex_rollout` against pinned Python vectors.
 
 use adapters::codex_rollout::{
-    detect_codex_rollout, load_codex_rollout, load_codex_rollout_session, CodexFindingGate,
-    CodexLoadLimits, CodexLoadSource, CodexTailCall, LoadCodexRolloutError,
-    LoadCodexRolloutSessionError, SuppliedSecretScanTracker, _safe_type_value, ALL, CRITICAL_KEYS,
-    ENVELOPE_OPAQUE_TYPES, GUARDIAN_SNAPSHOT_ITEM_CAP, KNOWN_ENVELOPE_KEYS, KNOWN_PAYLOAD_KEYS,
-    RESPONSE_ITEM_TYPE_MAP, SQLITE_MAGIC, SUPPORTED_CODEX_ROLLOUT_VERSIONS, _GUARDIAN_ID_MAX,
+    detect_codex_rollout, load_codex_rollout, load_codex_rollout_session, CodexLoadLimits,
+    CodexLoadSource, LoadCodexRolloutError, LoadCodexRolloutSessionError,
+    SuppliedSecretScanTracker, _safe_type_value, ALL, CRITICAL_KEYS, ENVELOPE_OPAQUE_TYPES,
+    GUARDIAN_SNAPSHOT_ITEM_CAP, KNOWN_ENVELOPE_KEYS, KNOWN_PAYLOAD_KEYS, RESPONSE_ITEM_TYPE_MAP,
+    SQLITE_MAGIC, SUPPORTED_CODEX_ROLLOUT_VERSIONS, _GUARDIAN_ID_MAX,
 };
 use adapters::safe_value::PyValue;
-use model::canonical::CANONICAL_JSON_BYTES_UNAVAILABLE;
-use model::finding::FINGERPRINT_CODEC_UNAVAILABLE;
+use model::canonical::Session;
+use model::finding::{Evidence, EvidenceLookup, Finding};
 use sha2::Digest;
 use std::fmt;
 use std::path::PathBuf;
@@ -17,7 +17,7 @@ use std::path::PathBuf;
 const VECTORS_REL: &str = "../../parity/vectors/adapters.codex_rollout/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 30;
 const EXPECTED_VECTORS_SHA256: &str =
-    "62430e750500c45520dd6ade74d7012c6f913feb7dbf0cb4296484fc8345bb59";
+    "de5646da6050a5a0389450477e43b6de05ec407895a2e945c927263f92cc9c98";
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.adapters.codex_rollout";
@@ -25,13 +25,10 @@ const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_CODEX_PY_SHA256: &str =
     "b6c87bb5d5d761d24dbc4df2170dd05bfe73c4ba3b4ffffb553f1e9a5e462be7";
 const EXPECTED_CODEX_RS_SHA256: &str =
-    "9a3e89f6f251cbc4349039ff434216afc495c06e9ad6491e407acd24230850fd";
+    "5760e896d279d327fee284bf18cc34dd748a342c08f237b79cbc3905a4f377a5";
 
 const SECRET_SCAN_TRACKER_UNAVAILABLE: &str =
     "sesslint.checks.hygiene.SecretScanTracker is not available";
-const TAIL_FINALIZE_UNAVAILABLE: &str =
-    "sesslint.io.MalformedTailTracker.finalize is not available";
-const SESSION_UNAVAILABLE: &str = "sesslint.canonical.Session is not available";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -216,71 +213,22 @@ fn assert_load_codex_rollout(case: &VectorCase) {
         }
         return;
     }
-    let _pin = object_field(&case.expected, "pin").expect("pin snapshot");
     let assertion = object_field(&case.expected, "rust_assertion").expect("rust_assertion");
     let mode = string_field(assertion, "mode").expect("mode");
-    let err = load_codex_rollout(src, limits, secret).expect_err("gap");
-    match mode.as_str() {
-        "gap_secret_scan_tracker" => {
-            assert_eq!(
-                err.to_string(),
-                SECRET_SCAN_TRACKER_UNAVAILABLE,
-                "{}",
-                case.id
-            );
-            assert!(matches!(err, LoadCodexRolloutError::SecretScanTracker));
-        }
-        "gap_tail_finalize" => {
-            assert!(matches!(
-                err,
-                LoadCodexRolloutError::Tail(CodexTailCall::Finalize)
-            ));
-            assert_eq!(err.to_string(), TAIL_FINALIZE_UNAVAILABLE, "{}", case.id);
-        }
-        "gap_content_hash" => {
-            assert!(matches!(err, LoadCodexRolloutError::Line(_)));
-            assert_eq!(
-                err.to_string(),
-                CANONICAL_JSON_BYTES_UNAVAILABLE,
-                "{}",
-                case.id
-            );
-        }
-        "gap_finding_fingerprint" => {
-            let gate = string_field(assertion, "gate").expect("gate");
-            match gate.as_str() {
-                "sqlite" => {
-                    assert_eq!(err.finding_gate(), Some(CodexFindingGate::Sqlite));
-                    assert_eq!(
-                        err.to_string(),
-                        FINGERPRINT_CODEC_UNAVAILABLE,
-                        "{}",
-                        case.id
-                    );
-                }
-                "size" => {
-                    assert_eq!(err.finding_gate(), Some(CodexFindingGate::Size));
-                    assert_eq!(
-                        err.to_string(),
-                        FINGERPRINT_CODEC_UNAVAILABLE,
-                        "{}",
-                        case.id
-                    );
-                }
-                "line" | "malformed" => {
-                    assert!(matches!(err, LoadCodexRolloutError::Line(_)));
-                    assert_eq!(
-                        err.to_string(),
-                        FINGERPRINT_CODEC_UNAVAILABLE,
-                        "{}",
-                        case.id
-                    );
-                }
-                other => panic!("unknown gate {other} in {}", case.id),
-            }
-        }
-        other => panic!("unknown load mode {other} in {}", case.id),
+    if mode == "gap_secret_scan_tracker" {
+        let err = load_codex_rollout(src, limits, secret).expect_err("secret");
+        assert_eq!(
+            err.to_string(),
+            SECRET_SCAN_TRACKER_UNAVAILABLE,
+            "{}",
+            case.id
+        );
+        assert!(matches!(err, LoadCodexRolloutError::SecretScanTracker));
+        return;
     }
+    let (list, findings) = load_codex_rollout(src, limits, secret).expect("loaded");
+    assert_eq!(mode, "loaded", "{}", case.id);
+    assert_loaded_events(case.id.as_str(), assertion, list.events(), &findings, None);
 }
 
 fn decode_codex_source<'a>(
@@ -316,32 +264,122 @@ fn assert_load_codex_rollout_session(case: &VectorCase) {
     let secret = optional_secret(&case.construct);
     let assertion = object_field(&case.expected, "rust_assertion").expect("rust_assertion");
     let mode = string_field(assertion, "mode").expect("mode");
-    let err = match load_codex_rollout_session(src, limits, secret) {
-        Ok(never) => match never {},
-        Err(error) => error,
-    };
-    match mode.as_str() {
-        "gap_secret_scan_tracker" => {
-            assert_eq!(
-                err.to_string(),
-                SECRET_SCAN_TRACKER_UNAVAILABLE,
-                "{}",
-                case.id
-            );
-            assert!(matches!(
-                err,
-                LoadCodexRolloutSessionError::Load(LoadCodexRolloutError::SecretScanTracker)
-            ));
+    if mode == "gap_secret_scan_tracker" {
+        let err = load_codex_rollout_session(src, limits, secret).expect_err("secret");
+        assert_eq!(
+            err.to_string(),
+            SECRET_SCAN_TRACKER_UNAVAILABLE,
+            "{}",
+            case.id
+        );
+        assert!(matches!(
+            err,
+            LoadCodexRolloutSessionError::Load(LoadCodexRolloutError::SecretScanTracker)
+        ));
+        return;
+    }
+    let (session, findings) = load_codex_rollout_session(src, limits, secret).expect("session");
+    assert_eq!(mode, "loaded", "{}", case.id);
+    assert_loaded_events(
+        case.id.as_str(),
+        assertion,
+        &session.events,
+        &findings,
+        Some(&session),
+    );
+}
+
+fn assert_loaded_events(
+    case_id: &str,
+    assertion: &[(String, JsonValue)],
+    events: &[model::canonical::SessionEvent],
+    findings: &[Finding],
+    session: Option<&Session>,
+) {
+    let want_events = i64_field(assertion, "event_count").expect("event_count");
+    assert_eq!(events.len() as i64, want_events, "events {case_id}");
+    if let Ok(event_id) = string_field(assertion, "event_id") {
+        assert_eq!(events[0].id, event_id, "id {case_id}");
+    }
+    if let Ok(content_hash) = string_field(assertion, "content_hash") {
+        assert_eq!(
+            events[0].content_hash.as_deref(),
+            Some(content_hash.as_str()),
+            "content {case_id}"
+        );
+    }
+    if let Ok(record_hash) = string_field(assertion, "source_record_hash") {
+        assert_eq!(
+            events[0].source_record_hash.as_deref(),
+            Some(record_hash.as_str()),
+            "record {case_id}"
+        );
+    }
+    if let Some(session) = session {
+        assert_eq!(
+            session.header.session_id,
+            string_field(assertion, "session_id").expect("session_id"),
+            "session {case_id}"
+        );
+        assert_eq!(
+            session.header.created_at,
+            string_field(assertion, "created_at").expect("created_at"),
+            "created {case_id}"
+        );
+        assert_eq!(
+            session.header.schema_version,
+            string_field(assertion, "schema_version").expect("schema"),
+            "schema {case_id}"
+        );
+    }
+    let want_findings = array_field(assertion, "findings").expect("findings");
+    assert_eq!(
+        findings.len(),
+        want_findings.len(),
+        "finding count {case_id}"
+    );
+    for (index, (got, want)) in findings.iter().zip(want_findings.iter()).enumerate() {
+        let spec = as_object(want, "finding").expect("finding object");
+        assert_eq!(
+            got.code(),
+            string_field(spec, "code").expect("code"),
+            "code {case_id} {index}"
+        );
+        assert_eq!(
+            got.fingerprint(),
+            string_field(spec, "fingerprint").expect("fingerprint"),
+            "sha256 fingerprint {case_id} {index}"
+        );
+        let related = array_field(spec, "related_ids").expect("related_ids");
+        let related_text: Vec<&str> = related
+            .iter()
+            .map(|item| match item {
+                JsonValue::Str(text) => text.as_str(),
+                _ => panic!("related id must be a string in {case_id}"),
+            })
+            .collect();
+        assert_eq!(got.related_ids(), related_text, "related {case_id} {index}");
+        let evidence = got.evidence().expect("evidence");
+        let want_evidence = object_field(spec, "evidence").expect("evidence");
+        assert_evidence(case_id, evidence, want_evidence);
+    }
+}
+
+fn assert_evidence(case_id: &str, evidence: &Evidence, want: &[(String, JsonValue)]) {
+    for (key, value) in want {
+        match evidence.map_string(key) {
+            EvidenceLookup::Present(found) => match value {
+                JsonValue::Str(text) => {
+                    assert_eq!(found.as_str(), Some(text.as_str()), "{key} {case_id}");
+                }
+                JsonValue::Number(raw) => {
+                    let number: i64 = raw.parse().expect("evidence int");
+                    assert_eq!(found.as_int(), Some(number), "{key} {case_id}");
+                }
+                _ => panic!("unsupported evidence value for {key} in {case_id}"),
+            },
+            other => panic!("evidence {key} missing in {case_id}: {other:?}"),
         }
-        "gap_session_envelope" => match err {
-            LoadCodexRolloutSessionError::Session => {
-                assert_eq!(err.to_string(), SESSION_UNAVAILABLE, "{}", case.id);
-            }
-            LoadCodexRolloutSessionError::Load(inner) => {
-                assert_ne!(inner.to_string(), SESSION_UNAVAILABLE, "{}", case.id);
-            }
-        },
-        other => panic!("unknown session mode {other} in {}", case.id),
     }
 }
 

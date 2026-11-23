@@ -683,14 +683,12 @@ mod tests {
     use crate::claude_code::{
         LoadClaudeCodeError, OPEN_BYTE_SOURCE_UNAVAILABLE, SECRET_SCAN_TRACKER_UNAVAILABLE,
     };
-    use crate::codex_rollout::{CodexTailCall, LoadCodexRolloutError};
+    use crate::codex_rollout::LoadCodexRolloutError;
     use crate::detect::{
         FORMAT_AUTO, FORMAT_CANONICAL, FORMAT_CLAUDE_CODE, FORMAT_CODEX_ROLLOUT,
         FORMAT_OPENAI_AGENTS,
     };
-    use crate::openai_agents::{
-        AgentsDocumentKind, LoadOpenAiAgentsError, SQLITE_MAGIC,
-    };
+    use crate::openai_agents::{AgentsDocumentKind, LoadOpenAiAgentsError, SQLITE_MAGIC};
 
     struct Scratch {
         path: PathBuf,
@@ -1152,20 +1150,9 @@ mod tests {
             missing.to_string(),
             "Session file not found: sesslint-load-01-missing"
         );
-        let empty = reload_vendor_bytes(FORMAT_CODEX_ROLLOUT, b"").expect_err("empty");
-        assert!(matches!(
-            empty,
-            LoadVendorEventsError::Codex(LoadCodexRolloutError::Tail(CodexTailCall::Finalize))
-        ));
-        assert_eq!(
-            empty.to_string(),
-            "sesslint.io.MalformedTailTracker.finalize is not available"
-        );
-        assert!(!empty.to_string().contains("Session file not found"));
-        assert!(!matches!(
-            empty,
-            LoadVendorEventsError::Codex(LoadCodexRolloutError::SecretScanTracker)
-        ));
+        let (events, findings) = reload_vendor_bytes(FORMAT_CODEX_ROLLOUT, b"").expect("empty");
+        assert!(events.is_empty());
+        assert!(findings.is_empty());
     }
 
     #[test]

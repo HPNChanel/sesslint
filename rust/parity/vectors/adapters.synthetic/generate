@@ -10,14 +10,10 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 SYNTHETIC_SHA256 = "fc48d39ad8de88f70b8d2beaa26fae019487cca4bec04b5f3e80ca6026ae20eb"
 
 KNOWN_PARITY_GAPS = [
-    (
-        "check_event: sesslint.canonical.SessionEvent is not ported; Rust check_event "
-        "returns CheckEventError without registering an event — no vector."
-    ),
     (
         "unicode_nd_digits: Python str.isdigit and default re \\d accept Unicode decimal "
         "digits (e.g. U+0661); Rust port accepts ASCII 0-9 only — documented gap, not a "

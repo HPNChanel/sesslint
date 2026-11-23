@@ -15,12 +15,12 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 LOAD_PY_SHA256 = (
     "7347f2916d1d76169b872825f25d4a4dceff7eccc30a9957ba39f13f7ae87e43"
 )
 LOAD_RS_SHA256 = (
-    "18316fc446d26e7f68876a4d588b8700ea56f81fa61d4b7c8b7e4b85633a2298"
+    "a6d23bc9278c8e73a478981553dd37e5753605f87a403ed386a0cc714ee436dd"
 )
 MODULE = "sesslint.adapters.load"
 
@@ -35,9 +35,6 @@ KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
     "LoadLimits forwards only fields each vendor loader accepts (see load.rs).",
     "GAP-load-codex-secret-tracker: load_codex_rollout accepts an optional "
     "SecretScanTracker; load.py passes None. Rust always passes None.",
-    "GAP-load-payload-content-hash: load_events_for_format on codex-rollout "
-    "stops at sesslint._canonical_codec.payload_content_hash before returning "
-    "events; Python test_codex_dispatch load_events row is not_applicable.",
     "GAP-load-scan-cli-bundle: tests/test_codex_dispatch.py rows that call "
     "scan_path, cli.main, export_to_canonical, api.build_bundle, or api.verify "
     "are outside this adapters.load card.",
@@ -56,7 +53,7 @@ COVERED_BY_VECTORS: Final[dict[str, tuple[str, ...]]] = {
 
 NOT_THE_FUNCTION: Final[dict[str, str]] = {
     "tests/test_codex_dispatch.py::test_load_events_for_format_preserves_source_metadata": (
-        "calls load_events_for_format; Rust stops at payload_content_hash"
+        "calls load_events_for_format; no adapters.load vector records that dispatch"
     ),
     "tests/test_codex_dispatch.py::test_scan_classifies_healthy_codex_rollout": (
         "calls scan_path"
