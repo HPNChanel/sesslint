@@ -13,8 +13,7 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-DOCUMENT_PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 DRIFT_PY_SHA256 = (
     "6f21b713e6c30d0729c08be3452480075350b6be698a43cf5835d8b6c61c2290"
 )
@@ -146,6 +145,8 @@ def flush_mode(tracker: Any, path: str) -> dict[str, Any]:
                 "source_path": f.source.path,
                 "source_line": f.source.line,
                 "record_id": f.source.record_id,
+                "related_ids": list(f.related_ids),
+                "evidence": dict(f.evidence or {}),
             }
             for f in findings
         ],
@@ -568,7 +569,7 @@ def main() -> int:
     document = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": DOCUMENT_PYTHON_COMMIT,
+        "python_commit": PYTHON_COMMIT,
         "drift_py_sha256": DRIFT_PY_SHA256,
         "drift_rs_sha256": DRIFT_RS_SHA256,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
@@ -588,7 +589,7 @@ def main() -> int:
         ),
         "generator": "rust/parity/vectors/adapters.drift/generate",
         "origin": "synthetic",
-        "python_commit": DOCUMENT_PYTHON_COMMIT,
+        "python_commit": PYTHON_COMMIT,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
     }
     (out_dir / "PROVENANCE.json").write_text(

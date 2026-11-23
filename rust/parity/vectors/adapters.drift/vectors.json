@@ -149,7 +149,14 @@
               "message": "Schema version marker changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "version",
+                "previous_marker": "1",
+                "observed_marker": "0.1",
+                "field": "schemaVersion"
+              }
             }
           ]
         }
@@ -463,7 +470,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "claude-code-jsonl",
+                "observed_marker": "turn_context",
+                "field": "type",
+                "observed_format": "codex-rollout"
+              }
             }
           ]
         }
@@ -534,7 +549,18 @@
               "message": "Format signature changes mid-file on line 3 for record syn-rec-03",
               "source_path": "syn-drift-parity-path",
               "source_line": 3,
-              "record_id": "syn-rec-03"
+              "record_id": "syn-rec-03",
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "turn_context",
+                "field": "type",
+                "record_index": 3,
+                "observed_format": "codex-rollout",
+                "byte_offset": 10,
+                "byte_end": 20
+              }
             }
           ]
         }
@@ -805,7 +831,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "turn_context",
+                "field": "type",
+                "observed_format": "codex-rollout"
+              }
             },
             {
               "code": "SL304",
@@ -815,7 +849,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "assistant_message",
+                "field": "type",
+                "observed_format": "claude-code-jsonl"
+              }
             },
             {
               "code": "SL304",
@@ -825,7 +867,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "checkpoint",
+                "field": "type",
+                "observed_format": "openai-agents"
+              }
             },
             {
               "code": "SL304",
@@ -835,7 +885,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "compacted",
+                "field": "type",
+                "observed_format": "codex-rollout"
+              }
             },
             {
               "code": "SL304",
@@ -845,7 +903,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "event_msg",
+                "field": "type",
+                "observed_format": "codex-rollout"
+              }
             },
             {
               "code": "SL304",
@@ -855,7 +921,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "function_call",
+                "field": "type",
+                "observed_format": "openai-agents"
+              }
             },
             {
               "code": "SL304",
@@ -865,7 +939,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "function_call_output",
+                "field": "type",
+                "observed_format": "openai-agents"
+              }
             },
             {
               "code": "SL304",
@@ -875,7 +957,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "handoff",
+                "field": "type",
+                "observed_format": "openai-agents"
+              }
             }
           ]
         }
@@ -1074,7 +1164,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "assistant_message",
+                "field": "type",
+                "observed_format": "claude-code-jsonl"
+              }
             },
             {
               "code": "SL304",
@@ -1084,7 +1182,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "checkpoint",
+                "field": "type",
+                "observed_format": "openai-agents"
+              }
             },
             {
               "code": "SL304",
@@ -1094,7 +1200,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "compacted",
+                "field": "type",
+                "observed_format": "codex-rollout"
+              }
             },
             {
               "code": "SL304",
@@ -1104,7 +1218,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "event_msg",
+                "field": "type",
+                "observed_format": "codex-rollout"
+              }
             },
             {
               "code": "SL304",
@@ -1114,7 +1236,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "function_call",
+                "field": "type",
+                "observed_format": "openai-agents"
+              }
             },
             {
               "code": "SL304",
@@ -1124,7 +1254,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "function_call_output",
+                "field": "type",
+                "observed_format": "openai-agents"
+              }
             },
             {
               "code": "SL304",
@@ -1134,7 +1272,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "handoff",
+                "field": "type",
+                "observed_format": "openai-agents"
+              }
             },
             {
               "code": "SL304",
@@ -1144,7 +1290,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "canonical",
+                "observed_marker": "inter_agent_communication_metadata",
+                "field": "type",
+                "observed_format": "codex-rollout"
+              }
             }
           ]
         }
@@ -1221,7 +1375,14 @@
               "message": "Schema version marker changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "version",
+                "previous_marker": "1",
+                "observed_marker": "1.0",
+                "field": "version"
+              }
             },
             {
               "code": "SL304",
@@ -1231,7 +1392,14 @@
               "message": "Schema version marker changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "version",
+                "previous_marker": "1.0",
+                "observed_marker": "01",
+                "field": "version"
+              }
             }
           ]
         }
@@ -1309,7 +1477,14 @@
               "message": "Schema version marker changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "version",
+                "previous_marker": "1",
+                "observed_marker": "turn_context",
+                "field": "version"
+              }
             },
             {
               "code": "SL304",
@@ -1319,7 +1494,15 @@
               "message": "Format signature changes mid-file on line <unknown> for record <none>",
               "source_path": "syn-drift-parity-path",
               "source_line": null,
-              "record_id": null
+              "record_id": null,
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "1",
+                "observed_marker": "turn_context",
+                "field": "type",
+                "observed_format": "codex-rollout"
+              }
             }
           ]
         }
@@ -1412,7 +1595,16 @@
               "message": "Format signature changes mid-file on line 3 for record syn-rec-gap",
               "source_path": "syn-drift-parity-path",
               "source_line": 3,
-              "record_id": "syn-rec-gap"
+              "record_id": "syn-rec-gap",
+              "related_ids": [],
+              "evidence": {
+                "drift_kind": "signature",
+                "previous_marker": "claude-code-jsonl",
+                "observed_marker": "turn_context",
+                "field": "type",
+                "record_index": 3,
+                "observed_format": "codex-rollout"
+              }
             }
           ]
         }

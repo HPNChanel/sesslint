@@ -7,6 +7,7 @@
 
 use adapters::drift::{DriftTracker, ALL, FOREIGN_SIGNATURE_TYPES, MAX_DRIFT_TRANSITIONS};
 use adapters::safe_value::PyValue as SafeValue;
+use model::finding::{DictValue, Finding};
 use sha2::Digest;
 use std::fmt;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use std::path::PathBuf;
 const VECTORS_REL: &str = "../../parity/vectors/adapters.drift/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 16;
 const EXPECTED_VECTORS_SHA256: &str =
-    "f98adeb89acd782f0c53e95b745b26bf58c13c10a9a4be0367ef3b9885185765";
+    "ccf7ba3013b0a0a7edc88d6b9e1fd404911653bc038008c68a5e65e40e99163b";
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.adapters.drift";
@@ -45,6 +46,67 @@ struct FindingSummary {
     source_path: String,
     source_line: Option<i64>,
     record_id: Option<String>,
+    related_ids: Vec<String>,
+    evidence: Vec<(String, DictValue)>,
+}
+
+fn finding_evidence_map(finding: &Finding) -> Vec<(String, DictValue)> {
+    finding
+        .to_dict()
+        .into_iter()
+        .find_map(|(k, v)| match (k, v) {
+            ("evidence", DictValue::Map(entries)) => Some(entries),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn json_to_dict_value(value: &JsonValue) -> Result<DictValue, ParseError> {
+    match value {
+        JsonValue::Null => Ok(DictValue::None),
+        JsonValue::Bool(b) => Ok(DictValue::Bool(*b)),
+        JsonValue::Number(raw) => raw
+            .parse::<i64>()
+            .map(DictValue::Int)
+            .map_err(|_| ParseError {
+                message: format!("evidence number must be i64, got {raw}"),
+            }),
+        JsonValue::Str(s) => Ok(DictValue::Str(s.clone())),
+        JsonValue::Array(items) => items
+            .iter()
+            .map(json_to_dict_value)
+            .collect::<Result<Vec<_>, _>>()
+            .map(DictValue::List),
+        JsonValue::Object(entries) => entries
+            .iter()
+            .map(|(k, v)| Ok((k.clone(), json_to_dict_value(v)?)))
+            .collect::<Result<Vec<_>, _>>()
+            .map(DictValue::Map),
+    }
+}
+
+fn string_array_field(obj: &[(String, JsonValue)], key: &str) -> Result<Vec<String>, ParseError> {
+    let items = array_field(obj, key)?;
+    items
+        .iter()
+        .map(|item| match item {
+            JsonValue::Str(s) => Ok(s.clone()),
+            _ => Err(ParseError {
+                message: format!("{key} elements must be strings"),
+            }),
+        })
+        .collect()
+}
+
+fn evidence_field(
+    obj: &[(String, JsonValue)],
+    key: &str,
+) -> Result<Vec<(String, DictValue)>, ParseError> {
+    let entries = object_field(obj, key)?;
+    entries
+        .iter()
+        .map(|(k, v)| Ok((k.clone(), json_to_dict_value(v)?)))
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +201,8 @@ fn actual_flush_mode(tracker: &DriftTracker, path: &str) -> FlushMode {
                     source_path: finding.source().path().to_owned(),
                     source_line: finding.source().line(),
                     record_id: finding.source().record_id().map(str::to_owned),
+                    related_ids: finding.related_ids().to_vec(),
+                    evidence: finding_evidence_map(&finding),
                 })
                 .collect(),
         ),
@@ -164,6 +228,8 @@ fn parse_flush_mode(obj: &[(String, JsonValue)]) -> Result<FlushMode, ParseError
                     source_path: string_field(row, "source_path")?,
                     source_line: optional_i64_field(row, "source_line")?,
                     record_id: optional_string_field(row, "record_id")?,
+                    related_ids: string_array_field(row, "related_ids")?,
+                    evidence: evidence_field(row, "evidence")?,
                 });
             }
             Ok(FlushMode::Findings(findings))
