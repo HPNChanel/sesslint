@@ -193,7 +193,7 @@ export const vi: Dict = {
   },
   pricing: {
     title: "Bảng giá",
-    lede: "Không thuê bao. Mua một gói một lần và giữ mãi, kèm mọi bản cập nhật sau này. Nâng cấp chỉ trả phần chênh lệch.",
+    lede: "Không thuê bao. Mua một gói một lần để sở hữu giấy phép v1 vĩnh viễn kèm mọi bản cập nhật 1.x; nâng cấp lên v2 là tùy chọn. Nâng hạng gói chỉ trả phần chênh lệch.",
     own: "Tôi đã có",
     ownNone: "chưa có gói nào",
     gift: "Mua làm quà",
@@ -226,7 +226,7 @@ export const vi: Dict = {
       "Không thuê bao",
       "Trả một lần, dùng mãi",
       "Nâng cấp chỉ trả phần chênh lệch",
-      "Cập nhật trọn đời",
+      "Giấy phép v1 vĩnh viễn + mọi bản cập nhật 1.x; nâng cấp v2 tùy chọn",
       "License offline, không gửi dữ liệu về máy chủ",
     ],
     compare: "So sánh mọi tính năng",
@@ -242,7 +242,7 @@ export const vi: Dict = {
       },
       {
         q: "Có đúng là chỉ mua một lần?",
-        a: "Đúng. Bạn mua một gói một lần và giữ nó, kèm mọi bản cập nhật về sau. Bạn chỉ trả thêm khi muốn nâng cấp hoặc mua quà tặng.",
+        a: "Đúng. Bạn mua một gói một lần và giữ giấy phép v1 vĩnh viễn, kèm mọi bản cập nhật 1.x (nâng cấp lên bản lớn v2 sau này là tùy chọn). Bạn chỉ trả thêm khi muốn nâng hạng gói hoặc mua quà tặng.",
       },
       {
         q: "Nâng cấp tính tiền thế nào?",

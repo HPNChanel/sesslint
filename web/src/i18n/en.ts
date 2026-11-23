@@ -190,7 +190,7 @@ export const en = {
   },
   pricing: {
     title: "Pricing",
-    lede: "No subscription. Buy a tier once and keep it, with every future update. Upgrading costs only the difference.",
+    lede: "No subscription. Buy a tier once for a perpetual v1 license with all 1.x updates included; v2 upgrade is optional. Upgrading tiers costs only the difference.",
     own: "I already own",
     ownNone: "nothing yet",
     gift: "This is a gift",
@@ -223,7 +223,7 @@ export const en = {
       "No subscription",
       "Pay once, own forever",
       "Upgrade by paying the difference",
-      "Lifetime updates",
+      "Perpetual v1 license + all 1.x updates included; v2 upgrade optional",
       "Offline license, no phone-home",
     ],
     compare: "Compare every feature",
@@ -239,7 +239,7 @@ export const en = {
       },
       {
         q: "Is this really a one-time purchase?",
-        a: "Yes. You buy a tier once and keep it, including every future update. You only pay again to upgrade or to buy a gift.",
+        a: "Yes. You buy a tier once and keep a perpetual v1 license, including all 1.x updates (any future v2 major upgrade is optional). You only pay again to upgrade tiers or to buy a gift.",
       },
       {
         q: "How does upgrading work?",

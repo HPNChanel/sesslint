@@ -26,7 +26,9 @@ export const TIER_ORDER: readonly TierId[] = ["free", "plus", "max"];
 /** Policy knobs surfaced in the FAQ and promise strip. */
 export const POLICY = {
   refundDays: 14,
-  lifetimeUpdates: true,
+  perpetualMajorVersion: 1,
+  includedUpdateLine: "1.x",
+  optionalMajorUpgrade: "v2",
   maxBundledPlusGifts: 1,
 } as const;
 
@@ -102,8 +104,8 @@ export const FEATURES: readonly Feature[] = [
   { id: "updates", group: "license", status: "shipped",
     value: {
       free: { en: "Forever", vi: "Mãi mãi" },
-      plus: { en: "Lifetime", vi: "Trọn đời" },
-      max: { en: "Lifetime", vi: "Trọn đời" },
+      plus: { en: "All 1.x updates (v2 optional)", vi: "Mọi bản 1.x (nâng cấp v2 tùy chọn)" },
+      max: { en: "All 1.x updates (v2 optional)", vi: "Mọi bản 1.x (nâng cấp v2 tùy chọn)" },
     },
     label: { en: "Updates", vi: "Cập nhật" } },
   { id: "gift", group: "license", status: "coming",
