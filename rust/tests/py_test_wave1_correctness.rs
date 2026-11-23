@@ -269,7 +269,7 @@ fn hygiene_vectors_are_not_the_secret_tests() {
     let json = read_rel(HYGIENE_REL);
     assert_module(&json, "sesslint.checks.hygiene", ANCESTOR_PIN);
     assert!(json.contains(
-        "When SecretScanTracker has hits, into_findings calls make_finding with the fingerprint omitted. Rust returns FINGERPRINT_CODEC_UNAVAILABLE."
+        "Vectors compare evidence_rows (or empty into_findings) only — not Python Finding objects."
     ));
     let ids = vector_ids(&json);
     for id in [
@@ -319,7 +319,7 @@ fn canonical_dump_and_reader_vectors_are_not_the_pinned_calls() {
     let canonical = read_rel(CANONICAL_REL);
     assert_module(&canonical, "sesslint.canonical", PIN);
     assert!(canonical.contains(
-        "dump_session, dump_session_file, to_canonical_json, canonical_bytes, to_canonical_dict, normalize, content identity, compute_content_hash, and reparse_identity_hashes: Rust returns a typed unavailable error"
+        "dump_session and dump_session_file encode sorted compact JSON inside model. reparse_identity_hashes hashes that JSON after dropping provenance fields. to_canonical_json and canonical_bytes encode a Payload or a SessionEvent, and content identity omits provenance fields. to_canonical_dict returns the dict for a SessionEvent or a map Payload. Other types and normalize_for_canonical_json still return a typed unavailable error. Python performs the real call — parity not required here."
     ));
     assert_absent(
         &canonical,
