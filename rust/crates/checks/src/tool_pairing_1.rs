@@ -2633,4 +2633,90 @@ mod tests {
         assert_hash_unavailable(check_multi_results(&events, None, None, None).unwrap_err());
         assert_hash_unavailable(check_tool_pairing_1(&events, None, None, None).unwrap_err());
     }
+
+    #[test]
+    fn mapping_payload_hashing_edge_cases_match_python() {
+        let make_res = |id: &str, seq: i64, payload: Payload| {
+            let mut ev = SessionEvent::new(
+                id,
+                None,
+                seq,
+                "2024-01-01T00:00:01Z",
+                "tool",
+                KIND_TOOL_RESULT,
+            );
+            ev.correlation_id = Some("corr1".to_owned());
+            ev.payload = payload;
+            EventValue::from_session(ev)
+        };
+        let mut call = SessionEvent::new(
+            "c1",
+            None,
+            0,
+            "2024-01-01T00:00:00Z",
+            "assistant",
+            KIND_TOOL_CALL,
+        );
+        call.correlation_id = Some("corr1".to_owned());
+        let call_ev = EventValue::from_session(call);
+
+        // Int 1 vs Float 1.0 hash differently in Python canonical JSON (1 vs 1.0) -> manual.
+        let int_vs_float = [
+            call_ev.clone(),
+            make_res(
+                "r1",
+                1,
+                Payload::map(vec![(Payload::string("k"), Payload::int(1))]),
+            ),
+            make_res(
+                "r2",
+                2,
+                Payload::map(vec![(Payload::string("k"), Payload::float(1.0))]),
+            ),
+        ];
+        let ivf = check_multi_results(&int_vs_float, Some("synth.jsonl"), None, None).unwrap();
+        assert_eq!(ivf.len(), 1);
+        assert_eq!(ivf[0].repairability(), Repairability::Manual);
+        assert_eq!(ivf[0].fingerprint(), "c28cae5bfd604dcc");
+
+        // Unicode mapping identical pair matches Python ensure_ascii=False digest -> deterministic.
+        let unicode_pair = [
+            call_ev.clone(),
+            make_res(
+                "r1",
+                1,
+                Payload::map(vec![(Payload::string("u"), Payload::string("café"))]),
+            ),
+            make_res(
+                "r2",
+                2,
+                Payload::map(vec![(Payload::string("u"), Payload::string("café"))]),
+            ),
+        ];
+        let uni = check_multi_results(&unicode_pair, Some("synth.jsonl"), None, None).unwrap();
+        assert_eq!(uni.len(), 1);
+        assert_eq!(uni[0].repairability(), Repairability::Deterministic);
+        assert_eq!(uni[0].fingerprint(), "c28cae5bfd604dcc");
+
+        // Mapping {"k":1} matches non-mapping string equal to its Python sha256:<hex> digest.
+        let map_vs_hash = [
+            call_ev,
+            make_res(
+                "r1",
+                1,
+                Payload::map(vec![(Payload::string("k"), Payload::int(1))]),
+            ),
+            make_res(
+                "r2",
+                2,
+                Payload::string(
+                    "sha256:a0da1fce57d0e4f9f0ae4e4cbe040d34dcc046255c6c8d18e97f55aaed0655f0",
+                ),
+            ),
+        ];
+        let mvh = check_multi_results(&map_vs_hash, Some("synth.jsonl"), None, None).unwrap();
+        assert_eq!(mvh.len(), 1);
+        assert_eq!(mvh[0].repairability(), Repairability::Deterministic);
+        assert_eq!(mvh[0].fingerprint(), "c28cae5bfd604dcc");
+    }
 }

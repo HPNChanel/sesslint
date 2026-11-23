@@ -1,6 +1,7 @@
 //! Module-surface parity for `sesslint.checks.tool_pairing_1` against pinned Python vectors.
 //!
-//! Exercises pairing checks on cases that are silent on Python (empty finding lists).
+//! Exercises pairing checks on silent cases, constants/fingerprint exports, and
+//! SL104 multi-result mapping-payload findings.
 
 use checks::context::CheckContext;
 use checks::tool_pairing_1::{
@@ -10,7 +11,9 @@ use checks::tool_pairing_1::{
 };
 use model::canonical::{Payload, SessionEvent};
 use model::events::{EventField, EventMapping, EventValue};
+use model::finding::{DictValue, Finding};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
@@ -23,9 +26,9 @@ const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.checks.tool_pairing_1";
 const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_CHECKS_TOOL_PAIRING_1_RS_SHA256: &str =
-    "a3e6dc95fb6a5a6e7cdec80ea94303d5ff77e0bba53df0dca4ee729cc7facb11";
+    "0a4f6f4e486ddb4a6c55e5b3d0c5670ab1afe834f63bf310842c2ffabd1319bb";
 const EXPECTED_VECTORS_SHA256: &str =
-    "468edb448b47c6f5966b8b1e216284155a5172c9eba7e0e4803bebc6f3646b46";
+    "40370489a1710c33e2079db5e434a5dfbb03122d4a838bd28b7dfc7b457bfd12";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -48,6 +51,11 @@ fn tool_pairing_1_module_parity_vectors() {
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json actual SHA-256 must match EXPECTED_VECTORS_SHA256"
+    );
 
     let manifest_raw = std::fs::read_to_string(manifest_path())
         .unwrap_or_else(|err| panic!("read manifest: {err}"));
@@ -249,6 +257,9 @@ fn assert_case(case: &VectorCase) {
             let got_sl104 =
                 check_sl104(&events, Some(source_path.as_str()), None, None).expect("check_sl104");
             assert_eq!(got, got_sl104, "{}: check_sl104 parity", case.id);
+            let got_all = check_tool_pairing_1(&events, Some(source_path.as_str()), None, None)
+                .expect("check_tool_pairing_1");
+            assert_eq!(got, got_all, "{}: check_tool_pairing_1 parity", case.id);
             let expected_findings =
                 array_field(&case.expected, "findings").expect("expected findings");
             assert_eq!(got.len(), expected_findings.len(), "{}: count", case.id);
@@ -291,6 +302,19 @@ fn assert_case(case: &VectorCase) {
                     "{}[{idx}].source_path",
                     case.id
                 );
+                let expected_line = lookup_construct_value(obj, "source_line").and_then(|v| {
+                    if let JsonValue::Number(n) = v {
+                        Some(*n)
+                    } else {
+                        None
+                    }
+                });
+                assert_eq!(
+                    f.source().line(),
+                    expected_line,
+                    "{}[{idx}].source_line",
+                    case.id
+                );
                 let expected_rec_id = lookup_construct_value(obj, "record_id").and_then(|v| {
                     if let JsonValue::Str(s) = v {
                         Some(s.as_str())
@@ -304,10 +328,96 @@ fn assert_case(case: &VectorCase) {
                     "{}[{idx}].record_id",
                     case.id
                 );
+                assert_eq!(
+                    f.related_ids(),
+                    string_array_field(obj, "related_ids")
+                        .expect("related_ids")
+                        .as_slice(),
+                    "{}[{idx}].related_ids",
+                    case.id
+                );
+                assert_eq!(
+                    finding_evidence_map(f),
+                    evidence_field(obj, "evidence").expect("evidence"),
+                    "{}[{idx}].evidence",
+                    case.id
+                );
             }
         }
         other => panic!("{}: unknown construct type {other}", case.id),
     }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
+fn finding_evidence_map(finding: &Finding) -> Vec<(String, DictValue)> {
+    finding
+        .to_dict()
+        .into_iter()
+        .find_map(|(k, v)| match (k, v) {
+            ("evidence", DictValue::Map(entries)) => Some(entries),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn json_to_dict_value(value: &JsonValue) -> Result<DictValue, ParseError> {
+    match value {
+        JsonValue::Null => Ok(DictValue::None),
+        JsonValue::Bool(b) => Ok(DictValue::Bool(*b)),
+        JsonValue::Number(n) => Ok(DictValue::Int(*n)),
+        JsonValue::Float(f) => Err(ParseError {
+            message: format!("unexpected float in finding evidence: {f}"),
+        }),
+        JsonValue::Str(s) => Ok(DictValue::Str(s.clone())),
+        JsonValue::Array(items) => items
+            .iter()
+            .map(json_to_dict_value)
+            .collect::<Result<Vec<_>, _>>()
+            .map(DictValue::List),
+        JsonValue::Object(entries) => entries
+            .iter()
+            .map(|(k, v)| Ok((k.clone(), json_to_dict_value(v)?)))
+            .collect::<Result<Vec<_>, _>>()
+            .map(DictValue::Map),
+    }
+}
+
+fn string_array_field(obj: &[(String, JsonValue)], key: &str) -> Result<Vec<String>, ParseError> {
+    let items = array_field(obj, key)?;
+    items
+        .iter()
+        .map(|item| match item {
+            JsonValue::Str(s) => Ok(s.clone()),
+            _ => Err(ParseError {
+                message: format!("{key} elements must be strings"),
+            }),
+        })
+        .collect()
+}
+
+fn evidence_field(
+    obj: &[(String, JsonValue)],
+    key: &str,
+) -> Result<Vec<(String, DictValue)>, ParseError> {
+    let value = lookup_construct_value(obj, key).ok_or_else(|| ParseError {
+        message: format!("missing field {key}"),
+    })?;
+    let entries = as_object(value, key)?;
+    entries
+        .iter()
+        .map(|(k, v)| Ok((k.clone(), json_to_dict_value(v)?)))
+        .collect()
 }
 
 fn lookup_construct_value<'a>(

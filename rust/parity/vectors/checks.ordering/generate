@@ -14,11 +14,10 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-DOCUMENT_PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
-ORDERING_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+ORDERING_PY_PIN = PYTHON_COMMIT
 ORDERING_RS_SHA256 = (
-    "d3a3753093066edba59a4d5b7e53d53643ffe1f7bcaf2018cafa5169419d7e21"
+    "5832e89295ea5e30f3631a7ca5dda93e227e981c2e8ab5bebd67275b181ee720"
 )
 MODULE = "sesslint.checks.ordering"
 NEGATIVE_SKEW_MSG = "timestamp_skew_ms must be a nonnegative integer"
@@ -400,6 +399,8 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
                 "source_path": f.source.path,
                 "source_line": f.source.line,
                 "record_id": f.source.record_id,
+                "related_ids": list(f.related_ids),
+                "evidence": dict(f.evidence or {}),
             }
             for f in findings
         ]
@@ -499,7 +500,7 @@ def main() -> int:
     document = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": DOCUMENT_PYTHON_COMMIT,
+        "python_commit": PYTHON_COMMIT,
         "checks_ordering_rs_sha256": ORDERING_RS_SHA256,
         "python_all": expected_all,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
@@ -512,7 +513,7 @@ def main() -> int:
     manifest = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": DOCUMENT_PYTHON_COMMIT,
+        "python_commit": PYTHON_COMMIT,
         "checks_ordering_rs_sha256": ORDERING_RS_SHA256,
         "vector_count": len(vectors),
         "vectors_sha256": digest,
@@ -532,7 +533,7 @@ def main() -> int:
         ),
         "generator": "rust/parity/vectors/checks.ordering/generate",
         "origin": "synthetic",
-        "python_commit": DOCUMENT_PYTHON_COMMIT,
+        "python_commit": PYTHON_COMMIT,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
     }
     (out_dir / "PROVENANCE.json").write_text(

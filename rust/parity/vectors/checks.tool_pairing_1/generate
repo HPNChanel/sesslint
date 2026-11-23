@@ -14,11 +14,10 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-DOCUMENT_PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
-TOOL_PAIRING_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+TOOL_PAIRING_PY_PIN = PYTHON_COMMIT
 TOOL_PAIRING_RS_SHA256 = (
-    "a3e6dc95fb6a5a6e7cdec80ea94303d5ff77e0bba53df0dca4ee729cc7facb11"
+    "0a4f6f4e486ddb4a6c55e5b3d0c5670ab1afe834f63bf310842c2ffabd1319bb"
 )
 MODULE = "sesslint.checks.tool_pairing_1"
 
@@ -388,7 +387,10 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
                 "fingerprint": f.fingerprint,
                 "message": f.message,
                 "source_path": f.source.path,
+                "source_line": f.source.line,
                 "record_id": f.source.record_id,
+                "related_ids": list(f.related_ids),
+                "evidence": dict(f.evidence or {}),
             }
             for f in findings
         ]
@@ -465,7 +467,7 @@ def main() -> int:
     document = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": DOCUMENT_PYTHON_COMMIT,
+        "python_commit": PYTHON_COMMIT,
         "checks_tool_pairing_1_rs_sha256": TOOL_PAIRING_RS_SHA256,
         "python_all": expected_all,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
@@ -478,7 +480,7 @@ def main() -> int:
     manifest = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": DOCUMENT_PYTHON_COMMIT,
+        "python_commit": PYTHON_COMMIT,
         "checks_tool_pairing_1_rs_sha256": TOOL_PAIRING_RS_SHA256,
         "vector_count": len(vectors),
         "vectors_sha256": digest,
@@ -498,7 +500,7 @@ def main() -> int:
         ),
         "generator": "rust/parity/vectors/checks.tool_pairing_1/generate",
         "origin": "synthetic",
-        "python_commit": DOCUMENT_PYTHON_COMMIT,
+        "python_commit": PYTHON_COMMIT,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
     }
     (out_dir / "PROVENANCE.json").write_text(

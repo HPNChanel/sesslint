@@ -2,9 +2,10 @@
 //!
 //! Port of `src/sesslint/checks/ordering.py` lines 1–188
 //! @ `e91d50b2ecea57ef4dd900e3b0b87b14946e847e`.
-//! [`check_ordering`] calls [`make_finding`] with the fingerprint omitted.
-//! [`make_finding`] fills the digest and the finding is kept. This module
-//! does not call [`crate::graph::cap_graph_findings`].
+//! [`check_ordering`] computes the fingerprint on the first violating edge's
+//! 6-key evidence before attaching aggregate `count`, `max_delta_ms`, and
+//! `timestamp_skew_ms`, mirroring Python `make_finding` + `dataclasses.replace`.
+//! This module does not call [`crate::graph::cap_graph_findings`].
 //!
 //! Compares `ts` along a uniquely resolved parent edge. It does not compare
 //! neighbours in file order. A child whose timestamp precedes its parent's
@@ -674,10 +675,23 @@ pub const ALL: [&str; 1] = ["check_ordering"];
 #[cfg(test)]
 mod tests {
     use super::{
-        check_ordering, ordering_record, ALL, MSG_SL008, TIMESTAMP_SKEW_MS_MUST_BE_NONNEGATIVE,
+        check_ordering, ordering_record, OrderingError, ALL, MSG_SL008,
+        TIMESTAMP_SKEW_MS_MUST_BE_NONNEGATIVE,
     };
     use model::canonical::SessionEvent;
-    use model::events::EventValue;
+    use model::events::{EventField, EventMapping, EventValue};
+    use model::finding::DictValue;
+
+    fn finding_evidence_map(finding: &model::finding::Finding) -> Vec<(String, DictValue)> {
+        finding
+            .to_dict()
+            .into_iter()
+            .find_map(|(k, v)| match (k, v) {
+                ("evidence", DictValue::Map(entries)) => Some(entries),
+                _ => None,
+            })
+            .expect("finding must have evidence map")
+    }
 
     fn session_event(id: &str, parent_id: Option<&str>, ts: &str) -> EventValue {
         EventValue::from_session(SessionEvent::new(
@@ -790,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn skew_zero_records_two_second_regression_and_codec_error() {
+    fn skew_zero_records_two_second_regression_and_emits_sl008() {
         let events = parent_child("2024-01-01T00:00:00Z", "2024-01-01T00:00:02Z");
         let record = ordering_record(&events, None, Some(0))
             .unwrap()
@@ -808,6 +822,33 @@ mod tests {
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].code(), "SL008");
         assert!(is_lower_hex16(findings[0].fingerprint()));
+        assert_eq!(
+            findings[0].related_ids(),
+            &[
+                "evt-child-synthetic".to_owned(),
+                "evt-parent-synthetic".to_owned()
+            ]
+        );
+        assert_eq!(
+            finding_evidence_map(&findings[0]),
+            vec![
+                (
+                    "record_id".to_owned(),
+                    DictValue::Str("evt-child-synthetic".to_owned())
+                ),
+                (
+                    "parent_id".to_owned(),
+                    DictValue::Str("evt-parent-synthetic".to_owned())
+                ),
+                ("ts_delta_ms".to_owned(), DictValue::Int(-2000)),
+                ("child_index".to_owned(), DictValue::Int(1)),
+                ("parent_index".to_owned(), DictValue::Int(0)),
+                ("record_ordinal".to_owned(), DictValue::Int(1)),
+                ("count".to_owned(), DictValue::Int(1)),
+                ("max_delta_ms".to_owned(), DictValue::Int(2000)),
+                ("timestamp_skew_ms".to_owned(), DictValue::Int(0)),
+            ]
+        );
     }
 
     #[test]
@@ -842,8 +883,98 @@ mod tests {
         assert!(is_lower_hex16(findings[0].fingerprint()));
         // Aggregate `count`/`max_delta_ms`/`timestamp_skew_ms` are attached after
         // fingerprinting in Python (`dataclasses.replace`), so a second violating
-        // child preserves the first anchor's fingerprint.
+        // child preserves the first anchor's fingerprint while updating evidence.
         assert_eq!(findings[0].fingerprint(), single_findings[0].fingerprint());
+        assert_eq!(
+            findings[0].related_ids(),
+            &[
+                "evt-child-a-synthetic".to_owned(),
+                "evt-parent-synthetic".to_owned()
+            ]
+        );
+        assert_eq!(
+            finding_evidence_map(&findings[0]),
+            vec![
+                (
+                    "record_id".to_owned(),
+                    DictValue::Str("evt-child-a-synthetic".to_owned())
+                ),
+                (
+                    "parent_id".to_owned(),
+                    DictValue::Str("evt-parent-synthetic".to_owned())
+                ),
+                ("ts_delta_ms".to_owned(), DictValue::Int(-2000)),
+                ("child_index".to_owned(), DictValue::Int(1)),
+                ("parent_index".to_owned(), DictValue::Int(0)),
+                ("record_ordinal".to_owned(), DictValue::Int(1)),
+                ("count".to_owned(), DictValue::Int(2)),
+                ("max_delta_ms".to_owned(), DictValue::Int(3000)),
+                ("timestamp_skew_ms".to_owned(), DictValue::Int(0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn edge_cases_match_python_redaction_and_validation() {
+        let map_event = |id: &str, parent_id: Option<&str>, ts: &str| {
+            let mut entries = vec![
+                ("id".to_owned(), EventField::Str(id.to_owned())),
+                ("ts".to_owned(), EventField::Str(ts.to_owned())),
+            ];
+            entries.push((
+                "parent_id".to_owned(),
+                match parent_id {
+                    Some(p) => EventField::Str(p.to_owned()),
+                    None => EventField::Null,
+                },
+            ));
+            EventValue::Mapping(EventMapping::new(entries))
+        };
+
+        for unsafe_id in ["bad\x00id", "sk-proj-abcdefghijklmnopqrstuvwxyz1234567890"] {
+            let events = vec![
+                map_event("p1", None, "2024-01-01T00:00:05Z"),
+                map_event(unsafe_id, Some("p1"), "2024-01-01T00:00:00Z"),
+            ];
+            let findings = check_ordering(&events, None, None, None, Some(0)).unwrap();
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].fingerprint(), "0a10832e076243f8");
+            assert_eq!(findings[0].source().record_id(), Some("<redacted>"));
+            assert_eq!(
+                findings[0].related_ids(),
+                &["<redacted>".to_owned(), "p1".to_owned()]
+            );
+            assert_eq!(
+                finding_evidence_map(&findings[0]),
+                vec![
+                    (
+                        "record_id".to_owned(),
+                        DictValue::Str("<redacted>".to_owned())
+                    ),
+                    ("parent_id".to_owned(), DictValue::Str("p1".to_owned())),
+                    ("ts_delta_ms".to_owned(), DictValue::Int(-5000)),
+                    ("child_index".to_owned(), DictValue::Int(1)),
+                    ("parent_index".to_owned(), DictValue::Int(0)),
+                    ("record_ordinal".to_owned(), DictValue::Int(1)),
+                    ("count".to_owned(), DictValue::Int(1)),
+                    ("max_delta_ms".to_owned(), DictValue::Int(5000)),
+                    ("timestamp_skew_ms".to_owned(), DictValue::Int(0)),
+                ]
+            );
+        }
+
+        let empty_id_events = vec![
+            map_event("p1", None, "2024-01-01T00:00:05Z"),
+            map_event("", Some("p1"), "2024-01-01T00:00:00Z"),
+        ];
+        let err = check_ordering(&empty_id_events, None, None, None, Some(0)).unwrap_err();
+        assert!(matches!(err, OrderingError::Finding(_)));
+        assert!(err.to_string().contains("SourceRef.record_id"));
+
+        let valid_violation = parent_child("2024-01-01T00:00:00Z", "2024-01-01T00:00:02Z");
+        let path_err = check_ordering(&valid_violation, Some(""), None, None, Some(0)).unwrap_err();
+        assert!(matches!(path_err, OrderingError::Finding(_)));
+        assert!(path_err.to_string().contains("SourceRef.path"));
     }
 
     #[test]

@@ -2,9 +2,9 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.tool_pairing_1",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_tool_pairing_1_rs_sha256": "a3e6dc95fb6a5a6e7cdec80ea94303d5ff77e0bba53df0dca4ee729cc7facb11",
+  "checks_tool_pairing_1_rs_sha256": "0a4f6f4e486ddb4a6c55e5b3d0c5670ab1afe834f63bf310842c2ffabd1319bb",
   "vector_count": 9,
-  "vectors_sha256": "468edb448b47c6f5966b8b1e216284155a5172c9eba7e0e4803bebc6f3646b46",
+  "vectors_sha256": "40370489a1710c33e2079db5e434a5dfbb03122d4a838bd28b7dfc7b457bfd12",
   "generator": "rust/parity/vectors/checks.tool_pairing_1/generate",
   "known_parity_gaps": [
     "Float and list ids or payloads are typed errors in Rust. Python uses str().",

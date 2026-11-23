@@ -2,7 +2,7 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.ordering",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_ordering_rs_sha256": "d3a3753093066edba59a4d5b7e53d53643ffe1f7bcaf2018cafa5169419d7e21",
+  "checks_ordering_rs_sha256": "5832e89295ea5e30f3631a7ca5dda93e227e981c2e8ab5bebd67275b181ee720",
   "python_all": [
     "check_ordering"
   ],
@@ -1264,7 +1264,22 @@
             "message": "Non-monotonic timestamp for record evt-par-ord-c5",
             "source_path": "synth.jsonl",
             "source_line": null,
-            "record_id": "evt-par-ord-c5"
+            "record_id": "evt-par-ord-c5",
+            "related_ids": [
+              "evt-par-ord-c5",
+              "evt-par-ord-p5"
+            ],
+            "evidence": {
+              "record_id": "evt-par-ord-c5",
+              "parent_id": "evt-par-ord-p5",
+              "ts_delta_ms": -2000,
+              "child_index": 1,
+              "parent_index": 0,
+              "record_ordinal": 1,
+              "count": 1,
+              "max_delta_ms": 2000,
+              "timestamp_skew_ms": 0
+            }
           }
         ]
       }
@@ -1449,7 +1464,22 @@
             "message": "Non-monotonic timestamp for record evt-par-ord-c6a",
             "source_path": "synth.jsonl",
             "source_line": null,
-            "record_id": "evt-par-ord-c6a"
+            "record_id": "evt-par-ord-c6a",
+            "related_ids": [
+              "evt-par-ord-c6a",
+              "evt-par-ord-p6"
+            ],
+            "evidence": {
+              "record_id": "evt-par-ord-c6a",
+              "parent_id": "evt-par-ord-p6",
+              "ts_delta_ms": -2000,
+              "child_index": 1,
+              "parent_index": 0,
+              "record_ordinal": 1,
+              "count": 2,
+              "max_delta_ms": 3000,
+              "timestamp_skew_ms": 0
+            }
           }
         ]
       }

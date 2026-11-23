@@ -2,9 +2,9 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.ordering",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_ordering_rs_sha256": "d3a3753093066edba59a4d5b7e53d53643ffe1f7bcaf2018cafa5169419d7e21",
+  "checks_ordering_rs_sha256": "5832e89295ea5e30f3631a7ca5dda93e227e981c2e8ab5bebd67275b181ee720",
   "vector_count": 11,
-  "vectors_sha256": "1541f5d860290f3daf117d45373bb3d0e9d81f6ad385018ecf591528f0afe2b0",
+  "vectors_sha256": "2bf197255e1e6b0751aad215f51dc5a873fd0464d4e3b57c033329c4ae2c93dc",
   "generator": "rust/parity/vectors/checks.ordering/generate",
   "known_parity_gaps": [
     "Python bool is not an int: type(True) is bool is rejected for timestamp_skew_ms. Rust uses Option<i64>, so a bool skew is not represented.",

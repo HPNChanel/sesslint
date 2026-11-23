@@ -6,6 +6,8 @@
 use checks::ordering::{check_ordering, ordering_record, ALL};
 use model::canonical::{Payload, SessionEvent};
 use model::events::EventValue;
+use model::finding::{DictValue, Finding};
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::PathBuf;
 
@@ -17,9 +19,9 @@ const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.checks.ordering";
 const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_CHECKS_ORDERING_RS_SHA256: &str =
-    "d3a3753093066edba59a4d5b7e53d53643ffe1f7bcaf2018cafa5169419d7e21";
+    "5832e89295ea5e30f3631a7ca5dda93e227e981c2e8ab5bebd67275b181ee720";
 const EXPECTED_VECTORS_SHA256: &str =
-    "1541f5d860290f3daf117d45373bb3d0e9d81f6ad385018ecf591528f0afe2b0";
+    "2bf197255e1e6b0751aad215f51dc5a873fd0464d4e3b57c033329c4ae2c93dc";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -42,6 +44,11 @@ fn ordering_module_parity_vectors() {
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json actual SHA-256 must match EXPECTED_VECTORS_SHA256"
+    );
 
     let manifest_raw = std::fs::read_to_string(manifest_path())
         .unwrap_or_else(|err| panic!("read manifest: {err}"));
@@ -200,6 +207,20 @@ fn assert_case(case: &VectorCase) {
                         "{}[{idx}]",
                         case.id
                     );
+                    assert_eq!(
+                        f.related_ids(),
+                        string_array_field(obj, "related_ids")
+                            .expect("related_ids")
+                            .as_slice(),
+                        "{}[{idx}].related_ids",
+                        case.id
+                    );
+                    assert_eq!(
+                        finding_evidence_map(f),
+                        evidence_field(obj, "evidence").expect("evidence"),
+                        "{}[{idx}].evidence",
+                        case.id
+                    );
                 }
                 return;
             }
@@ -218,6 +239,82 @@ fn assert_case(case: &VectorCase) {
         }
         other => panic!("{}: unknown construct type {other}", case.id),
     }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
+fn finding_evidence_map(finding: &Finding) -> Vec<(String, DictValue)> {
+    finding
+        .to_dict()
+        .into_iter()
+        .find_map(|(k, v)| match (k, v) {
+            ("evidence", DictValue::Map(entries)) => Some(entries),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn json_to_dict_value(value: &JsonValue) -> Result<DictValue, ParseError> {
+    match value {
+        JsonValue::Null => Ok(DictValue::None),
+        JsonValue::Bool(b) => Ok(DictValue::Bool(*b)),
+        JsonValue::Number(n) => Ok(DictValue::Int(*n)),
+        JsonValue::Float(f) => Err(ParseError {
+            message: format!("unexpected float in finding evidence: {f}"),
+        }),
+        JsonValue::Str(s) => Ok(DictValue::Str(s.clone())),
+        JsonValue::Array(items) => items
+            .iter()
+            .map(json_to_dict_value)
+            .collect::<Result<Vec<_>, _>>()
+            .map(DictValue::List),
+        JsonValue::Object(entries) => entries
+            .iter()
+            .map(|(k, v)| Ok((k.clone(), json_to_dict_value(v)?)))
+            .collect::<Result<Vec<_>, _>>()
+            .map(DictValue::Map),
+    }
+}
+
+fn string_array_field(obj: &[(String, JsonValue)], key: &str) -> Result<Vec<String>, ParseError> {
+    let items = array_field(obj, key)?;
+    items
+        .iter()
+        .map(|item| match item {
+            JsonValue::Str(s) => Ok(s.clone()),
+            _ => Err(ParseError {
+                message: format!("{key} elements must be strings"),
+            }),
+        })
+        .collect()
+}
+
+fn evidence_field(
+    obj: &[(String, JsonValue)],
+    key: &str,
+) -> Result<Vec<(String, DictValue)>, ParseError> {
+    let value = obj
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v)
+        .ok_or_else(|| ParseError {
+            message: format!("missing field {key}"),
+        })?;
+    let entries = as_object(value, key)?;
+    entries
+        .iter()
+        .map(|(k, v)| Ok((k.clone(), json_to_dict_value(v)?)))
+        .collect()
 }
 
 fn optional_nullable_i64_field(
