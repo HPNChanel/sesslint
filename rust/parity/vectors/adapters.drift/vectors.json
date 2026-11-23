@@ -4,9 +4,7 @@
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "drift_py_sha256": "6f21b713e6c30d0729c08be3452480075350b6be698a43cf5835d8b6c61c2290",
   "drift_rs_sha256": "a44e49f06396deefcd015da52e57090becce34b273a4da7883ab782e1420a945",
-  "known_parity_gaps": [
-    "GAP-drift-finding-fingerprint: into_findings on a non-empty transition buffer calls make_finding, which needs sesslint.determinism.canonical_json_bytes. Rust stops at the missing fingerprint codec and does not return Finding objects. The harness drives DriftTracker and checks only empty_ok versus that codec error. Pin snapshots of version_baseline, seen, and transition rows stay in the vector and are not asserted, because those fields are private."
-  ],
+  "known_parity_gaps": [],
   "vectors": [
     {
       "id": "module_exports",
@@ -140,8 +138,20 @@
           ]
         },
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-drift-parity-path"
+          "mode": "findings",
+          "path": "syn-drift-parity-path",
+          "findings": [
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "37f6c22b56023200",
+              "message": "Schema version marker changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -442,8 +452,20 @@
           ]
         },
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-drift-parity-path"
+          "mode": "findings",
+          "path": "syn-drift-parity-path",
+          "findings": [
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "318d6b462270f68b",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -501,8 +523,20 @@
           ]
         },
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-drift-parity-path"
+          "mode": "findings",
+          "path": "syn-drift-parity-path",
+          "findings": [
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "49be33310a3ecf42",
+              "message": "Format signature changes mid-file on line 3 for record syn-rec-03",
+              "source_path": "syn-drift-parity-path",
+              "source_line": 3,
+              "record_id": "syn-rec-03"
+            }
+          ]
         }
       }
     },
@@ -760,8 +794,90 @@
           ]
         },
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-drift-parity-path"
+          "mode": "findings",
+          "path": "syn-drift-parity-path",
+          "findings": [
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "0ab95e5f7c3b1a56",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "15dc124a28a78576",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "c6531920389307f5",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "d65f9cedf70a5a56",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "85bff090a80b7ef7",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "8ad0b64481afa6be",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "923fa00f62642892",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "9572d8cbe703c9a5",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -947,8 +1063,90 @@
           ]
         },
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-drift-parity-path"
+          "mode": "findings",
+          "path": "syn-drift-parity-path",
+          "findings": [
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "15dc124a28a78576",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "c6531920389307f5",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "d65f9cedf70a5a56",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "85bff090a80b7ef7",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "8ad0b64481afa6be",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "923fa00f62642892",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "9572d8cbe703c9a5",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "a61b37dc64f7aaaa",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -1012,8 +1210,30 @@
           ]
         },
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-drift-parity-path"
+          "mode": "findings",
+          "path": "syn-drift-parity-path",
+          "findings": [
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "2300d9ec01b9ec15",
+              "message": "Schema version marker changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "ca2c273ca9f33456",
+              "message": "Schema version marker changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -1078,8 +1298,30 @@
           ]
         },
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-drift-parity-path"
+          "mode": "findings",
+          "path": "syn-drift-parity-path",
+          "findings": [
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "457b0b1234bdc285",
+              "message": "Schema version marker changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            },
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "6a3f101e1251d298",
+              "message": "Format signature changes mid-file on line <unknown> for record <none>",
+              "source_path": "syn-drift-parity-path",
+              "source_line": null,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -1159,8 +1401,20 @@
           ]
         },
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-drift-parity-path"
+          "mode": "findings",
+          "path": "syn-drift-parity-path",
+          "findings": [
+            {
+              "code": "SL304",
+              "severity": "warning",
+              "repairability": "manual",
+              "fingerprint": "fbf0a83f3d8e0f85",
+              "message": "Format signature changes mid-file on line 3 for record syn-rec-gap",
+              "source_path": "syn-drift-parity-path",
+              "source_line": 3,
+              "record_id": "syn-rec-gap"
+            }
+          ]
         }
       }
     },

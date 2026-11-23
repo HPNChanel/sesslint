@@ -4,9 +4,7 @@
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "metadata_py_sha256": "0476945fab0e06501492c2e773aac50c57484b0e7bfc22c1fb98575177bdeac0",
   "metadata_rs_sha256": "497a1044a02881566ee7200b2e9a3cede22b0ecddc537a071109fb72fa6185fd",
-  "known_parity_gaps": [
-    "GAP-metadata-finding-fingerprint: UnknownMetadataTracker.findings on a non-empty group buffer calls make_finding, which needs sesslint.determinism.canonical_json_bytes. Rust stops at the missing fingerprint codec and does not return Finding objects. The harness drives the tracker and checks empty_ok, finding_error before the codec, or gap_fingerprint. Pin snapshots of _groups stay in the vector and are not asserted, because those fields are private."
-  ],
+  "known_parity_gaps": [],
   "vectors": [
     {
       "id": "module_semantic_keys",
@@ -2646,8 +2644,20 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "e5a0117e63ea2f52",
+              "message": "Unknown non-linking metadata on line 3",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 3,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -2673,8 +2683,20 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "af5daa28bbffed22",
+              "message": "Unknown non-linking metadata on line 4",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 4,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -2711,8 +2733,30 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "3116d1f0a553a848",
+              "message": "Unknown non-linking metadata on line 2",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 2,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -2743,8 +2787,20 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "6145506b7e470066",
+              "message": "Unknown non-linking metadata on line 2",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 2,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -2770,8 +2826,20 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "2639a1da282bde4b",
+              "message": "Unknown non-linking metadata on line 6",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 6,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -3138,8 +3206,330 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -4352,8 +4742,340 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "a519572aeb7a5998",
+              "message": "Unknown non-linking metadata on line 33",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 33,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "7e55cb6f76b3fe43",
+              "message": "Unknown non-linking metadata on line 2",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 2,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "4cc3c74e7ec85fd8",
+              "message": "Unknown non-linking metadata on line 11",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 11,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "a6d39394695e2492",
+              "message": "Unknown non-linking metadata on line 12",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 12,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "8f5cf8814742c67f",
+              "message": "Unknown non-linking metadata on line 13",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 13,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "80ddfa4fbf8c11e1",
+              "message": "Unknown non-linking metadata on line 14",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 14,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "2c7532f5adaf8553",
+              "message": "Unknown non-linking metadata on line 15",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 15,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "4cc8ec9aa0c4b91b",
+              "message": "Unknown non-linking metadata on line 16",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 16,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "680a075729663890",
+              "message": "Unknown non-linking metadata on line 17",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 17,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "b076e300a04fe3f4",
+              "message": "Unknown non-linking metadata on line 18",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 18,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "ab32fd0c6aac00b3",
+              "message": "Unknown non-linking metadata on line 19",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 19,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "21f52682e1ebdd39",
+              "message": "Unknown non-linking metadata on line 20",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 20,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "833d89f98e3e586d",
+              "message": "Unknown non-linking metadata on line 3",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 3,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "1bd47c8b922fc76c",
+              "message": "Unknown non-linking metadata on line 21",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 21,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "b12ccd5c6ffb80f7",
+              "message": "Unknown non-linking metadata on line 22",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 22,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "594b3d3a9799bece",
+              "message": "Unknown non-linking metadata on line 23",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 23,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "60844669642179d9",
+              "message": "Unknown non-linking metadata on line 24",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 24,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "ae6a56a3686a94eb",
+              "message": "Unknown non-linking metadata on line 25",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 25,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "d89d5c3757cee9be",
+              "message": "Unknown non-linking metadata on line 26",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 26,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "1274303d901b834b",
+              "message": "Unknown non-linking metadata on line 27",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 27,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "2716a208d1fbc405",
+              "message": "Unknown non-linking metadata on line 28",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 28,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "d2ce229ea8ea41bd",
+              "message": "Unknown non-linking metadata on line 29",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 29,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c360a32cbeb4c9af",
+              "message": "Unknown non-linking metadata on line 30",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 30,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "bf946d33709c3fd4",
+              "message": "Unknown non-linking metadata on line 4",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 4,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "a194d5fa89186149",
+              "message": "Unknown non-linking metadata on line 31",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 31,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "233d42d5d47a393b",
+              "message": "Unknown non-linking metadata on line 32",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 32,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "579ad7a30e84939e",
+              "message": "Unknown non-linking metadata on line 5",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 5,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "ff9b1145b29f946b",
+              "message": "Unknown non-linking metadata on line 6",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 6,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "4a130cad835170e7",
+              "message": "Unknown non-linking metadata on line 7",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 7,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "72d48364ee4999c8",
+              "message": "Unknown non-linking metadata on line 8",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 8,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "f069907713fd5cc4",
+              "message": "Unknown non-linking metadata on line 9",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 9,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c938055a293d74a0",
+              "message": "Unknown non-linking metadata on line 10",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 10,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -5576,8 +6298,340 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "b73ef53a3eaa3ded",
+              "message": "Unknown non-linking metadata on line 33",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 33,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "2d5e4bfeda4e1367",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "7e55cb6f76b3fe43",
+              "message": "Unknown non-linking metadata on line 2",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 2,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "4cc3c74e7ec85fd8",
+              "message": "Unknown non-linking metadata on line 11",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 11,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "a6d39394695e2492",
+              "message": "Unknown non-linking metadata on line 12",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 12,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "8f5cf8814742c67f",
+              "message": "Unknown non-linking metadata on line 13",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 13,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "80ddfa4fbf8c11e1",
+              "message": "Unknown non-linking metadata on line 14",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 14,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "2c7532f5adaf8553",
+              "message": "Unknown non-linking metadata on line 15",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 15,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "4cc8ec9aa0c4b91b",
+              "message": "Unknown non-linking metadata on line 16",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 16,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "680a075729663890",
+              "message": "Unknown non-linking metadata on line 17",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 17,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "b076e300a04fe3f4",
+              "message": "Unknown non-linking metadata on line 18",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 18,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "ab32fd0c6aac00b3",
+              "message": "Unknown non-linking metadata on line 19",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 19,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "21f52682e1ebdd39",
+              "message": "Unknown non-linking metadata on line 20",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 20,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "833d89f98e3e586d",
+              "message": "Unknown non-linking metadata on line 3",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 3,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "1bd47c8b922fc76c",
+              "message": "Unknown non-linking metadata on line 21",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 21,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "b12ccd5c6ffb80f7",
+              "message": "Unknown non-linking metadata on line 22",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 22,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "594b3d3a9799bece",
+              "message": "Unknown non-linking metadata on line 23",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 23,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "60844669642179d9",
+              "message": "Unknown non-linking metadata on line 24",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 24,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "ae6a56a3686a94eb",
+              "message": "Unknown non-linking metadata on line 25",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 25,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "d89d5c3757cee9be",
+              "message": "Unknown non-linking metadata on line 26",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 26,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "1274303d901b834b",
+              "message": "Unknown non-linking metadata on line 27",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 27,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "2716a208d1fbc405",
+              "message": "Unknown non-linking metadata on line 28",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 28,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "d2ce229ea8ea41bd",
+              "message": "Unknown non-linking metadata on line 29",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 29,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c360a32cbeb4c9af",
+              "message": "Unknown non-linking metadata on line 30",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 30,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "bf946d33709c3fd4",
+              "message": "Unknown non-linking metadata on line 4",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 4,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "a194d5fa89186149",
+              "message": "Unknown non-linking metadata on line 31",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 31,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "233d42d5d47a393b",
+              "message": "Unknown non-linking metadata on line 32",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 32,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "579ad7a30e84939e",
+              "message": "Unknown non-linking metadata on line 5",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 5,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "ff9b1145b29f946b",
+              "message": "Unknown non-linking metadata on line 6",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 6,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "4a130cad835170e7",
+              "message": "Unknown non-linking metadata on line 7",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 7,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "72d48364ee4999c8",
+              "message": "Unknown non-linking metadata on line 8",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 8,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "f069907713fd5cc4",
+              "message": "Unknown non-linking metadata on line 9",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 9,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c938055a293d74a0",
+              "message": "Unknown non-linking metadata on line 10",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 10,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -5743,8 +6797,20 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "833d89f98e3e586d",
+              "message": "Unknown non-linking metadata on line 3",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 3,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -5770,8 +6836,20 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "  syn-metadata-parity.jsonl  "
+          "mode": "findings",
+          "path": "  syn-metadata-parity.jsonl  ",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "833d89f98e3e586d",
+              "message": "Unknown non-linking metadata on line 3",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 3,
+              "record_id": null
+            }
+          ]
         }
       }
     },
@@ -6149,8 +7227,340 @@
           }
         ],
         "flush": {
-          "mode": "gap_fingerprint",
-          "path": "syn-metadata-parity.jsonl"
+          "mode": "findings",
+          "path": "syn-metadata-parity.jsonl",
+          "findings": [
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "3116d1f0a553a848",
+              "message": "Unknown non-linking metadata on line 2",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 2,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            },
+            {
+              "code": "SL306",
+              "severity": "info",
+              "repairability": "manual",
+              "fingerprint": "c1764069e659d17e",
+              "message": "Unknown non-linking metadata on line 1",
+              "source_path": "syn-metadata-parity.jsonl",
+              "source_line": 1,
+              "record_id": null
+            }
+          ]
         }
       }
     }

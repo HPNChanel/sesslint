@@ -1,13 +1,12 @@
 //! Parity for `sesslint.adapters.drift` against pinned Python vectors.
 //!
-//! Compares module exports and [`DriftTracker`] flush modes. Pin snapshots of
-//! `version_baseline`, `seen`, and transition rows stay in the vector and are
-//! not asserted: those fields are private, and `into_findings` does not return
-//! them.
+//! Compares module exports and [`DriftTracker`] flush results including SL304
+//! findings. Pin snapshots of `version_baseline`, `seen`, and transition rows
+//! stay in the vector and are not asserted: those fields are private, and
+//! `into_findings` does not return them.
 
 use adapters::drift::{DriftTracker, ALL, FOREIGN_SIGNATURE_TYPES, MAX_DRIFT_TRANSITIONS};
 use adapters::safe_value::PyValue as SafeValue;
-use model::finding::FINGERPRINT_CODEC_UNAVAILABLE;
 use sha2::Digest;
 use std::fmt;
 use std::path::PathBuf;
@@ -15,7 +14,7 @@ use std::path::PathBuf;
 const VECTORS_REL: &str = "../../parity/vectors/adapters.drift/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 16;
 const EXPECTED_VECTORS_SHA256: &str =
-    "0a920aff26286d57b37113a1346ed65d6f3ec74b39a345f7a2a2950b20baa072";
+    "f98adeb89acd782f0c53e95b745b26bf58c13c10a9a4be0367ef3b9885185765";
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.adapters.drift";
@@ -37,9 +36,21 @@ fn vectors_path() -> PathBuf {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct FindingSummary {
+    code: String,
+    severity: String,
+    repairability: String,
+    fingerprint: String,
+    message: String,
+    source_path: String,
+    source_line: Option<i64>,
+    record_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum FlushMode {
     EmptyOk,
-    GapFingerprint,
+    Findings(Vec<FindingSummary>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,16 +127,22 @@ fn assert_tracker_run(case: &VectorCase) {
 fn actual_flush_mode(tracker: &DriftTracker, path: &str) -> FlushMode {
     match tracker.into_findings(path) {
         Ok(findings) if findings.is_empty() => FlushMode::EmptyOk,
-        Ok(findings) => {
-            assert!(findings.iter().all(|finding| {
-                finding.code() == "SL304" && finding.fingerprint().len() == 16
-            }));
-            FlushMode::GapFingerprint
-        }
-        Err(err) => {
-            assert_eq!(err.to_string(), FINGERPRINT_CODEC_UNAVAILABLE);
-            FlushMode::GapFingerprint
-        }
+        Ok(findings) => FlushMode::Findings(
+            findings
+                .into_iter()
+                .map(|finding| FindingSummary {
+                    code: finding.code().to_owned(),
+                    severity: finding.severity().as_str().to_owned(),
+                    repairability: finding.repairability().as_str().to_owned(),
+                    fingerprint: finding.fingerprint().to_owned(),
+                    message: finding.message().to_owned(),
+                    source_path: finding.source().path().to_owned(),
+                    source_line: finding.source().line(),
+                    record_id: finding.source().record_id().map(str::to_owned),
+                })
+                .collect(),
+        ),
+        Err(err) => panic!("unexpected into_findings error: {err}"),
     }
 }
 
@@ -133,7 +150,24 @@ fn parse_flush_mode(obj: &[(String, JsonValue)]) -> Result<FlushMode, ParseError
     let mode = string_field(obj, "mode")?;
     match mode.as_str() {
         "empty_ok" => Ok(FlushMode::EmptyOk),
-        "gap_fingerprint" => Ok(FlushMode::GapFingerprint),
+        "findings" => {
+            let items = array_field(obj, "findings")?;
+            let mut findings = Vec::with_capacity(items.len());
+            for item in items {
+                let row = as_object_value(item, "finding")?;
+                findings.push(FindingSummary {
+                    code: string_field(row, "code")?,
+                    severity: string_field(row, "severity")?,
+                    repairability: string_field(row, "repairability")?,
+                    fingerprint: string_field(row, "fingerprint")?,
+                    message: string_field(row, "message")?,
+                    source_path: string_field(row, "source_path")?,
+                    source_line: optional_i64_field(row, "source_line")?,
+                    record_id: optional_string_field(row, "record_id")?,
+                });
+            }
+            Ok(FlushMode::Findings(findings))
+        }
         other => Err(ParseError {
             message: format!("unknown flush mode {other}"),
         }),
@@ -371,10 +405,8 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
     );
     let gaps = array_field(meta, "known_parity_gaps").expect("gaps");
     assert!(
-        gaps.iter().any(|item| {
-            matches!(item, JsonValue::Str(s) if s.contains("GAP-drift-finding-fingerprint"))
-        }),
-        "expected GAP-drift-finding-fingerprint"
+        gaps.is_empty(),
+        "drift finding parity gap is closed; known_parity_gaps must be empty"
     );
 }
 

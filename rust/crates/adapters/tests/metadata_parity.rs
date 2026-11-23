@@ -1,8 +1,8 @@
 //! Parity for `sesslint.adapters.metadata` against pinned Python vectors.
 //!
 //! Compares [`SEMANTIC_KEYS`], [`has_semantic_fields`], and [`UnknownMetadataTracker`]
-//! flush modes. Pin snapshots of private `_groups` rows stay in the vector and are
-//! not asserted.
+//! flush results including SL306 findings. Pin snapshots of private `_groups` rows
+//! stay in the vector and are not asserted.
 
 use adapters::metadata::{
     has_semantic_fields, MetadataKey, MetadataValue, UnknownMetadataTracker, SEMANTIC_KEYS,
@@ -15,7 +15,7 @@ use std::path::PathBuf;
 const VECTORS_REL: &str = "../../parity/vectors/adapters.metadata/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 123;
 const EXPECTED_VECTORS_SHA256: &str =
-    "31e52b304803e59cec668ccda12772ef20469bd56f0323fb56df01875fcb3e8b";
+    "d67cd98c27df783971e7491f7365313a0fab9922009792dd51ad8263c53c34da";
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.adapters.metadata";
@@ -37,9 +37,21 @@ fn vectors_path() -> PathBuf {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct FindingSummary {
+    code: String,
+    severity: String,
+    repairability: String,
+    fingerprint: String,
+    message: String,
+    source_path: String,
+    source_line: Option<i64>,
+    record_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum FlushMode {
     EmptyOk,
-    GapFingerprint,
+    Findings(Vec<FindingSummary>),
     FindingError(String),
 }
 
@@ -93,20 +105,22 @@ fn assert_tracker_run(case: &VectorCase) {
 fn actual_flush_mode(tracker: &UnknownMetadataTracker, path: &str) -> FlushMode {
     match tracker.findings(path) {
         Ok(findings) if findings.is_empty() => FlushMode::EmptyOk,
-        Ok(findings) => {
-            assert!(findings.iter().all(|finding| {
-                finding.code() == "SL306" && finding.fingerprint().len() == 16
-            }));
-            FlushMode::GapFingerprint
-        }
-        Err(err) => {
-            let text = err.to_string();
-            if text == FINGERPRINT_CODEC_UNAVAILABLE {
-                FlushMode::GapFingerprint
-            } else {
-                FlushMode::FindingError(text)
-            }
-        }
+        Ok(findings) => FlushMode::Findings(
+            findings
+                .into_iter()
+                .map(|finding| FindingSummary {
+                    code: finding.code().to_owned(),
+                    severity: finding.severity().as_str().to_owned(),
+                    repairability: finding.repairability().as_str().to_owned(),
+                    fingerprint: finding.fingerprint().to_owned(),
+                    message: finding.message().to_owned(),
+                    source_path: finding.source().path().to_owned(),
+                    source_line: finding.source().line(),
+                    record_id: finding.source().record_id().map(str::to_owned),
+                })
+                .collect(),
+        ),
+        Err(err) => FlushMode::FindingError(err.to_string()),
     }
 }
 
@@ -114,7 +128,24 @@ fn parse_flush_mode(obj: &[(String, JsonValue)]) -> Result<FlushMode, ParseError
     let mode = string_field(obj, "mode")?;
     match mode.as_str() {
         "empty_ok" => Ok(FlushMode::EmptyOk),
-        "gap_fingerprint" => Ok(FlushMode::GapFingerprint),
+        "findings" => {
+            let items = array_field(obj, "findings")?;
+            let mut findings = Vec::with_capacity(items.len());
+            for item in items {
+                let row = as_object_value(item, "finding")?;
+                findings.push(FindingSummary {
+                    code: string_field(row, "code")?,
+                    severity: string_field(row, "severity")?,
+                    repairability: string_field(row, "repairability")?,
+                    fingerprint: string_field(row, "fingerprint")?,
+                    message: string_field(row, "message")?,
+                    source_path: string_field(row, "source_path")?,
+                    source_line: optional_i64_field(row, "source_line")?,
+                    record_id: optional_string_field(row, "record_id")?,
+                });
+            }
+            Ok(FlushMode::Findings(findings))
+        }
         "finding_error" => {
             let needle = string_field(obj, "error_contains")?;
             Ok(FlushMode::FindingError(needle))
@@ -213,7 +244,12 @@ fn metadata_module_parity_vectors() {
 fn assert_flush_equality(got: &FlushMode, want: &FlushMode, case_id: &str) {
     match (got, want) {
         (FlushMode::EmptyOk, FlushMode::EmptyOk) => {}
-        (FlushMode::GapFingerprint, FlushMode::GapFingerprint) => {}
+        (FlushMode::Findings(got_findings), FlushMode::Findings(want_findings)) => {
+            assert_eq!(
+                got_findings, want_findings,
+                "findings mismatch for {case_id}"
+            );
+        }
         (FlushMode::FindingError(got_msg), FlushMode::FindingError(want_msg)) => {
             assert!(
                 got_msg.contains(want_msg),
@@ -271,10 +307,8 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
     );
     let gaps = array_field(meta, "known_parity_gaps").expect("gaps");
     assert!(
-        gaps.iter().any(|item| {
-            matches!(item, JsonValue::Str(s) if s.contains("GAP-metadata-finding-fingerprint"))
-        }),
-        "expected GAP-metadata-finding-fingerprint"
+        gaps.is_empty(),
+        "metadata finding parity gap is closed; known_parity_gaps must be empty"
     );
 }
 
@@ -416,6 +450,31 @@ fn i64_field(obj: &[(String, JsonValue)], key: &str) -> Result<i64, ParseError> 
         }),
         _ => Err(ParseError {
             message: format!("{key} must be number"),
+        }),
+    }
+}
+
+fn optional_string_field(
+    obj: &[(String, JsonValue)],
+    key: &str,
+) -> Result<Option<String>, ParseError> {
+    match obj.iter().find(|(k, _)| k == key) {
+        None | Some((_, JsonValue::Null)) => Ok(None),
+        Some((_, JsonValue::Str(s))) => Ok(Some(s.clone())),
+        _ => Err(ParseError {
+            message: format!("{key} must be string or null"),
+        }),
+    }
+}
+
+fn optional_i64_field(obj: &[(String, JsonValue)], key: &str) -> Result<Option<i64>, ParseError> {
+    match obj.iter().find(|(k, _)| k == key) {
+        None | Some((_, JsonValue::Null)) => Ok(None),
+        Some((_, JsonValue::Number(raw))) => raw.parse::<i64>().map(Some).map_err(|_| ParseError {
+            message: format!("{key} must be i64"),
+        }),
+        _ => Err(ParseError {
+            message: format!("{key} must be number or null"),
         }),
     }
 }

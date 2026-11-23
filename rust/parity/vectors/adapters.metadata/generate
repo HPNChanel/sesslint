@@ -14,6 +14,7 @@ from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
 PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+DOCUMENT_PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 METADATA_PY_SHA256 = (
     "0476945fab0e06501492c2e773aac50c57484b0e7bfc22c1fb98575177bdeac0"
 )
@@ -29,19 +30,15 @@ PIN_MODULES: Final[tuple[tuple[str, str], ...]] = (
     ("sesslint.codes", "src/sesslint/codes.py"),
     ("sesslint.secret_families", "src/sesslint/secret_families.py"),
     ("sesslint.finding", "src/sesslint/finding.py"),
+    ("sesslint.atomic", "src/sesslint/atomic.py"),
+    ("sesslint.canonical", "src/sesslint/canonical.py"),
+    ("sesslint._canonical_codec", "src/sesslint/_canonical_codec.py"),
+    ("sesslint.determinism", "src/sesslint/determinism.py"),
     ("sesslint.adapters.safe_value", "src/sesslint/adapters/safe_value.py"),
     ("sesslint.adapters.metadata", "src/sesslint/adapters/metadata.py"),
 )
 
-KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "GAP-metadata-finding-fingerprint: UnknownMetadataTracker.findings on a "
-    "non-empty group buffer calls make_finding, which needs "
-    "sesslint.determinism.canonical_json_bytes. Rust stops at the missing "
-    "fingerprint codec and does not return Finding objects. The harness drives "
-    "the tracker and checks empty_ok, finding_error before the codec, or "
-    "gap_fingerprint. Pin snapshots of _groups stay in the vector and are not "
-    "asserted, because those fields are private.",
-)
+KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = ()
 
 SYN_PATH = "syn-metadata-parity.jsonl"
 
@@ -192,7 +189,7 @@ def flush_mode(tracker: Any, path: str) -> dict[str, Any]:
             raise SystemExit("unexpected findings on empty tracker")
         return {"mode": "empty_ok", "path": path}
     try:
-        tracker.findings(path)
+        findings = tracker.findings(path)
     except FindingError as err:
         message = str(err)
         if "SourceRef" in message or "positive integer" in message:
@@ -201,9 +198,24 @@ def flush_mode(tracker: Any, path: str) -> dict[str, Any]:
                 "path": path,
                 "error_contains": message,
             }
-    except ModuleNotFoundError:
-        return {"mode": "gap_fingerprint", "path": path}
-    return {"mode": "gap_fingerprint", "path": path}
+        raise
+    return {
+        "mode": "findings",
+        "path": path,
+        "findings": [
+            {
+                "code": f.code,
+                "severity": str(f.severity),
+                "repairability": str(f.repairability),
+                "fingerprint": f.fingerprint,
+                "message": f.message,
+                "source_path": f.source.path,
+                "source_line": f.source.line,
+                "record_id": f.source.record_id,
+            }
+            for f in findings
+        ],
+    }
 
 
 def run_steps(tracker: Any, steps: list[dict[str, Any]]) -> None:
@@ -654,7 +666,7 @@ def main() -> int:
     document = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": PYTHON_COMMIT,
+        "python_commit": DOCUMENT_PYTHON_COMMIT,
         "metadata_py_sha256": METADATA_PY_SHA256,
         "metadata_rs_sha256": METADATA_RS_SHA256,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
@@ -670,11 +682,11 @@ def main() -> int:
         "contains_real_data": False,
         "description": (
             "Synthetic sesslint.adapters.metadata parity "
-            "(has_semantic_fields and UnknownMetadataTracker flush modes)."
+            "(has_semantic_fields and UnknownMetadataTracker SL306 findings)."
         ),
         "generator": "rust/parity/vectors/adapters.metadata/generate",
         "origin": "synthetic",
-        "python_commit": PYTHON_COMMIT,
+        "python_commit": DOCUMENT_PYTHON_COMMIT,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
     }
     (out_dir / "PROVENANCE.json").write_text(
