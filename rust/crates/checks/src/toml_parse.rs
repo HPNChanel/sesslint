@@ -40,6 +40,8 @@ pub(crate) fn parse_toml_str(input: &str) -> Result<OrderedMap<ConfigValue>, Tom
     parser.parse_document()
 }
 
+const MAX_NESTING_DEPTH: usize = 128;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TableKind {
     ExplicitHeader,
@@ -54,6 +56,7 @@ struct Parser<'a> {
     bytes: &'a [u8],
     pos: usize,
     line: usize,
+    depth: usize,
     root: OrderedMap<ConfigValue>,
     table_kinds: std::collections::BTreeMap<Vec<String>, TableKind>,
     aot_lengths: std::collections::BTreeMap<Vec<String>, usize>,
@@ -67,6 +70,7 @@ impl<'a> Parser<'a> {
             bytes: src.as_bytes(),
             pos: 0,
             line: 1,
+            depth: 0,
             root: OrderedMap::new(),
             table_kinds: std::collections::BTreeMap::new(),
             aot_lengths: std::collections::BTreeMap::new(),
@@ -222,11 +226,16 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn concrete_path(&self, logical_path: &[String]) -> Vec<String> {
-        // Disambiguate table_kinds keys when inside an array-of-tables element.
+    fn target_key(&self, logical_path: &[String]) -> Vec<String> {
+        // Disambiguate ancestor segments passing through active array-of-tables
+        // elements, without suffixing the leaf key itself so `[a]` and `[[a]]`
+        // resolve to the same namespace entry.
         let mut out = Vec::with_capacity(logical_path.len() * 2);
+        let Some((last, ancestors)) = logical_path.split_last() else {
+            return out;
+        };
         let mut prefix = Vec::new();
-        for seg in logical_path {
+        for seg in ancestors {
             prefix.push(seg.clone());
             out.push(seg.clone());
             if let Some(&len) = self.aot_lengths.get(&prefix) {
@@ -234,6 +243,7 @@ impl<'a> Parser<'a> {
                 out.push(format!("#{idx}"));
             }
         }
+        out.push(last.clone());
         out
     }
 
@@ -242,7 +252,7 @@ impl<'a> Parser<'a> {
         for (idx, seg) in keys.iter().enumerate() {
             prefix.push(seg.clone());
             let is_last = idx + 1 == keys.len();
-            let cpath = self.concrete_path(&prefix);
+            let cpath = self.target_key(&prefix);
             if is_last {
                 if let Some(existing) = self.table_kinds.get(&cpath) {
                     match existing {
@@ -277,7 +287,7 @@ impl<'a> Parser<'a> {
                 let mut prefix = Vec::new();
                 for seg in parent {
                     prefix.push(seg.clone());
-                    let cpath = self.concrete_path(&prefix);
+                    let cpath = self.target_key(&prefix);
                     if let Some(existing) = self.table_kinds.get(&cpath) {
                         if *existing == TableKind::Inline {
                             return Err(self.err("Cannot extend inline table"));
@@ -288,17 +298,40 @@ impl<'a> Parser<'a> {
                 }
                 self.ensure_table_path(parent)?;
             }
+            let full = keys.to_vec();
+            let cpath = self.target_key(&full);
+            let existing_kind = self.table_kinds.get(&cpath).copied();
+            if matches!(
+                existing_kind,
+                Some(
+                    TableKind::ExplicitHeader
+                        | TableKind::ImplicitHeader
+                        | TableKind::DottedKey
+                        | TableKind::Inline
+                )
+            ) {
+                return Err(self.err(format!(
+                    "Cannot redefine table as array: {}",
+                    keys.join(".")
+                )));
+            }
             let err_line = self.line;
             let parent_map = navigate_map_mut(&mut self.root, parent, &self.aot_lengths)
                 .ok_or_else(|| {
                     TomlError::new(format!("Parent path is not a table (at line {err_line})"))
                 })?;
             let new_len = match get_mut_in_ordered(parent_map, last) {
-                Some(ConfigValue::List(items)) => {
+                Some(ConfigValue::List(items))
+                    if existing_kind == Some(TableKind::ArrayOfTables) =>
+                {
                     items.push(ConfigValue::Map(OrderedMap::new()));
                     items.len()
                 }
-                Some(_) => return Err(self.err(format!("Key '{last}' is not an array of tables"))),
+                Some(_) => {
+                    return Err(TomlError::new(format!(
+                        "Cannot redefine existing key '{last}' as array of tables (at line {err_line})"
+                    )));
+                }
                 None => {
                     parent_map.insert(
                         last.clone(),
@@ -307,17 +340,6 @@ impl<'a> Parser<'a> {
                     1
                 }
             };
-            let full = keys.to_vec();
-            let cpath = self.concrete_path(&full);
-            if matches!(
-                self.table_kinds.get(&cpath),
-                Some(TableKind::ExplicitHeader | TableKind::ImplicitHeader | TableKind::DottedKey)
-            ) {
-                return Err(self.err(format!(
-                    "Cannot redefine table as array: {}",
-                    keys.join(".")
-                )));
-            }
             self.table_kinds.insert(cpath, TableKind::ArrayOfTables);
             self.aot_lengths.insert(full.clone(), new_len);
             // Reset nested AOT lengths under this new element.
@@ -367,7 +389,7 @@ impl<'a> Parser<'a> {
         let mut logical = base.to_vec();
         for seg in parents {
             logical.push(seg.clone());
-            let cpath = self.concrete_path(&logical);
+            let cpath = self.target_key(&logical);
             match self.table_kinds.get(&cpath) {
                 Some(TableKind::ExplicitHeader | TableKind::Inline | TableKind::ArrayOfTables) => {
                     return Err(self.err(format!(
@@ -387,7 +409,7 @@ impl<'a> Parser<'a> {
         let inline_cpath = if matches!(&val, ConfigValue::Map(_)) {
             let mut full = target_path.clone();
             full.push(last.clone());
-            Some(self.concrete_path(&full))
+            Some(self.target_key(&full))
         } else {
             None
         };
@@ -415,6 +437,9 @@ impl<'a> Parser<'a> {
             }
             self.pos += 1;
             self.skip_ws();
+            if keys.len() >= MAX_NESTING_DEPTH {
+                return Err(self.err("TOML key nesting depth exceeded"));
+            }
             keys.push(self.parse_simple_key()?);
         }
         Ok(keys)
@@ -673,12 +698,17 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_array(&mut self) -> Result<ConfigValue, TomlError> {
+        if self.depth >= MAX_NESTING_DEPTH {
+            return Err(self.err("TOML nesting depth exceeded"));
+        }
+        self.depth += 1;
         self.pos += 1; // '['
         let mut items = Vec::new();
         loop {
             self.skip_ws_and_comments()?;
             if self.peek() == Some(b']') {
                 self.pos += 1;
+                self.depth -= 1;
                 return Ok(ConfigValue::List(items));
             }
             items.push(self.parse_value()?);
@@ -689,6 +719,7 @@ impl<'a> Parser<'a> {
                 }
                 Some(b']') => {
                     self.pos += 1;
+                    self.depth -= 1;
                     return Ok(ConfigValue::List(items));
                 }
                 _ => return Err(self.err("Expected ',' or ']' in array")),
@@ -697,6 +728,10 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_inline_table(&mut self) -> Result<ConfigValue, TomlError> {
+        if self.depth >= MAX_NESTING_DEPTH {
+            return Err(self.err("TOML nesting depth exceeded"));
+        }
+        self.depth += 1;
         self.pos += 1; // '{'
         let mut map = OrderedMap::new();
         let mut sealed_inline: BTreeSet<Vec<String>> = BTreeSet::new();
@@ -704,6 +739,7 @@ impl<'a> Parser<'a> {
         self.skip_ws();
         if self.peek() == Some(b'}') {
             self.pos += 1;
+            self.depth -= 1;
             return Ok(ConfigValue::Map(map));
         }
         loop {
@@ -729,6 +765,7 @@ impl<'a> Parser<'a> {
                 }
                 Some(b'}') => {
                     self.pos += 1;
+                    self.depth -= 1;
                     return Ok(ConfigValue::Map(map));
                 }
                 _ => return Err(self.err("Expected ',' or '}' in inline table")),
@@ -744,9 +781,31 @@ impl<'a> Parser<'a> {
             }
             self.pos += 1;
         }
-        let token = &self.src[start..self.pos];
+        let first_end = self.pos;
+        let token = &self.src[start..first_end];
         if token.is_empty() {
             return Err(self.err("Empty number"));
+        }
+        // TOML 1.0 permits a single ASCII space between local-date and time.
+        if is_valid_toml_date(token) && self.peek() == Some(b' ') {
+            let after_space = self.pos + 1;
+            if looks_like_time_prefix(&self.bytes[after_space..]) {
+                self.pos = after_space;
+                while let Some(b) = self.peek() {
+                    if is_value_delim(Some(&b)) {
+                        break;
+                    }
+                    self.pos += 1;
+                }
+                let full = &self.src[start..self.pos];
+                if is_valid_toml_datetime_or_time(full) {
+                    return Ok(ConfigValue::DateTime(full.to_owned()));
+                }
+                return Err(self.err(format!("Invalid TOML datetime {full:?}")));
+            }
+        }
+        if is_valid_toml_datetime_or_time(token) {
+            return Ok(ConfigValue::DateTime(token.to_owned()));
         }
         parse_toml_number_token(token).map_err(|msg| self.err(msg))
     }
@@ -970,6 +1029,120 @@ fn parse_float(token: &str) -> Result<ConfigValue, String> {
         .map_err(|err| format!("Invalid float {token:?}: {err}"))
 }
 
+fn parse_ascii_digits(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let mut acc = 0_u32;
+    for &b in bytes {
+        acc = acc.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
+    }
+    Some(acc)
+}
+
+fn is_valid_toml_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let (Some(year), Some(month), Some(day)) = (
+        parse_ascii_digits(&b[0..4]),
+        parse_ascii_digits(&b[5..7]),
+        parse_ascii_digits(&b[8..10]),
+    ) else {
+        return false;
+    };
+    if year == 0 || !(1..=12).contains(&month) {
+        return false;
+    }
+    let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=max_day).contains(&day)
+}
+
+fn looks_like_time_prefix(bytes: &[u8]) -> bool {
+    bytes.len() >= 5
+        && bytes[0].is_ascii_digit()
+        && bytes[1].is_ascii_digit()
+        && bytes[2] == b':'
+        && bytes[3].is_ascii_digit()
+        && bytes[4].is_ascii_digit()
+}
+
+fn is_valid_toml_time(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() < 8 || b[2] != b':' || b[5] != b':' {
+        return false;
+    }
+    let (Some(hour), Some(minute), Some(second)) = (
+        parse_ascii_digits(&b[0..2]),
+        parse_ascii_digits(&b[3..5]),
+        parse_ascii_digits(&b[6..8]),
+    ) else {
+        return false;
+    };
+    if hour > 23 || minute > 59 || second > 59 {
+        return false;
+    }
+    let rest = &b[8..];
+    if rest.is_empty() {
+        return true;
+    }
+    rest[0] == b'.' && rest.len() >= 2 && rest[1..].iter().all(u8::is_ascii_digit)
+}
+
+fn is_valid_toml_offset(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() == 1 && matches!(b[0], b'Z' | b'z') {
+        return true;
+    }
+    if b.len() == 6 && matches!(b[0], b'+' | b'-') && b[3] == b':' {
+        let (Some(hh), Some(mm)) = (parse_ascii_digits(&b[1..3]), parse_ascii_digits(&b[4..6]))
+        else {
+            return false;
+        };
+        return hh <= 23 && mm <= 59;
+    }
+    false
+}
+
+fn is_valid_toml_datetime_or_time(s: &str) -> bool {
+    if is_valid_toml_date(s) || is_valid_toml_time(s) {
+        return true;
+    }
+    let b = s.as_bytes();
+    if b.len() < 19 || !matches!(b[10], b'T' | b't' | b' ') {
+        return false;
+    }
+    if !is_valid_toml_date(&s[..10]) {
+        return false;
+    }
+    let time_and_off = &s[11..];
+    if is_valid_toml_time(time_and_off) {
+        return true;
+    }
+    if let Some(stripped) = time_and_off
+        .strip_suffix('Z')
+        .or_else(|| time_and_off.strip_suffix('z'))
+    {
+        return is_valid_toml_time(stripped);
+    }
+    if time_and_off.len() >= 14 {
+        let split = time_and_off.len() - 6;
+        if time_and_off.is_char_boundary(split) {
+            return is_valid_toml_time(&time_and_off[..split])
+                && is_valid_toml_offset(&time_and_off[split..]);
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1049,5 +1222,108 @@ huge = 999999999999999999999999999999
         assert!(parse_toml_bytes(b"[a]\nb = 1\n[a]\nc = 2\n").is_err());
         assert!(parse_toml_bytes(b"x = 01\n").is_err());
         assert!(parse_toml_bytes(b"x = 1__0\n").is_err());
+    }
+
+    #[test]
+    fn rejects_hostile_nesting_depth_without_stack_overflow() {
+        let deep_array = format!("a = {}{}\n", "[".repeat(512), "]".repeat(512));
+        assert!(parse_toml_str(&deep_array).is_err());
+
+        let deep_inline = format!("a = {}1{}\n", "{k = ".repeat(512), "}".repeat(512));
+        assert!(parse_toml_str(&deep_inline).is_err());
+
+        let deep_dotted = format!("{} = 1\n", vec!["k"; 200].join("."));
+        assert!(parse_toml_str(&deep_dotted).is_err());
+    }
+
+    #[test]
+    fn parses_toml_dates_times_datetimes_and_pyproject_with_dates() {
+        let src = br#"
+[project]
+name = "demo"
+released = 2026-11-23
+utc = 2026-11-23T10:00:00Z
+lower = 2026-11-23t10:00:00z
+spaced = 2026-11-23 10:00:00+07:00
+local_dt = 2026-11-23 10:00:00
+local_time = 10:20:30.123456
+leap = 2024-02-29
+
+[tool.sesslint]
+profile = "neutral"
+"#;
+        let map = parse_toml_bytes(src).unwrap();
+        let ConfigValue::Map(proj) = map.get("project").unwrap() else {
+            panic!("expected project table");
+        };
+        assert_eq!(
+            proj.get("released"),
+            Some(&ConfigValue::DateTime("2026-11-23".into()))
+        );
+        assert_eq!(
+            proj.get("spaced"),
+            Some(&ConfigValue::DateTime("2026-11-23 10:00:00+07:00".into()))
+        );
+        let ConfigValue::Map(tool) = map.get("tool").unwrap() else {
+            panic!("expected tool table");
+        };
+        let ConfigValue::Map(sl) = tool.get("sesslint").unwrap() else {
+            panic!("expected sesslint table");
+        };
+        assert_eq!(sl.get("profile"), Some(&ConfigValue::Str("neutral".into())));
+
+        // Invalid dates/times must fail closed like Python tomllib.
+        assert!(parse_toml_str("d = 0000-01-01\n").is_err());
+        assert!(parse_toml_str("d = 2025-02-29\n").is_err());
+        assert!(parse_toml_str("t = 12:00:60\n").is_err());
+        assert!(parse_toml_str("t = 12:00\n").is_err());
+        assert!(parse_toml_str("d = 2026-11-23T10:00:00+24:00\n").is_err());
+        assert!(parse_toml_str("d = 2026-11-23 foo\n").is_err());
+
+        // Datetime inside [tool.sesslint] fails key type validation, not TOML parse.
+        let mut bad_cfg = OrderedMap::new();
+        bad_cfg.insert("profile", ConfigValue::DateTime("2026-11-23".into()));
+        let err = crate::config::validate_keys(&bad_cfg, std::path::Path::new("sesslint.toml"))
+            .unwrap_err();
+        assert!(err.to_string().contains("must be a non-empty string"));
+    }
+
+    #[test]
+    fn enforces_toml_aot_and_table_redefinition_rules() {
+        // Static array cannot be appended to by [[a]].
+        assert!(parse_toml_str("a = [{ x = 1 }]\n[[a]]\nx = 2\n").is_err());
+        assert!(parse_toml_str("a = [1, 2]\n[[a]]\nx = 3\n").is_err());
+        // [[a]] cannot be reopened by [a].
+        assert!(parse_toml_str("[[a]]\nx = 1\n[a]\ny = 2\n").is_err());
+        // Duplicate subtable inside the same AOT element is forbidden.
+        assert!(parse_toml_str("[[a]]\n[a.b]\nx = 1\n[a.b]\ny = 2\n").is_err());
+        // Same subtable name across distinct AOT elements is valid.
+        let ok = parse_toml_str("[[a]]\n[a.b]\nx = 1\n[[a]]\n[a.b]\nx = 2\n").unwrap();
+        let ConfigValue::List(items) = ok.get("a").unwrap() else {
+            panic!("expected aot list");
+        };
+        assert_eq!(items.len(), 2);
+        // Nested AOT resets cleanly per outer element.
+        let nested =
+            parse_toml_str("[[a]]\n[[a.b]]\nx = 1\n[[a.b]]\nx = 2\n[[a]]\n[[a.b]]\nx = 3\n")
+                .unwrap();
+        let ConfigValue::List(outer) = nested.get("a").unwrap() else {
+            panic!("expected outer aot");
+        };
+        assert_eq!(outer.len(), 2);
+        let ConfigValue::Map(first) = &outer[0] else {
+            panic!("expected first map");
+        };
+        let ConfigValue::List(first_b) = first.get("b").unwrap() else {
+            panic!("expected first.b list");
+        };
+        assert_eq!(first_b.len(), 2);
+        let ConfigValue::Map(second) = &outer[1] else {
+            panic!("expected second map");
+        };
+        let ConfigValue::List(second_b) = second.get("b").unwrap() else {
+            panic!("expected second.b list");
+        };
+        assert_eq!(second_b.len(), 1);
     }
 }

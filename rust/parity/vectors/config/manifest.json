@@ -2,7 +2,7 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.config",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_config_rs_sha256": "69ab0a6a57444e229a5a1da8b3b543ebafbbeeec506594a144799116537ab0ce",
+  "checks_config_rs_sha256": "1e05fb0cccfbb4bdba13040fdb2539f4f3c2ee3528dd932afb98a83312c54a9d",
   "vector_count": 19,
   "vectors_sha256": "67f54bd79847a34bc8f0d3cd709811d61193603141f8f36a7f6f1b22a805a98d",
   "generator": "rust/parity/vectors/config/generate",

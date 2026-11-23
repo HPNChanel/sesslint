@@ -84,6 +84,7 @@ pub enum ConfigValue {
     List(Vec<ConfigValue>),
     Map(OrderedMap<ConfigValue>),
     UnboundedInt,
+    DateTime(String),
 }
 
 /// Raised when a sesslint config file is unreadable or invalid.
@@ -441,9 +442,10 @@ fn validate_float(
         ConfigValue::Int(integer) => Ok(ConfigValue::Float(*integer as f64)),
         ConfigValue::Float(number) => Ok(ConfigValue::Float(*number)),
         ConfigValue::UnboundedInt => Err(ConfigError::PythonIntUnbounded),
-        ConfigValue::Str(_) | ConfigValue::List(_) | ConfigValue::Map(_) => {
-            Err(expect(key, "a number", source))
-        }
+        ConfigValue::Str(_)
+        | ConfigValue::List(_)
+        | ConfigValue::Map(_)
+        | ConfigValue::DateTime(_) => Err(expect(key, "a number", source)),
     }
 }
 
@@ -457,7 +459,8 @@ fn validate_int(key: &str, value: &ConfigValue, source: &Path) -> Result<ConfigV
         | ConfigValue::Float(_)
         | ConfigValue::Str(_)
         | ConfigValue::List(_)
-        | ConfigValue::Map(_) => Err(expect(key, "a positive integer", source)),
+        | ConfigValue::Map(_)
+        | ConfigValue::DateTime(_) => Err(expect(key, "a positive integer", source)),
     }
 }
 
