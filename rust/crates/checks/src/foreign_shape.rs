@@ -394,9 +394,7 @@ pub fn check_foreign_shape(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        check_foreign_shape, foreign_shape_record, MSG_FOREIGN, SHAPE_VIOLATION,
-    };
+    use super::{check_foreign_shape, foreign_shape_record, MSG_FOREIGN, SHAPE_VIOLATION};
     use crate::context::CheckContext;
     use model::canonical::{Payload, SessionEvent};
     use model::events::EventValue;

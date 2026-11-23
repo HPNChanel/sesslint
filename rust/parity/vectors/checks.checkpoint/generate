@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-CHECKPOINT_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+CHECKPOINT_PY_PIN = PYTHON_COMMIT
 CHECKPOINT_RS_SHA256 = (
-    "90a80b3d6fff3e02d5d2c651a1256d1b3df581a2c969861108d117e912912a76"
+    "48be809fab8ee431a03a55da31ad6cf8d8d6dfc499317c687cc14612d1cf8d3a"
 )
 MODULE = "sesslint.checks.checkpoint"
 
@@ -418,6 +418,38 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
         }
     )
 
+    ev_firing = [
+        session_event("evt-compact-fire-synth", 0, "compaction_boundary"),
+        session_event("evt-tool-fire-synth", 1, "tool_call"),
+    ]
+    chk_findings = mod.check_checkpoint(ev_firing, source_path="synth.jsonl")
+    if len(chk_findings) != 1:
+        raise SystemExit(f"expected 1 checkpoint firing finding, got {chk_findings!r}")
+    out.append(
+        {
+            "id": "compaction_before_tool_sl203_firing",
+            "construct": encode_checkpoint_events(ev_firing, source_path="synth.jsonl"),
+            "expected": {
+                "check_checkpoint_len": 1,
+                "findings": [
+                    {
+                        "code": f.code,
+                        "severity": str(f.severity),
+                        "repairability": str(f.repairability),
+                        "fingerprint": f.fingerprint,
+                        "message": f.message,
+                        "source_path": f.source.path,
+                        "source_line": f.source.line,
+                        "record_id": f.source.record_id,
+                        "related_ids": list(f.related_ids),
+                        "evidence": dict(f.evidence or {}),
+                    }
+                    for f in chk_findings
+                ],
+            },
+        }
+    )
+
     return out
 
 
@@ -430,7 +462,7 @@ def main() -> int:
     for spec in vectors:
         cid = spec["id"]
         ex = spec["expected"]
-        if cid == "fingerprint_sl201_aba":
+        if cid in ("fingerprint_sl201_aba", "compaction_before_tool_sl203_firing"):
             continue
         if ex.get("check_checkpoint_len", 0) != 0:
             raise SystemExit(f"vector {cid!r}: check_checkpoint_len must be 0 for silent vectors")

@@ -12,6 +12,8 @@ use serde_json::Value;
 
 use model::version::{ADAPTER_VERSIONS, PROFILE_VERSIONS};
 
+use crate::builtin::NEUTRAL_PROFILE;
+use crate::profile::{get_profile, ProfileError, ProfileInput};
 use crate::ChecksError;
 
 const UNKNOWN: &str = "unknown";
@@ -138,10 +140,46 @@ impl CheckContext {
 
     /// Construct CheckContext by resolving a Profile (or profile name) and adapter name.
     ///
-    /// Python imports `sesslint.profiles`, which is not ported. This method
-    /// fails closed rather than inventing `NEUTRAL_PROFILE` or `get_profile`.
+    /// Legacy zero-arg seam retained for downstream crate compatibility.
+    /// Prefer [`CheckContext::from_profile_and_adapter_with`].
     pub fn from_profile_and_adapter() -> Result<Self, ChecksError> {
         Err(ChecksError::Unsupported)
+    }
+
+    /// Construct CheckContext by resolving a Profile (or profile name) and adapter name.
+    pub fn from_profile_and_adapter_with(
+        profile: Option<ProfileInput<'_>>,
+        adapter: Option<&str>,
+        source_metadata: Option<BTreeMap<String, Value>>,
+    ) -> Result<Self, ProfileError> {
+        let resolved_prof = match profile {
+            None => std::borrow::Cow::Borrowed(&*NEUTRAL_PROFILE),
+            Some(ProfileInput::Name(name)) => std::borrow::Cow::Owned(get_profile(name)?),
+            Some(ProfileInput::Profile(prof)) => std::borrow::Cow::Borrowed(prof),
+        };
+
+        let prof_id = resolved_prof.name.as_str();
+        let prof_ver = if resolved_prof.version.trim().is_empty() {
+            registered_version(PROFILE_VERSIONS, prof_id).unwrap_or(UNKNOWN)
+        } else {
+            resolved_prof.version.as_str()
+        };
+
+        let clean_ad_id = clean_coord(adapter);
+        let clean_ad_ver = if clean_ad_id == UNKNOWN {
+            UNKNOWN
+        } else {
+            registered_version(ADAPTER_VERSIONS, &clean_ad_id).unwrap_or(UNKNOWN)
+        };
+
+        Ok(Self::new(
+            clean_ad_id,
+            clean_ad_ver,
+            prof_id,
+            prof_ver,
+            source_metadata,
+            resolved_prof.timestamp_skew_ms,
+        ))
     }
 
     /// Return a mapping of context fields.
@@ -493,5 +531,35 @@ mod tests {
     fn from_profile_and_adapter_returns_unsupported() {
         let err = CheckContext::from_profile_and_adapter();
         assert!(matches!(err, Err(ChecksError::Unsupported)));
+    }
+
+    #[test]
+    fn from_profile_and_adapter_with_resolves_profiles_and_adapters() {
+        let ctx = CheckContext::from_profile_and_adapter_with(None, Some(" canonical "), None)
+            .expect("neutral + canonical");
+        assert_eq!(ctx.adapter_id(), "canonical");
+        assert_eq!(ctx.adapter_version(), "1.0.0");
+        assert_eq!(ctx.profile_id(), "neutral");
+        assert_eq!(ctx.profile_version(), "1.0.0");
+        assert_eq!(ctx.timestamp_skew_ms(), 2000);
+
+        let strict = CheckContext::from_profile_and_adapter_with(
+            Some(crate::profile::ProfileInput::Name("openai-strict")),
+            Some("codex-rollout"),
+            Some(marker_metadata()),
+        )
+        .expect("openai-strict + codex-rollout");
+        assert_eq!(strict.adapter_id(), "codex-rollout");
+        assert_eq!(strict.adapter_version(), "1.0.0");
+        assert_eq!(strict.profile_id(), "openai-strict");
+        assert_eq!(strict.profile_version(), "1.0.0");
+        assert_eq!(strict.source_metadata(), Some(&marker_metadata()));
+
+        assert!(CheckContext::from_profile_and_adapter_with(
+            Some(crate::profile::ProfileInput::Name("missing-profile")),
+            None,
+            None,
+        )
+        .is_err());
     }
 }

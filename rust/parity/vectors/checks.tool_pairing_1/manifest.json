@@ -3,11 +3,10 @@
   "module": "sesslint.checks.tool_pairing_1",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "checks_tool_pairing_1_rs_sha256": "0a4f6f4e486ddb4a6c55e5b3d0c5670ab1afe834f63bf310842c2ffabd1319bb",
-  "vector_count": 9,
-  "vectors_sha256": "40370489a1710c33e2079db5e434a5dfbb03122d4a838bd28b7dfc7b457bfd12",
+  "vector_count": 10,
+  "vectors_sha256": "9b1156208b30d966c6a98aeece58e29ae44cec6dceb3f6a2f63b32432ca9aeba",
   "generator": "rust/parity/vectors/checks.tool_pairing_1/generate",
   "known_parity_gaps": [
-    "Float and list ids or payloads are typed errors in Rust. Python uses str().",
-    "Null tool_call correlation is still dangling on codex-rollout (SL102 finding). That case belongs in known_parity_gaps, not silent vectors."
+    "Float and list ids or payloads are typed errors in Rust. Python uses str()."
   ]
 }

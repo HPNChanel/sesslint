@@ -925,8 +925,8 @@ mod tests {
         gate_maybe_contains_secret, json_escape_boundary_shadow, kw_assignment_present,
         line_gate_maybe_contains_secret, looks_like_placeholder, match_sha256_hex,
         secret_evidence_rows, short_prefix_present, HitAgg, HitKey, SecretScanTracker,
-        CASEFOLDED_FAMILY_LITERALS, CASEFOLDED_GATE_LITERALS, GATE_KEYWORDS,
-        GATE_KW_MID, GATE_KW_SEP, GATE_LITERALS, GATE_SHORT_PREFIXES, GATE_WINDOW_BYTES,
+        CASEFOLDED_FAMILY_LITERALS, CASEFOLDED_GATE_LITERALS, GATE_KEYWORDS, GATE_KW_MID,
+        GATE_KW_SEP, GATE_LITERALS, GATE_SHORT_PREFIXES, GATE_WINDOW_BYTES,
         MAX_DIGESTS_PER_FINDING, MAX_SECRET_FINDINGS_PER_FILE, PLACEHOLDER_VALUES,
         SECRET_FAMILY_IDS, SECRET_FAMILY_SET_VERSION, TOKEN_BYTES,
     };

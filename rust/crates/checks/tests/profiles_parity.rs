@@ -4,8 +4,10 @@
 //! that match the pinned Python package.
 
 use checks::{
-    CLAUDE_STRICT_PROFILE, NEUTRAL_PROFILE, OPENAI_STRICT_PROFILE, PROFILES_ALL, REGISTRY,
+    get_profile, list_profiles, CLAUDE_STRICT_PROFILE, NEUTRAL_PROFILE, OPENAI_STRICT_PROFILE,
+    PROFILES_ALL, REGISTRY,
 };
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::PathBuf;
 
@@ -13,7 +15,7 @@ const VECTORS_REL: &str = "../../parity/vectors/profiles/vectors.json";
 const MANIFEST_REL: &str = "../../parity/vectors/profiles/manifest.json";
 const PROVENANCE_REL: &str = "../../parity/vectors/profiles/PROVENANCE.json";
 
-const EXPECTED_VECTOR_COUNT: usize = 3;
+const EXPECTED_VECTOR_COUNT: usize = 5;
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.profiles";
@@ -21,9 +23,9 @@ const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_BUILTIN_RS_SHA256: &str =
     "8ac5a563c81e05189577d1177425b26dab911fb1fed4338f7c0abf0c235312fd";
 const EXPECTED_PROFILE_RS_SHA256: &str =
-    "6500bd207a5d311201181016ff5390bd7ebd037fc2b2b8b5221a9fd89b03ba3c";
+    "a2d248acb1b5f366c3f4bb650eae40a7ae20355d5afbd39ef2ed99dc86092b3d";
 const EXPECTED_VECTORS_SHA256: &str =
-    "4ae16355aeabfa0c6dba0e3b99f2c1a216d13d294cae34aa22f0a064a69e5bb2";
+    "7abcfeb6a64de30f875847b9d1a349e099fa0119ce582d7310553aba3610f5e0";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -44,12 +46,29 @@ fn provenance_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(PROVENANCE_REL)
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
 #[test]
 fn profiles_package_parity_vectors() {
     let path = vectors_path();
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
 
     let prov_raw = std::fs::read_to_string(provenance_path())
         .unwrap_or_else(|err| panic!("read PROVENANCE: {err}"));
@@ -122,24 +141,43 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
         assert_eq!(name.as_str(), PROFILES_ALL[idx], "python_all[{idx}]");
     }
 
-    let expected_gaps: [&str; 3] = [
-        "get_profile and list_profiles are re-exported but not wired to REGISTRY",
-        "Rust returns sesslint.profiles.builtin is not available",
-        "Python get_profile(\"neutral\") returns the neutral profile",
-    ];
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
-    for marker in expected_gaps {
-        assert!(
-            gaps.iter()
-                .any(|item| { matches!(item, JsonValue::Str(s) if s.contains(marker)) }),
-            "expected known_parity_gaps to mention {marker:?}"
-        );
-    }
+    assert!(
+        gaps.is_empty(),
+        "all profiles package gaps are closed: {gaps:?}"
+    );
 }
 
 fn assert_case(case: &VectorCase) {
     let kind = string_field(&case.construct, "type").expect("construct type");
     match kind.as_str() {
+        "list_profiles" => {
+            let want = string_array_field(&case.expected, "names").expect("names");
+            assert_eq!(list_profiles().expect("list_profiles"), want, "{}", case.id);
+        }
+        "get_profile" => {
+            let name = string_field(&case.construct, "name").expect("name");
+            let prof = get_profile(&name).expect("get_profile");
+            assert_eq!(
+                prof.name,
+                string_field(&case.expected, "name").expect("expected name"),
+                "{}",
+                case.id
+            );
+            assert_eq!(
+                prof.enabled_rules,
+                string_array_field(&case.expected, "enabled_rules").expect("enabled_rules"),
+                "{}",
+                case.id
+            );
+            assert_eq!(
+                prof.checkpoint_sensitivity,
+                string_field(&case.expected, "checkpoint_sensitivity")
+                    .expect("checkpoint_sensitivity"),
+                "{}",
+                case.id
+            );
+        }
         "noop" => match case.id.as_str() {
             "package_all" => {
                 let want = string_array_field(&case.expected, "names").expect("names");

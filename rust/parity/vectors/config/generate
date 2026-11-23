@@ -14,23 +14,14 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-CONFIG_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+CONFIG_PY_PIN = PYTHON_COMMIT
 CONFIG_RS_SHA256 = (
-    "1db412bba3bd026326ba15d3407c06bec9770b1be23f1beb9749536f9a9eafa0"
+    "69ab0a6a57444e229a5a1da8b3b543ebafbbeeec506594a144799116537ab0ce"
 )
 MODULE = "sesslint.config"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "A readable config file calls tomllib. Rust returns tomllib is not available "
-    "and does not invent keys. Python returns the parsed table or Invalid TOML. "
-    "Do not rewrite the Python table into the Rust error.",
-    "A pyproject.toml that contains [tool.sesslint and parses is a successful "
-    "discovery in Python. Rust returns tomllib is not available and does not "
-    "continue to a parent file.",
-    "No [tool.sesslint] section is not produced, because the file is not parsed.",
-    "A non-empty profile string calls list_profiles. Rust returns "
-    "sesslint.profiles.builtin is not available. Python returns the registered names.",
     "Rust trim does not drop U+001C through U+001F.",
     "OS error text is Rust std::io::Error, not CPython OSError.",
     "An int that does not fit i64 is a typed error. An int stored as f64 is not "
@@ -290,8 +281,105 @@ def vectors_from_python(mod: Any) -> list[dict[str, Any]]:
             }
         )
 
-    if len(out) != 13:
-        raise SystemExit(f"expected 13 vectors, got {len(out)}")
+    # profile_neutral_ok
+    cfg_prof = validate({"profile": "neutral"}, source)
+    out.append(
+        {
+            "id": "profile_neutral_ok",
+            "construct": cfg_construct([("profile", "neutral")]),
+            "expected": {"outcome": "ok", "config": tagged(cfg_prof)},
+        }
+    )
+
+    # profile_unknown_error
+    try:
+        validate({"profile": "bogus-profile"}, source)
+        raise SystemExit("profile_unknown_error: expected ConfigError")
+    except mod.ConfigError as err:
+        out.append(
+            {
+                "id": "profile_unknown_error",
+                "construct": cfg_construct([("profile", "bogus-profile")]),
+                "expected": {"outcome": "error", "message": str(err)},
+            }
+        )
+
+    # load_dot_sesslint_toml
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        toml_body = 'profile = "neutral"\nselect = ["SL001", "SL003"]\n'
+        (root / ".sesslint.toml").write_text(toml_body, encoding="utf-8")
+        loaded = mod.load_config(start=root, explicit=None)
+        out.append(
+            {
+                "id": "load_dot_sesslint_toml",
+                "construct": {
+                    "type": "load_config",
+                    "start": {"kind": "files", "files": {".sesslint.toml": toml_body}},
+                },
+                "expected": {"outcome": "ok", "config": tagged(loaded)},
+            }
+        )
+
+    # load_pyproject_with_tool_sesslint
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        py_body = '[tool.sesslint]\nprofile = "claude-strict"\nmax_bytes = 2048\n'
+        (root / "pyproject.toml").write_text(py_body, encoding="utf-8")
+        loaded = mod.load_config(start=root, explicit=None)
+        out.append(
+            {
+                "id": "load_pyproject_with_tool_sesslint",
+                "construct": {
+                    "type": "load_config",
+                    "start": {"kind": "files", "files": {"pyproject.toml": py_body}},
+                },
+                "expected": {"outcome": "ok", "config": tagged(loaded)},
+            }
+        )
+
+    # load_pyproject_without_tool_sesslint
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        py_body = '[project]\nname = "demo"\n'
+        (root / "pyproject.toml").write_text(py_body, encoding="utf-8")
+        loaded = mod.load_config(start=root, explicit=None)
+        out.append(
+            {
+                "id": "load_pyproject_without_tool_sesslint",
+                "construct": {
+                    "type": "load_config",
+                    "start": {"kind": "files", "files": {"pyproject.toml": py_body}},
+                },
+                "expected": {"outcome": "ok", "config": tagged(loaded)},
+            }
+        )
+
+    # load_invalid_toml_error
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        bad_body = "profile = [\n"
+        (root / ".sesslint.toml").write_text(bad_body, encoding="utf-8")
+        try:
+            mod.load_config(start=root, explicit=None)
+            raise SystemExit("load_invalid_toml_error: expected ConfigError")
+        except mod.ConfigError as err:
+            # Verify prefix invariant: Invalid TOML in ...
+            if "Invalid TOML in " not in str(err):
+                raise SystemExit(f"unexpected error: {err}")
+            out.append(
+                {
+                    "id": "load_invalid_toml_error",
+                    "construct": {
+                        "type": "load_config",
+                        "start": {"kind": "files", "files": {".sesslint.toml": bad_body}},
+                    },
+                    "expected": {"outcome": "error_prefix", "prefix": "Invalid TOML in "},
+                }
+            )
+
+    if len(out) != 19:
+        raise SystemExit(f"expected 19 vectors, got {len(out)}")
     return out
 
 

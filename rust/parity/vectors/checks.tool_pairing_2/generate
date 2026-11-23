@@ -14,17 +14,14 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-TOOL_PAIRING_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+TOOL_PAIRING_PY_PIN = PYTHON_COMMIT
 TOOL_PAIRING_RS_SHA256 = (
-    "1d22f269a5cbba09f2643278e48b94d9cf06d08b22ad7bb9f2f23e07fd3365a4"
+    "a4282c56f9660637b6e0aaf9524696482ca3bb3a96d8271f2046ee662b60430e"
 )
 MODULE = "sesslint.checks.tool_pairing_2"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "A string profile passes sesslint.profiles import in Python; the except returns the default "
-    "severity. Rust returns sesslint.profiles is not available (PROFILES_UNAVAILABLE) and does not "
-    "use the default severity.",
     "Float and list ids or kinds are typed errors in Rust. Python uses str() on non-string values.",
 )
 
@@ -420,6 +417,48 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
                 "items": ["b", "a", "a"],
             },
             "expected": {"fingerprint": "fd7f5d41cb93b80a"},
+        }
+    )
+
+    def summarize_findings(findings: list[Any]) -> list[dict[str, Any]]:
+        return [
+            {
+                "code": f.code,
+                "severity": str(f.severity),
+                "repairability": str(f.repairability),
+                "fingerprint": f.fingerprint,
+                "message": f.message,
+                "source_path": f.source.path,
+                "source_line": f.source.line,
+                "record_id": f.source.record_id,
+                "related_ids": list(f.related_ids),
+                "evidence": dict(f.evidence or {}),
+            }
+            for f in findings
+        ]
+
+    # 10) cross_branch_string_profile_firing
+    cb_ev = [
+        session_event_tool("call-xb-synth", 0, kind_call, "corr-xb-synth", branch_id="branch-a"),
+        session_event_tool("res-xb-synth", 1, kind_result, "corr-xb-synth", branch_id="branch-b"),
+    ]
+    xb_findings = mod.check_tool_pairing_2(
+        cb_ev,
+        source_path="synth.jsonl",
+        profile="claude-strict",
+    )
+    if not xb_findings:
+        raise SystemExit("cross_branch_string_profile_firing: expected finding")
+    out.append(
+        {
+            "id": "cross_branch_string_profile_firing",
+            "construct": {
+                "type": "tool_pairing_events_firing",
+                "source_path": "synth.jsonl",
+                "profile": "claude-strict",
+                "events": [encode_event_session(event_to_construct_dict(ev)) for ev in cb_ev],
+            },
+            "expected": {"findings": summarize_findings(xb_findings)},
         }
     )
 

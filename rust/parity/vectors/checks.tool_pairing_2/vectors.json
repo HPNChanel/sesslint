@@ -2,7 +2,7 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.tool_pairing_2",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_tool_pairing_2_rs_sha256": "1d22f269a5cbba09f2643278e48b94d9cf06d08b22ad7bb9f2f23e07fd3365a4",
+  "checks_tool_pairing_2_rs_sha256": "a4282c56f9660637b6e0aaf9524696482ca3bb3a96d8271f2046ee662b60430e",
   "python_all": [
     "CALL_KINDS",
     "COMPACTION_KINDS",
@@ -24,7 +24,6 @@
     "compute_pairing_fingerprint"
   ],
   "known_parity_gaps": [
-    "A string profile passes sesslint.profiles import in Python; the except returns the default severity. Rust returns sesslint.profiles is not available (PROFILES_UNAVAILABLE) and does not use the default severity.",
     "Float and list ids or kinds are typed errors in Rust. Python uses str() on non-string values."
   ],
   "vectors": [
@@ -1054,6 +1053,163 @@
       },
       "expected": {
         "fingerprint": "fd7f5d41cb93b80a"
+      }
+    },
+    {
+      "id": "cross_branch_string_profile_firing",
+      "construct": {
+        "type": "tool_pairing_events_firing",
+        "source_path": "synth.jsonl",
+        "profile": "claude-strict",
+        "events": [
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "call-xb-synth"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "tool_call"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "str",
+                  "v": "corr-xb-synth"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "str",
+                  "v": "branch-a"
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "res-xb-synth"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "tool_result"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "str",
+                  "v": "corr-xb-synth"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "str",
+                  "v": "branch-b"
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL106",
+            "severity": "error",
+            "repairability": "manual",
+            "fingerprint": "3a6a2d62306fade9",
+            "message": "Cross-branch tool pairing detected for record call-xb-synth",
+            "source_path": "synth.jsonl",
+            "source_line": null,
+            "record_id": "call-xb-synth",
+            "related_ids": [
+              "res-xb-synth"
+            ],
+            "evidence": {
+              "correlation_id": "corr-xb-synth",
+              "result_id": "res-xb-synth",
+              "result_index": 1,
+              "use_id": "call-xb-synth",
+              "use_index": 0,
+              "scope_mismatch": true,
+              "call_branch_id": "branch-a",
+              "result_branch_id": "branch-b"
+            }
+          }
+        ]
       }
     }
   ]

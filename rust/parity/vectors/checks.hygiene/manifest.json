@@ -2,12 +2,9 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.hygiene",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_hygiene_rs_sha256": "67436140b61fb6a06ebdb7b54e8e14dc586845d77dbe00bca3d1942139fd81f1",
+  "checks_hygiene_rs_sha256": "6569a5a48e13fa595707893739dbd8aa40b21c3b5c6789e2e73683dfbd6a96a0",
   "vector_count": 95,
-  "vectors_sha256": "9d3fac6b211f421ad2a58345c93705582f8c45b156f9deaf98049c9f1495804e",
+  "vectors_sha256": "c34d84130b7ea991d46a18a5fb2bfeabbf29a5374beae766d2ebd46800baa127",
   "generator": "rust/parity/vectors/checks.hygiene/generate",
-  "known_parity_gaps": [
-    "Vectors compare evidence_rows (or empty into_findings) only \u2014 not Python Finding objects.",
-    "Empty tracker into_findings returns an empty list on both sides without calling make_finding on the Rust hit path."
-  ]
+  "known_parity_gaps": []
 }

@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-ACCOUNTING_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+ACCOUNTING_PY_PIN = PYTHON_COMMIT
 ACCOUNTING_RS_SHA256 = (
-    "3a31b117348c72a770707cf9d6eebc473c8837028f1abceeaec11d11311b59e8"
+    "e6d5394bbf3c1084166046db08c4bbe172396ce5d83b329753962a111e7d2214"
 )
 MODULE = "sesslint.checks.accounting"
 
@@ -266,6 +266,42 @@ def vectors_from_accounting(accounting: Any) -> list[dict[str, Any]]:
             "construct": encode_construct_accounting_check(ev_compaction_only),
             "expected": {
                 "findings_count": len(accounting.check_accounting(ev_compaction_only)),
+            },
+        }
+    )
+
+    ev_mismatch = [
+        session_event(
+            "evt-par-mis-synthetic",
+            0,
+            "message",
+            {"usage": {"contribution": {"n": 2}, "cumulative": {"n": 3}}},
+        )
+    ]
+    mis_findings = accounting.check_accounting(ev_mismatch)
+    if len(mis_findings) != 1:
+        raise SystemExit(f"expected 1 accounting mismatch finding, got {mis_findings!r}")
+    out.append(
+        {
+            "id": "contribution_two_cumulative_three_sl204_firing",
+            "construct": encode_construct_accounting_check(ev_mismatch),
+            "expected": {
+                "findings_count": 1,
+                "findings": [
+                    {
+                        "code": f.code,
+                        "severity": str(f.severity),
+                        "repairability": str(f.repairability),
+                        "fingerprint": f.fingerprint,
+                        "message": f.message,
+                        "source_path": f.source.path,
+                        "source_line": f.source.line,
+                        "record_id": f.source.record_id,
+                        "related_ids": list(f.related_ids),
+                        "evidence": dict(f.evidence or {}),
+                    }
+                    for f in mis_findings
+                ],
             },
         }
     )

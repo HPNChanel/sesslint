@@ -9,6 +9,7 @@ use checks::size::{
 };
 use model::events::EventValue;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
@@ -40,12 +41,29 @@ fn manifest_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(MANIFEST_REL)
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
 #[test]
 fn size_module_parity_vectors() {
     let path = vectors_path();
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
 
     let manifest_raw = std::fs::read_to_string(manifest_path())
         .unwrap_or_else(|err| panic!("read manifest: {err}"));
@@ -109,11 +127,7 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
     }
 
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
-    let gap_markers = [
-        "PyValue has no float",
-        "PYTHON_INT_UNBOUNDED",
-        "2^53",
-    ];
+    let gap_markers = ["PyValue has no float", "PYTHON_INT_UNBOUNDED", "2^53"];
     for marker in gap_markers {
         assert!(
             gaps.iter()

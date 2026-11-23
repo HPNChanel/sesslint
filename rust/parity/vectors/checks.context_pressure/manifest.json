@@ -3,8 +3,8 @@
   "module": "sesslint.checks.context_pressure",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "checks_context_pressure_rs_sha256": "d5e3026c22d16efd0555ca9a4bcf735c50f2fab4fa4beeccddd9a2c7e06eb52b",
-  "vector_count": 5,
-  "vectors_sha256": "0cdafb7d79a0b328d7160a8102e8c96f7a6284c14749515ac708ec6a609068ed",
+  "vector_count": 6,
+  "vectors_sha256": "2b575bf0ab51a26d973b7df6c0ff4ebd57df5ce78f3dff061f067b19cee52147",
   "generator": "rust/parity/vectors/checks.context_pressure/generate",
   "known_parity_gaps": [
     "Python int is unbounded. Rust checked i64 overflow on window - occupancy, headroom * 20, and window * 3 is PYTHON_INT_UNBOUNDED.",

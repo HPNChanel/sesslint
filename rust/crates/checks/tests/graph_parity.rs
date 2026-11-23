@@ -8,20 +8,21 @@ use checks::graph::{
     MAX_MEMBER_SAMPLE_SIZE,
 };
 use model::events::{EventField, EventMapping, EventValue};
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/checks.graph/vectors.json";
 const MANIFEST_REL: &str = "../../parity/vectors/checks.graph/manifest.json";
-const EXPECTED_VECTOR_COUNT: usize = 20;
+const EXPECTED_VECTOR_COUNT: usize = 25;
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.checks.graph";
 const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_GRAPH_RS_SHA256: &str =
-    "d5f7b469c0d44d499ed7dc3dfa9fb5b82d33682f7c8d3d965a37355addc16ad0";
+    "376c75a45e38df7358cff36712ac6d1c71d6db467bc9bfe8036825bcf47dd536";
 const EXPECTED_VECTORS_SHA256: &str =
-    "3969e342ed6d96ca76dd3db17d427bc030888e82c1a99859ecf6468a1677b8a2";
+    "6898ea3d8e01ee187f248eaad905ffcf27ec23327adc9af853f083ece3b6f9ff";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -38,12 +39,29 @@ fn manifest_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(MANIFEST_REL)
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
 #[test]
 fn graph_module_parity_vectors() {
     let path = vectors_path();
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
 
     let manifest_raw = std::fs::read_to_string(manifest_path())
         .unwrap_or_else(|err| panic!("read manifest: {err}"));
@@ -103,16 +121,137 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
         }),
         "graph findings are kept; the codec gap must stay out"
     );
+    assert!(
+        gaps.iter()
+            .all(|item| matches!(item, JsonValue::Str(text) if !text.contains("omitted from"))),
+        "graph finding gaps are closed"
+    );
     for marker in [
         "PYTHON_EVENT_INDEX_UNREPRESENTABLE",
         "BORROWED_LOOKUP",
         "COUNT_UNREPRESENTABLE",
-        "omitted from the parity vectors",
+        "str(float)",
     ] {
         assert!(
             gaps.iter()
                 .any(|item| matches!(item, JsonValue::Str(text) if text.contains(marker))),
             "expected known_parity_gaps to mention {marker:?}"
+        );
+    }
+}
+
+fn finding_evidence_map(
+    finding: &model::finding::Finding,
+) -> Vec<(String, model::finding::DictValue)> {
+    finding
+        .to_dict()
+        .into_iter()
+        .find_map(|(k, v)| match (k, v) {
+            ("evidence", model::finding::DictValue::Map(entries)) => Some(entries),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn json_to_dict_value(value: &JsonValue) -> model::finding::DictValue {
+    match value {
+        JsonValue::Null => model::finding::DictValue::None,
+        JsonValue::Bool(b) => model::finding::DictValue::Bool(*b),
+        JsonValue::Number(n) => model::finding::DictValue::Int(*n),
+        JsonValue::Str(s) => model::finding::DictValue::Str(s.clone()),
+        JsonValue::Array(items) => {
+            model::finding::DictValue::List(items.iter().map(json_to_dict_value).collect())
+        }
+        JsonValue::Object(entries) => model::finding::DictValue::Map(
+            entries
+                .iter()
+                .map(|(k, v)| (k.clone(), json_to_dict_value(v)))
+                .collect(),
+        ),
+    }
+}
+
+fn assert_findings_match(
+    got: &[model::finding::Finding],
+    expected_findings: &[JsonValue],
+    case_id: &str,
+) {
+    assert_eq!(got.len(), expected_findings.len(), "{case_id}: count");
+    for (idx, item) in expected_findings.iter().enumerate() {
+        let obj = as_object(item, "expected finding").expect("finding object");
+        let f = &got[idx];
+        assert_eq!(
+            f.code(),
+            string_field(obj, "code").expect("code"),
+            "{case_id}[{idx}].code"
+        );
+        assert_eq!(
+            f.severity().as_str(),
+            string_field(obj, "severity").expect("severity"),
+            "{case_id}[{idx}].severity"
+        );
+        assert_eq!(
+            f.repairability().as_str(),
+            string_field(obj, "repairability").expect("repairability"),
+            "{case_id}[{idx}].repairability"
+        );
+        assert_eq!(
+            f.fingerprint(),
+            string_field(obj, "fingerprint").expect("fingerprint"),
+            "{case_id}[{idx}].fingerprint"
+        );
+        assert_eq!(
+            f.message(),
+            string_field(obj, "message").expect("message"),
+            "{case_id}[{idx}].message"
+        );
+        assert_eq!(
+            f.source().path(),
+            string_field(obj, "source_path").expect("source_path"),
+            "{case_id}[{idx}].source_path"
+        );
+        let exp_line = obj
+            .iter()
+            .find(|(k, _)| k == "source_line")
+            .and_then(|(_, v)| match v {
+                JsonValue::Number(n) => Some(*n),
+                _ => None,
+            });
+        assert_eq!(f.source().line(), exp_line, "{case_id}[{idx}].source_line");
+        let exp_rec_id = obj
+            .iter()
+            .find(|(k, _)| k == "record_id")
+            .and_then(|(_, v)| match v {
+                JsonValue::Str(s) => Some(s.as_str()),
+                _ => None,
+            });
+        assert_eq!(
+            f.source().record_id(),
+            exp_rec_id,
+            "{case_id}[{idx}].record_id"
+        );
+        let want_rel: Vec<String> = array_field(obj, "related_ids")
+            .expect("related_ids")
+            .into_iter()
+            .map(|v| match v {
+                JsonValue::Str(s) => s,
+                other => panic!("{case_id}[{idx}].related_ids element: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            f.related_ids(),
+            want_rel.as_slice(),
+            "{case_id}[{idx}].related_ids"
+        );
+        let want_ev = object_field(obj, "evidence")
+            .expect("evidence")
+            .iter()
+            .map(|(k, v)| (k.clone(), json_to_dict_value(v)))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            finding_evidence_map(f),
+            want_ev,
+            "{case_id}[{idx}].evidence"
         );
     }
 }
@@ -237,36 +376,60 @@ fn assert_case(case: &VectorCase) {
             let events = decode_event_list(&case.construct, "events");
             let source_path = optional_string_construct(&case.construct, "source_path")
                 .unwrap_or_else(|| "<canonical>".to_owned());
-            assert_eq!(
-                i64_field(&case.expected, "findings_count").expect("findings_count"),
-                0,
-                "{}",
-                case.id
-            );
-            let empty = match kind.as_str() {
+            let max_findings = case
+                .construct
+                .iter()
+                .find(|(k, _)| k == "max_findings")
+                .and_then(|(_, v)| match v {
+                    JsonValue::Number(n) => Some(usize::try_from(*n).expect("max_findings")),
+                    _ => None,
+                });
+            let got = match kind.as_str() {
                 "check_missing_parent" => graph::check_missing_parent(
                     &events,
                     Some(source_path.as_str()),
-                    None,
+                    max_findings,
                     None,
                     None,
                 ),
-                "check_cycles" => {
-                    graph::check_cycles(&events, Some(source_path.as_str()), None, None, None)
-                }
-                "check_components" => {
-                    graph::check_components(&events, Some(source_path.as_str()), None, None, None)
-                }
-                "check_heads" => {
-                    graph::check_heads(&events, Some(source_path.as_str()), None, None, None)
-                }
+                "check_cycles" => graph::check_cycles(
+                    &events,
+                    Some(source_path.as_str()),
+                    max_findings,
+                    None,
+                    None,
+                ),
+                "check_components" => graph::check_components(
+                    &events,
+                    Some(source_path.as_str()),
+                    max_findings,
+                    None,
+                    None,
+                ),
+                "check_heads" => graph::check_heads(
+                    &events,
+                    Some(source_path.as_str()),
+                    max_findings,
+                    None,
+                    None,
+                ),
                 "check_graph" => {
-                    graph::check_graph(&events, Some(source_path.as_str()), None, None)
+                    graph::check_graph(&events, Some(source_path.as_str()), max_findings, None)
                 }
                 _ => unreachable!(),
-            };
-            let got = empty.unwrap_or_else(|err| panic!("{}: {err}", case.id));
-            assert!(got.is_empty(), "{}: expected no findings", case.id);
+            }
+            .unwrap_or_else(|err| panic!("{}: {err}", case.id));
+            if let Ok(expected_findings) = array_field(&case.expected, "findings") {
+                assert_findings_match(&got, &expected_findings, &case.id);
+            } else {
+                assert_eq!(
+                    i64_field(&case.expected, "findings_count").expect("findings_count"),
+                    0,
+                    "{}",
+                    case.id
+                );
+                assert!(got.is_empty(), "{}: expected no findings", case.id);
+            }
         }
         other => panic!("{}: unknown construct type {other}", case.id),
     }

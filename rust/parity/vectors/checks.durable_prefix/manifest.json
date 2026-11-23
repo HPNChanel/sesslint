@@ -3,8 +3,8 @@
   "module": "sesslint.checks.durable_prefix",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "checks_durable_prefix_rs_sha256": "1771f0b43bc778c54da408822cc346731549fe06f519cc5d933418a08a263a1e",
-  "vector_count": 6,
-  "vectors_sha256": "a144c1b60ec6b3ab01f2adbc6b35a1a764c52e1c7a3d026bfae3d80f809c5388",
+  "vector_count": 7,
+  "vectors_sha256": "fe4f8603ee64db655db2e52b469367d7174536f2fb695b943d69333ac1c07f7d",
   "generator": "rust/parity/vectors/checks.durable_prefix/generate",
   "known_parity_gaps": [
     "Python int is unbounded. Rust checked i64 overflow is PYTHON_INT_UNBOUNDED.",

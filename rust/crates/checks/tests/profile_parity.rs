@@ -3,12 +3,14 @@
 //! Exercises profile APIs on cases that match the pinned Python module.
 
 use checks::profile::{
-    apply_rule_selection, require_canonical, resolve_effective_config, stamp_source_profile,
-    CanonicalInput, DictValue, OrderedMap, Profile, ProfileInput, ALL,
+    apply_rule_selection, deselected_rules, get_profile, list_profiles, require_canonical,
+    resolve_effective_config, stamp_source_profile, CanonicalInput, DictValue, OrderedMap, Profile,
+    ProfileInput, ALL,
 };
 use model::canonical::SCHEMA_VERSION;
 use model::codes::Severity;
 use model::events::{EventField, EventMapping};
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::PathBuf;
 
@@ -16,15 +18,15 @@ const VECTORS_REL: &str = "../../parity/vectors/profiles.profile/vectors.json";
 const MANIFEST_REL: &str = "../../parity/vectors/profiles.profile/manifest.json";
 const PROVENANCE_REL: &str = "../../parity/vectors/profiles.profile/PROVENANCE.json";
 
-const EXPECTED_VECTOR_COUNT: usize = 17;
+const EXPECTED_VECTOR_COUNT: usize = 22;
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.profiles.profile";
 const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_PROFILE_RS_SHA256: &str =
-    "6500bd207a5d311201181016ff5390bd7ebd037fc2b2b8b5221a9fd89b03ba3c";
+    "a2d248acb1b5f366c3f4bb650eae40a7ae20355d5afbd39ef2ed99dc86092b3d";
 const EXPECTED_VECTORS_SHA256: &str =
-    "d21c1b4e0759045b0c8ec0cd7396bc54095e9dde96fd8b8fdbe218c5026a1abe";
+    "6a2cc1a8d9f8dfcd8d4862f79f730a1f9cdb3f3dc16d349ed9a591c483762785";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -45,12 +47,29 @@ fn provenance_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(PROVENANCE_REL)
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
 #[test]
 fn profile_module_parity_vectors() {
     let path = vectors_path();
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
 
     let prov_raw = std::fs::read_to_string(provenance_path())
         .unwrap_or_else(|err| panic!("read PROVENANCE: {err}"));
@@ -119,9 +138,7 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
         assert_eq!(name.as_str(), ALL[idx], "python_all[{idx}]");
     }
 
-    let expected_gaps: [&str; 8] = [
-        "get_profile and list_profiles need sesslint.profiles.builtin",
-        "apply_rule_selection and deselected_rules with only one of select or ignore need ALL_RULES",
+    let expected_gaps: [&str; 6] = [
         "Rust trim does not drop U+001C through U+001F",
         "A float or list schema has no honest Python repr",
         "There is no bytes input",
@@ -130,6 +147,11 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
         "Some finite-float messages use Rust debug text",
     ];
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
+    assert!(
+        gaps.iter()
+            .all(|item| matches!(item, JsonValue::Str(s) if !s.contains("builtin"))),
+        "builtin-wiring gaps in profile.rs are closed"
+    );
     for marker in expected_gaps {
         assert!(
             gaps.iter()
@@ -137,6 +159,17 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
             "expected known_parity_gaps to mention {marker:?}"
         );
     }
+}
+
+fn str_items(obj: &[(String, JsonValue)], key: &str, case_id: &str) -> Vec<String> {
+    array_field(obj, key)
+        .unwrap_or_else(|e| panic!("{case_id}: {key}: {e}"))
+        .into_iter()
+        .map(|item| match item {
+            JsonValue::Str(s) => s,
+            other => panic!("{case_id}: {key} item not string: {other:?}"),
+        })
+        .collect()
 }
 
 fn sample_profile() -> Profile {
@@ -377,6 +410,76 @@ fn assert_case(case: &VectorCase) {
             }
             other => panic!("{}: unknown noop id {other}", case.id),
         },
+        "list_profiles" => {
+            let want = str_items(&case.expected, "names", &case.id);
+            assert_eq!(list_profiles().expect("list_profiles"), want, "{}", case.id);
+        }
+        "get_profile" => {
+            let name = string_field(&case.construct, "name").expect("name");
+            if let Ok(err_msg) = string_field(&case.expected, "error") {
+                let got_err = get_profile(&name).unwrap_err();
+                assert_eq!(got_err.to_string(), err_msg, "{}", case.id);
+            } else {
+                let got = get_profile(&name).expect("get_profile").to_dict();
+                let expected = object_field(&case.expected, "dict").expect("expected dict");
+                let want = dict_vec_from_tagged_map(expected).unwrap_or_else(|err| {
+                    panic!("{}: decode expected dict: {err}", case.id);
+                });
+                assert_eq_dict_vec(&got, &want, &case.id);
+            }
+        }
+        "rule_selection_builtin" => {
+            let name = string_field(&case.construct, "profile").expect("profile");
+            let prof = get_profile(&name).expect("get_profile");
+            let sel = str_items(&case.construct, "select", &case.id);
+            let ign = str_items(&case.construct, "ignore", &case.id);
+            let sel_prof = apply_rule_selection(
+                ProfileInput::Profile(&prof),
+                Some(sel.as_slice()),
+                None::<&[&str]>,
+            )
+            .expect("apply select");
+            let ign_prof = apply_rule_selection(
+                ProfileInput::Profile(&prof),
+                None::<&[&str]>,
+                Some(ign.as_slice()),
+            )
+            .expect("apply ignore");
+            let desel_sel = deselected_rules(
+                ProfileInput::Profile(&prof),
+                Some(sel.as_slice()),
+                None::<&[&str]>,
+            )
+            .expect("desel select");
+            let desel_ign = deselected_rules(
+                ProfileInput::Profile(&prof),
+                None::<&[&str]>,
+                Some(ign.as_slice()),
+            )
+            .expect("desel ignore");
+            assert_eq!(
+                sel_prof.enabled_rules,
+                str_items(&case.expected, "selected_enabled_rules", &case.id),
+                "{}",
+                case.id
+            );
+            assert_eq!(
+                ign_prof.enabled_rules,
+                str_items(&case.expected, "ignored_enabled_rules", &case.id),
+                "{}",
+                case.id
+            );
+            let want_desel_sel: std::collections::BTreeSet<String> =
+                str_items(&case.expected, "deselected_by_select", &case.id)
+                    .into_iter()
+                    .collect();
+            let want_desel_ign: std::collections::BTreeSet<String> =
+                str_items(&case.expected, "deselected_by_ignore", &case.id)
+                    .into_iter()
+                    .collect();
+            assert_eq!(desel_sel, want_desel_sel, "{}", case.id);
+            assert_eq!(desel_ign, want_desel_ign, "{}", case.id);
+        }
         other => panic!("{}: unknown construct type {other}", case.id),
     }
 }

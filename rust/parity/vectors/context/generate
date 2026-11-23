@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 CONTEXT_SHA256 = "c2a1ad5574aea073dd45b55653c647c67855e9fdaf89fd4fdefde0f6f80a866f"
 
 MARKER_METADATA: dict[str, int] = {"k": 1}
@@ -150,6 +150,13 @@ def build_expected(CheckContext: Any, construct: dict[str, Any]) -> dict[str, An
     if kind == "with_overrides":
         base = build_new(CheckContext, construct["base"])
         ctx = apply_with_overrides(CheckContext, base, construct.get("overrides", {}))
+        return {"fields": fields_snapshot(ctx)}
+    if kind == "from_profile_and_adapter":
+        ctx = CheckContext.from_profile_and_adapter(
+            profile=construct.get("profile"),
+            adapter=construct.get("adapter"),
+            source_metadata=construct.get("source_metadata"),
+        )
         return {"fields": fields_snapshot(ctx)}
     raise ValueError(f"unknown construct type: {kind}")
 
@@ -323,6 +330,31 @@ def vector_specs() -> list[dict[str, Any]]:
                     "profile_version": "\n",
                     "source_metadata_override": "unset",
                 },
+            },
+        },
+        {
+            "id": "context_from_profile_neutral_and_codex",
+            "construct": {
+                "type": "from_profile_and_adapter",
+                "profile": "neutral",
+                "adapter": "codex",
+                "source_metadata": MARKER_METADATA,
+            },
+        },
+        {
+            "id": "context_from_profile_claude_strict_no_adapter",
+            "construct": {
+                "type": "from_profile_and_adapter",
+                "profile": "claude-strict",
+                "adapter": None,
+            },
+        },
+        {
+            "id": "context_from_profile_none_and_claude",
+            "construct": {
+                "type": "from_profile_and_adapter",
+                "profile": None,
+                "adapter": "  claude  ",
             },
         },
     ]

@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-WRITERS_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+WRITERS_PY_PIN = PYTHON_COMMIT
 CHECKS_WRITERS_RS_SHA256 = (
     "9b39e6a33eb89971f66a50d59ddcb4f48337a73e82f392b4420de8001f4e996a"
 )
@@ -363,6 +363,55 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
         }
     )
 
+    # 8) A -> B -> A alternation emits SL010
+    aba = [
+        session_event(
+            "e-aba-0",
+            0,
+            source_line=1,
+            extra_fields=writer_extra("alpha-synth", None),
+        ),
+        session_event(
+            "e-aba-1",
+            1,
+            source_line=2,
+            extra_fields=writer_extra("beta-synth", None),
+        ),
+        session_event(
+            "e-aba-2",
+            2,
+            source_line=3,
+            extra_fields=writer_extra("alpha-synth", None),
+        ),
+    ]
+    aba_findings = mod.check_writers(aba, source_path="synth.jsonl")
+    if len(aba_findings) != 1:
+        raise SystemExit(f"expected 1 writer SL010 finding, got {aba_findings!r}")
+    out.append(
+        {
+            "id": "a_b_a_interleaved_writers_sl010_firing",
+            "construct": encode_writer_events(aba),
+            "expected": {
+                "check_writers_len": 1,
+                "findings": [
+                    {
+                        "code": f.code,
+                        "severity": str(f.severity),
+                        "repairability": str(f.repairability),
+                        "fingerprint": f.fingerprint,
+                        "message": f.message,
+                        "source_path": f.source.path,
+                        "source_line": f.source.line,
+                        "record_id": f.source.record_id,
+                        "related_ids": list(f.related_ids),
+                        "evidence": dict(f.evidence or {}),
+                    }
+                    for f in aba_findings
+                ],
+            },
+        }
+    )
+
     return out
 
 
@@ -379,7 +428,7 @@ def main() -> int:
     for spec in vectors:
         cid = spec["id"]
         ex = spec["expected"]
-        if "check_writers_len" in ex and ex["check_writers_len"] != 0:
+        if "findings" not in ex and "check_writers_len" in ex and ex["check_writers_len"] != 0:
             raise SystemExit(f"vector {cid!r}: check_writers_len must be 0 for silent vectors")
 
     document = {

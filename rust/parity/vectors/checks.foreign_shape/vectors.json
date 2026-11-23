@@ -2,12 +2,11 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.foreign_shape",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_foreign_shape_rs_sha256": "d3c028eced02602fc3d9e97caed9201872e0b90d046c718865686a06397b9f2b",
+  "checks_foreign_shape_rs_sha256": "8251c1f552294a21f7dcbe9ccbeb1ab141c8528ba6215eca7f34317518f10cc1",
   "known_parity_gaps": [
     "Python int is unbounded. Rust checked i64 overflow is PYTHON_INT_UNBOUNDED.",
     "A bool is not an int. first_ordinal is omitted when the ordinal is absent or < 0.",
-    "MapLookup::Borrowed is a failed borrow, not a missing key.",
-    "The 8-hex provider hash is evidence on a firing record only. sha256 of the stripped string openai is 7d3194f7. Do not put a firing case in the required vectors."
+    "MapLookup::Borrowed is a failed borrow, not a missing key."
   ],
   "vectors": [
     {
@@ -382,6 +381,107 @@
       "expected": {
         "findings_count": 0,
         "record_is_none": true
+      }
+    },
+    {
+      "id": "reasoning_array_openai_sl305_firing",
+      "construct": {
+        "type": "foreign_shape_check",
+        "events": [
+          {
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-fs-firing"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "codex",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "item_type",
+                            {
+                              "t": "str",
+                              "v": "reasoning"
+                            }
+                          ],
+                          [
+                            "reasoning_content_shape",
+                            {
+                              "t": "str",
+                              "v": "array"
+                            }
+                          ],
+                          [
+                            "ordinal",
+                            {
+                              "t": "int",
+                              "v": 2
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          }
+        ],
+        "source_metadata": {
+          "session_meta": {
+            "model_provider": "  openai ",
+            "originator": "codex-cli"
+          }
+        }
+      },
+      "expected": {
+        "findings_count": 1,
+        "record_is_none": false,
+        "findings": [
+          {
+            "code": "SL305",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "c821af401b8418fb",
+            "message": "Record shape outside the replay vocabulary on line <unknown> for record evt-par-fs-firing",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "evt-par-fs-firing",
+            "related_ids": [],
+            "evidence": {
+              "shape_violation": "reasoning-content-non-null",
+              "item_family": "reasoning",
+              "item_count": 1,
+              "first_ordinal": 2,
+              "declared_provider_hash": "7d3194f7",
+              "declared_originator_present": true
+            }
+          }
+        ]
       }
     }
   ]

@@ -2,7 +2,7 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.checkpoint",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_checkpoint_rs_sha256": "90a80b3d6fff3e02d5d2c651a1256d1b3df581a2c969861108d117e912912a76",
+  "checks_checkpoint_rs_sha256": "48be809fab8ee431a03a55da31ad6cf8d8d6dfc499317c687cc14612d1cf8d3a",
   "python_all": [
     "MAX_CHECKPOINT_FINDINGS",
     "cap_checkpoint_findings",
@@ -1249,6 +1249,165 @@
       },
       "expected": {
         "check_checkpoint_len": 0
+      }
+    },
+    {
+      "id": "compaction_before_tool_sl203_firing",
+      "construct": {
+        "type": "check_checkpoint_events",
+        "source_path": "synth.jsonl",
+        "events": [
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-compact-fire-synth"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "compaction_boundary"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "source_line",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-tool-fire-synth"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "tool_call"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "source_line",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "check_checkpoint_len": 1,
+        "findings": [
+          {
+            "code": "SL203",
+            "severity": "error",
+            "repairability": "manual",
+            "fingerprint": "ef16d7bc8ba2055a",
+            "message": "Unsafe continuation across loss detected for record evt-tool-fire-synth",
+            "source_path": "synth.jsonl",
+            "source_line": null,
+            "record_id": "evt-tool-fire-synth",
+            "related_ids": [],
+            "evidence": {
+              "caused_by": [
+                "compaction"
+              ],
+              "first_unsafe_index": 1
+            }
+          }
+        ]
       }
     }
   ]

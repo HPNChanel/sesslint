@@ -386,6 +386,68 @@
           "compaction_checkpoint_capable": true
         }
       }
+    },
+    {
+      "id": "context_from_profile_neutral_and_codex",
+      "construct": {
+        "type": "from_profile_and_adapter",
+        "profile": "neutral",
+        "adapter": "codex",
+        "source_metadata": {
+          "k": 1
+        }
+      },
+      "expected": {
+        "fields": {
+          "adapter_id": "codex",
+          "adapter_version": "unknown",
+          "profile_id": "neutral",
+          "profile_version": "1.0.0",
+          "timestamp_skew_ms": 2000,
+          "source_metadata": {
+            "k": 1
+          },
+          "compaction_checkpoint_capable": true
+        }
+      }
+    },
+    {
+      "id": "context_from_profile_claude_strict_no_adapter",
+      "construct": {
+        "type": "from_profile_and_adapter",
+        "profile": "claude-strict",
+        "adapter": null
+      },
+      "expected": {
+        "fields": {
+          "adapter_id": "unknown",
+          "adapter_version": "unknown",
+          "profile_id": "claude-strict",
+          "profile_version": "1.0.0",
+          "timestamp_skew_ms": 2000,
+          "source_metadata": null,
+          "compaction_checkpoint_capable": true
+        }
+      }
+    },
+    {
+      "id": "context_from_profile_none_and_claude",
+      "construct": {
+        "type": "from_profile_and_adapter",
+        "profile": null,
+        "adapter": "  claude  "
+      },
+      "expected": {
+        "fields": {
+          "adapter_id": "claude",
+          "adapter_version": "unknown",
+          "profile_id": "neutral",
+          "profile_version": "1.0.0",
+          "timestamp_skew_ms": 2000,
+          "source_metadata": null,
+          "compaction_checkpoint_capable": true
+        }
+      }
     }
   ]
 }

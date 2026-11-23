@@ -2,9 +2,9 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.policy",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_lib_rs_sha256": "96e315021816ea1f6770bf0d97e3ca1600f5d695b3fa556c61b398b364746804",
+  "checks_lib_rs_sha256": "d764d7e6b83964fdf3c2277a11701d456c8fa8848bc084337b88c402190d167f",
   "vector_count": 5,
-  "vectors_sha256": "8b4721b54af49b8f5da790b487be6ca994ee8ec7c72ec5cafcc008d2bba10b6d",
+  "vectors_sha256": "4adb23160d2a9e1af481bc99bcf38e1cf192e20ad7a2fe75478127d1a720bd9d",
   "generator": "rust/parity/vectors/policy/generate",
   "known_parity_gaps": [
     "TOOL_KINDS is a frozenset in Python; iteration order is not a contract; vectors record sorted membership for comparison"

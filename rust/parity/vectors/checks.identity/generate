@@ -15,21 +15,14 @@ from pathlib import Path
 from typing import Any, Final, Mapping, Sequence
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-IDENTITY_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+IDENTITY_PY_PIN = PYTHON_COMMIT
 IDENTITY_RS_SHA256 = (
-    "57490cc6c09ba02b7ea3b490da4d312fcdddefac465919bf4848748c90f5e0af"
+    "2dc6b99c90fe97e94d1e4874e5521ad04b17bda27658e035cce10278bdd210a4"
 )
 MODULE = "sesslint.checks.identity"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "A duplicate SessionEvent builds the canonical dict, then returns "
-    "CANONICAL_JSON_BYTES_UNAVAILABLE. Python emits an SL003 finding.",
-    "A duplicate mapping returns CANONICAL_JSON_BYTES_UNAVAILABLE. Python emits a finding. "
-    "Do not build the provenance dict and do not hash.",
-    "Overflow cap_findings keeps the Python prefix and appends an SL003 finding. "
-    "This card does not pin that fingerprint because cap, total_duplicate_ids, "
-    "and truncated_count are outside the evidence allowlist.",
     "A float id is PYTHON_FLOAT_STR_UNREPRESENTABLE. Rust Display is not Python str.",
     "A list or mapping id is PYTHON_STR_UNREPRESENTABLE. No Python repr.",
     "A bool is not an int. True becomes the text True only as an id coercion.",
@@ -445,6 +438,95 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
     if mod.cap_findings([]) != []:
         raise SystemExit("cap_findings must return empty list")
 
+    def summarize_findings(findings: list[Any]) -> list[dict[str, Any]]:
+        return [
+            {
+                "code": f.code,
+                "severity": str(f.severity),
+                "repairability": str(f.repairability),
+                "fingerprint": f.fingerprint,
+                "message": f.message,
+                "source_path": f.source.path,
+                "source_line": f.source.line,
+                "record_id": f.source.record_id,
+                "related_ids": list(f.related_ids),
+                "evidence": dict(f.evidence or {}),
+            }
+            for f in findings
+        ]
+
+    # 12) duplicate SessionEvent (identical content)
+    dup_sess = [
+        session_event("dup-sess-synth", 0, "message", {"msg": "ok"}),
+        session_event("dup-sess-synth", 1, "message", {"msg": "ok"}),
+    ]
+    out.append(
+        {
+            "id": "duplicate_session_event_identical",
+            "construct": {
+                "type": "identity_check_firing",
+                "source_path": "synth.jsonl",
+                "events": [encode_event_session(event_to_construct_dict(ev)) for ev in dup_sess],
+            },
+            "expected": {
+                "findings": summarize_findings(
+                    mod.check_identities(dup_sess, source_path="synth.jsonl")
+                )
+            },
+        }
+    )
+
+    # 13) duplicate mapping (conflicting content)
+    dup_maps = [
+        {"id": "dup-map-synth", "kind": "message", "a": 1, "seq": 0},
+        {"id": "dup-map-synth", "kind": "message", "a": 2, "seq": 1},
+    ]
+    out.append(
+        {
+            "id": "duplicate_mapping_conflicting",
+            "construct": {
+                "type": "identity_check_firing",
+                "source_path": "synth.jsonl",
+                "events": [
+                    {
+                        "format": "mapping",
+                        "entries": [[k, tagged(v)] for k, v in m.items()],
+                    }
+                    for m in dup_maps
+                ],
+            },
+            "expected": {
+                "findings": summarize_findings(
+                    mod.check_identities(dup_maps, source_path="synth.jsonl")
+                )
+            },
+        }
+    )
+
+    # 14) cap_findings overflow
+    ov_events = [
+        session_event("dup-ov-a", 0, "message", {}),
+        session_event("dup-ov-a", 1, "message", {}),
+        session_event("dup-ov-b", 2, "message", {}),
+        session_event("dup-ov-b", 3, "message", {}),
+    ]
+    out.append(
+        {
+            "id": "check_identities_cap_overflow",
+            "construct": {
+                "type": "identity_check_firing",
+                "source_path": "synth.jsonl",
+                "max_findings": 1,
+                "events": [encode_event_session(event_to_construct_dict(ev)) for ev in ov_events],
+            },
+            "expected": {
+                "findings": summarize_findings(
+                    mod.check_identities(ov_events, source_path="synth.jsonl", max_findings=1)
+                )
+            },
+        }
+    )
+
     return out
 
 
@@ -463,16 +545,7 @@ def main() -> int:
     if list(mod.__all__) != expected_all:
         raise SystemExit(f"identity __all__ mismatch: {mod.__all__!r}")
 
-    raw_vectors = vectors_from_module(mod)
-    vectors: list[dict[str, Any]] = []
-    for spec in raw_vectors:
-        fc = spec["expected"].get("check_findings_len")
-        if fc is not None and fc != 0:
-            raise SystemExit(f'vector {spec["id"]!r} expected silent; check_findings_len={fc}')
-        ig = spec["expected"].get("identity_groups_len")
-        if ig is not None and ig != 0:
-            raise SystemExit(f'vector {spec["id"]!r} expected no groups; identity_groups_len={ig}')
-        vectors.append(spec)
+    vectors = vectors_from_module(mod)
 
     document = {
         "schema": SCHEMA,

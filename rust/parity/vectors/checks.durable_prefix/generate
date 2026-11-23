@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-DURABLE_PREFIX_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+DURABLE_PREFIX_PY_PIN = PYTHON_COMMIT
 DURABLE_PREFIX_RS_SHA256 = (
     "1771f0b43bc778c54da408822cc346731549fe06f519cc5d933418a08a263a1e"
 )
@@ -310,6 +310,49 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
         }
     )
 
+    ev_dp_fire = [
+        session_event(
+            "evt-par-dp-fire-1",
+            0,
+            "message",
+            {"codex": {"ordinal": 0, "durable": True}},
+        ),
+        session_event(
+            "evt-par-dp-fire-2",
+            1,
+            "message",
+            {"codex": {"ordinal": 2, "durable": True}},
+        ),
+    ]
+    dp_findings = mod.check_durable_prefix(ev_dp_fire)
+    if len(dp_findings) != 1:
+        raise SystemExit(f"expected 1 durable_prefix finding, got {dp_findings!r}")
+    out.append(
+        {
+            "id": "reasoning_encrypted_content_durable_prefix_firing",
+            "construct": encode_construct_durable_prefix_check(ev_dp_fire),
+            "expected": {
+                "findings_count": 1,
+                "records_count": 1,
+                "findings": [
+                    {
+                        "code": f.code,
+                        "severity": str(f.severity),
+                        "repairability": str(f.repairability),
+                        "fingerprint": f.fingerprint,
+                        "message": f.message,
+                        "source_path": f.source.path,
+                        "source_line": f.source.line,
+                        "record_id": f.source.record_id,
+                        "related_ids": list(f.related_ids),
+                        "evidence": dict(f.evidence or {}),
+                    }
+                    for f in dp_findings
+                ],
+            },
+        }
+    )
+
     return out
 
 
@@ -321,12 +364,12 @@ def main() -> int:
     vectors: list[dict[str, Any]] = []
     for spec in raw_vectors:
         fc = spec["expected"]["findings_count"]
-        if fc != 0:
+        if fc != 0 and "findings" not in spec["expected"]:
             raise SystemExit(
                 f'vector {spec["id"]!r} expected silent Python side; got findings_count={fc}'
             )
         rc = spec["expected"]["records_count"]
-        if rc != 0:
+        if rc != 0 and "findings" not in spec["expected"]:
             raise SystemExit(
                 f'vector {spec["id"]!r} expected no durable_prefix records; got records_count={rc}'
             )

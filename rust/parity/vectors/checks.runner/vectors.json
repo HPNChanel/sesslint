@@ -3,7 +3,7 @@
   "module": "sesslint.checks.runner",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "checks_runner_py_sha256": "7a46ab2503cb5ce50ae3ff3ca0cd029cd366b0efd42a2623204c499498fc0341",
-  "checks_runner_rs_sha256": "1a78321cd7d6144ac84821cbc1b257a266d484685644af1d033c7ebc206e0450",
+  "checks_runner_rs_sha256": "dab36c427cc37b3ff8e31cafe98e70fe7000e1c657c255c0058ba3c571b4ab28",
   "python_all": [
     "run_all_checks"
   ],
@@ -33,8 +33,6 @@
   ],
   "known_parity_gaps": [
     "GAP-runner-coverage: return_coverage true builds sesslint.report.Coverage in Python after detectors. Rust returns the coverage seam and does not construct Coverage on the successful path.",
-    "GAP-runner-profile-name: profile supplied as a str resolves through get_profile and sesslint.profiles.builtin in Python. Rust stops at the builtin seam for ProfileArg::Name.",
-    "GAP-runner-detector-profile-deps: non-empty streams call tool_pairing and other detectors that import sesslint.profiles in Python. Rust returns sesslint.profiles is not available instead of running the detector chain.",
     "GAP-runner-executor-alias: repair.executor re-exports run_all_checks; parity vectors exercise sesslint.checks.runner.run_all_checks only.",
     "GAP-runner-verify-delegate: verify._run_detector_checks delegates to the runner with adapter=canonical; that entry point is not this module's vector surface."
   ],
@@ -453,14 +451,8 @@
         "source_path": "synth-graph-healthy.jsonl"
       },
       "expected": {
-        "pin": {
-          "outcome": "ok",
-          "findings_count": 0
-        },
-        "rust_assertion": {
-          "mode": "profiles_unavailable",
-          "message": "sesslint.profiles is not available"
-        }
+        "outcome": "ok",
+        "findings_count": 0
       }
     },
     {
@@ -471,14 +463,190 @@
         "profile": "neutral"
       },
       "expected": {
-        "pin": {
-          "outcome": "ok",
-          "findings_count": 0
-        },
-        "rust_assertion": {
-          "mode": "builtin_unavailable",
-          "message": "sesslint.profiles.builtin is not available"
-        }
+        "outcome": "ok",
+        "findings_count": 0
+      }
+    },
+    {
+      "id": "duplicate_event_sl003_firing",
+      "construct": {
+        "type": "run_all_checks",
+        "events": [
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-1"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "source_line",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "text",
+                      {
+                        "t": "str",
+                        "v": "Initial user prompt"
+                      }
+                    ]
+                  ]
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-1"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "source_line",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "text",
+                      {
+                        "t": "str",
+                        "v": "Initial user prompt"
+                      }
+                    ]
+                  ]
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          }
+        ],
+        "source_path": "synth-runner-dup.jsonl",
+        "profile": "neutral",
+        "include_findings": true
+      },
+      "expected": {
+        "outcome": "ok",
+        "findings_count": 1,
+        "findings": [
+          {
+            "code": "SL003",
+            "severity": "warning",
+            "repairability": "deterministic",
+            "fingerprint": "6102b0d6c3deee80",
+            "message": "Duplicate event ID detected with identical content for record evt-1",
+            "source_path": "synth-runner-dup.jsonl",
+            "source_line": null,
+            "record_id": "evt-1",
+            "related_ids": [],
+            "evidence": {
+              "count": 2,
+              "first_index": 0,
+              "id": "evt-1",
+              "record_indexes": [
+                0,
+                1
+              ],
+              "variant": "identical-duplicate"
+            }
+          }
+        ]
       }
     }
   ]

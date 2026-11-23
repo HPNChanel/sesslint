@@ -10,20 +10,21 @@ use checks::identity::{
 };
 use model::canonical::{Payload, SessionEvent};
 use model::events::{EventField, EventMapping, EventValue};
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/checks.identity/vectors.json";
 const MANIFEST_REL: &str = "../../parity/vectors/checks.identity/manifest.json";
-const EXPECTED_VECTOR_COUNT: usize = 10;
+const EXPECTED_VECTOR_COUNT: usize = 13;
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.checks.identity";
 const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_CHECKS_IDENTITY_RS_SHA256: &str =
-    "57490cc6c09ba02b7ea3b490da4d312fcdddefac465919bf4848748c90f5e0af";
+    "2dc6b99c90fe97e94d1e4874e5521ad04b17bda27658e035cce10278bdd210a4";
 const EXPECTED_VECTORS_SHA256: &str =
-    "791fd3574354b13685003305c014cbd8c6adbf1808d9bd040257c03b432a8f8b";
+    "517a6e427a9a37ba2b9ebc7981788d51d996f5101a1fcefe43cd46290b7f9f84";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -40,12 +41,29 @@ fn manifest_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(MANIFEST_REL)
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
 #[test]
 fn identity_module_parity_vectors() {
     let path = vectors_path();
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
 
     let manifest_raw = std::fs::read_to_string(manifest_path())
         .unwrap_or_else(|err| panic!("read manifest: {err}"));
@@ -109,8 +127,12 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
     }
 
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
+    assert!(
+        gaps.iter()
+            .all(|item| matches!(item, JsonValue::Str(s) if !s.contains("CANONICAL_JSON_BYTES_UNAVAILABLE") && !s.contains("Overflow cap_findings"))),
+        "duplicate and overflow identity gaps are closed"
+    );
     let gap_markers = [
-        "CANONICAL_JSON_BYTES_UNAVAILABLE",
         "PYTHON_FLOAT_STR_UNREPRESENTABLE",
         "PYTHON_STR_UNREPRESENTABLE",
         "True becomes the text True",
@@ -121,6 +143,123 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
             gaps.iter()
                 .any(|item| matches!(item, JsonValue::Str(s) if s.contains(marker))),
             "expected known_parity_gaps to mention {marker:?}"
+        );
+    }
+}
+
+fn finding_evidence_map(
+    finding: &model::finding::Finding,
+) -> Vec<(String, model::finding::DictValue)> {
+    finding
+        .to_dict()
+        .into_iter()
+        .find_map(|(k, v)| match (k, v) {
+            ("evidence", model::finding::DictValue::Map(entries)) => Some(entries),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn json_to_dict_value(value: &JsonValue) -> model::finding::DictValue {
+    match value {
+        JsonValue::Null => model::finding::DictValue::None,
+        JsonValue::Bool(b) => model::finding::DictValue::Bool(*b),
+        JsonValue::Number(n) => model::finding::DictValue::Int(*n),
+        JsonValue::Float(f) => panic!("unexpected float in finding evidence: {f}"),
+        JsonValue::Str(s) => model::finding::DictValue::Str(s.clone()),
+        JsonValue::Array(items) => {
+            model::finding::DictValue::List(items.iter().map(json_to_dict_value).collect())
+        }
+        JsonValue::Object(entries) => model::finding::DictValue::Map(
+            entries
+                .iter()
+                .map(|(k, v)| (k.clone(), json_to_dict_value(v)))
+                .collect(),
+        ),
+    }
+}
+
+fn assert_findings_match(
+    got: &[model::finding::Finding],
+    expected_findings: &[JsonValue],
+    case_id: &str,
+) {
+    assert_eq!(got.len(), expected_findings.len(), "{case_id}: count");
+    for (idx, item) in expected_findings.iter().enumerate() {
+        let obj = as_object(item, "expected finding").expect("finding object");
+        let f = &got[idx];
+        assert_eq!(
+            f.code(),
+            string_field(obj, "code").expect("code"),
+            "{case_id}[{idx}].code"
+        );
+        assert_eq!(
+            f.severity().as_str(),
+            string_field(obj, "severity").expect("severity"),
+            "{case_id}[{idx}].severity"
+        );
+        assert_eq!(
+            f.repairability().as_str(),
+            string_field(obj, "repairability").expect("repairability"),
+            "{case_id}[{idx}].repairability"
+        );
+        assert_eq!(
+            f.fingerprint(),
+            string_field(obj, "fingerprint").expect("fingerprint"),
+            "{case_id}[{idx}].fingerprint"
+        );
+        assert_eq!(
+            f.message(),
+            string_field(obj, "message").expect("message"),
+            "{case_id}[{idx}].message"
+        );
+        assert_eq!(
+            f.source().path(),
+            string_field(obj, "source_path").expect("source_path"),
+            "{case_id}[{idx}].source_path"
+        );
+        let exp_line = obj
+            .iter()
+            .find(|(k, _)| k == "source_line")
+            .and_then(|(_, v)| match v {
+                JsonValue::Number(n) => Some(*n),
+                _ => None,
+            });
+        assert_eq!(f.source().line(), exp_line, "{case_id}[{idx}].source_line");
+        let exp_rec_id = obj
+            .iter()
+            .find(|(k, _)| k == "record_id")
+            .and_then(|(_, v)| match v {
+                JsonValue::Str(s) => Some(s.as_str()),
+                _ => None,
+            });
+        assert_eq!(
+            f.source().record_id(),
+            exp_rec_id,
+            "{case_id}[{idx}].record_id"
+        );
+        let want_rel: Vec<String> = array_field(obj, "related_ids")
+            .expect("related_ids")
+            .into_iter()
+            .map(|v| match v {
+                JsonValue::Str(s) => s,
+                other => panic!("{case_id}[{idx}].related_ids element: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            f.related_ids(),
+            want_rel.as_slice(),
+            "{case_id}[{idx}].related_ids"
+        );
+        let want_ev = object_field(obj, "evidence")
+            .expect("evidence")
+            .iter()
+            .map(|(k, v)| (k.clone(), json_to_dict_value(v)))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            finding_evidence_map(f),
+            want_ev,
+            "{case_id}[{idx}].evidence"
         );
     }
 }
@@ -171,6 +310,24 @@ fn assert_case(case: &VectorCase) {
             let out = diff_field_names(&events)
                 .unwrap_or_else(|err| panic!("{}: diff_field_names: {err}", case.id));
             assert_eq!(out.len(), field_names_len, "{}", case.id);
+        }
+        "identity_check_firing" => {
+            let events = decode_event_value_list(&case.construct, "events").expect("events");
+            let source_path = string_field(&case.construct, "source_path").expect("source_path");
+            let max_findings = case
+                .construct
+                .iter()
+                .find(|(k, _)| k == "max_findings")
+                .and_then(|(_, v)| match v {
+                    JsonValue::Number(n) => Some(*n),
+                    _ => None,
+                });
+            let findings =
+                check_identities(&events, Some(source_path.as_str()), max_findings, None)
+                    .unwrap_or_else(|err| panic!("{}: check_identities: {err}", case.id));
+            let expected_findings =
+                array_field(&case.expected, "findings").expect("expected findings");
+            assert_findings_match(&findings, &expected_findings, &case.id);
         }
         other => panic!("{}: unknown construct type {other}", case.id),
     }

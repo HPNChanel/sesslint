@@ -15,19 +15,14 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-PROFILE_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+PROFILE_PY_PIN = PYTHON_COMMIT
 PROFILE_RS_SHA256 = (
-    "6500bd207a5d311201181016ff5390bd7ebd037fc2b2b8b5221a9fd89b03ba3c"
+    "a2d248acb1b5f366c3f4bb650eae40a7ae20355d5afbd39ef2ed99dc86092b3d"
 )
 MODULE = "sesslint.profiles.profile"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "get_profile and list_profiles need sesslint.profiles.builtin. Rust returns "
-    "sesslint.profiles.builtin is not available. Python returns a registered profile or a KeyError. "
-    "Do not copy REGISTRY into the vector expected value.",
-    "apply_rule_selection and deselected_rules with only one of select or ignore need ALL_RULES. "
-    "Rust returns the builtin error. Python filters the rules.",
     "Rust trim does not drop U+001C through U+001F. Python str.strip does.",
     "A float or list schema has no honest Python repr. Rust returns a typed error.",
     "There is no bytes input. Python reports got bytes.",
@@ -435,8 +430,75 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
         }
     )
 
-    if len(out) != 17:
-        raise SystemExit(f"expected 17 vectors, got {len(out)}")
+    out.append(
+        {
+            "id": "list_profiles_registry",
+            "construct": {"type": "list_profiles"},
+            "expected": {"names": mod.list_profiles()},
+        }
+    )
+
+    got_neutral = mod.get_profile("neutral")
+    out.append(
+        {
+            "id": "get_profile_neutral",
+            "construct": {"type": "get_profile", "name": "neutral"},
+            "expected": {"dict": encode_dict_value(got_neutral.to_dict())},
+        }
+    )
+
+    try:
+        mod.get_profile("neutrl")
+    except KeyError as exc:
+        typo_msg = str(exc.args[0])
+    else:
+        raise SystemExit("get_profile_typo: expected KeyError")
+    out.append(
+        {
+            "id": "get_profile_typo_suggests_neutral",
+            "construct": {"type": "get_profile", "name": "neutrl"},
+            "expected": {"error": typo_msg},
+        }
+    )
+
+    try:
+        mod.get_profile("zzzz")
+    except KeyError as exc:
+        far_msg = str(exc.args[0])
+    else:
+        raise SystemExit("get_profile_far: expected KeyError")
+    out.append(
+        {
+            "id": "get_profile_unknown_no_suggestion",
+            "construct": {"type": "get_profile", "name": "zzzz"},
+            "expected": {"error": far_msg},
+        }
+    )
+
+    sel_prof = mod.apply_rule_selection(got_neutral, select=["SL001", "SL003"])
+    ign_prof = mod.apply_rule_selection(got_neutral, ignore=["SL001", "SL003"])
+    desel_sel = mod.deselected_rules(got_neutral, select=["SL001", "SL003"])
+    desel_ign = mod.deselected_rules(got_neutral, ignore=["SL001", "SL003"])
+    out.append(
+        {
+            "id": "rule_selection_select_and_ignore",
+            "construct": {
+                "type": "rule_selection_builtin",
+                "profile": "neutral",
+                "select": ["SL001", "SL003"],
+                "ignore": ["SL001", "SL003"],
+            },
+            "expected": {
+                "selected_enabled_rules": list(sel_prof.enabled_rules),
+                "ignored_enabled_rules": list(ign_prof.enabled_rules),
+                "deselected_by_select": list(desel_sel),
+                "deselected_by_ignore": list(desel_ign),
+            },
+        }
+    )
+
+    if len(out) != 22:
+        raise SystemExit(f"expected 22 vectors, got {len(out)}")
     return out
 
 

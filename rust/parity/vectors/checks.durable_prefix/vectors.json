@@ -607,6 +607,147 @@
         "findings_count": 0,
         "records_count": 0
       }
+    },
+    {
+      "id": "reasoning_encrypted_content_durable_prefix_firing",
+      "construct": {
+        "type": "durable_prefix_check",
+        "events": [
+          {
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-dp-fire-1"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "codex",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "ordinal",
+                            {
+                              "t": "int",
+                              "v": 0
+                            }
+                          ],
+                          [
+                            "durable",
+                            {
+                              "t": "bool",
+                              "v": true
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-dp-fire-2"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "codex",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "ordinal",
+                            {
+                              "t": "int",
+                              "v": 2
+                            }
+                          ],
+                          [
+                            "durable",
+                            {
+                              "t": "bool",
+                              "v": true
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "findings_count": 1,
+        "records_count": 1,
+        "findings": [
+          {
+            "code": "SL206",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "4476de8239ad887f",
+            "message": "Durable-prefix ordinal hole on line <unknown> for record evt-par-dp-fire-2",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "evt-par-dp-fire-2",
+            "related_ids": [],
+            "evidence": {
+              "divergence": "durable-gap",
+              "missing_ordinal": 1,
+              "expected_durable_ordinal": 1,
+              "last_durable_ordinal": 2
+            }
+          }
+        ]
+      }
     }
   ]
 }

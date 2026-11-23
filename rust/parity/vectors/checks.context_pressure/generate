@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-CONTEXT_PRESSURE_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+CONTEXT_PRESSURE_PY_PIN = PYTHON_COMMIT
 CONTEXT_PRESSURE_RS_SHA256 = (
     "d5e3026c22d16efd0555ca9a4bcf735c50f2fab4fa4beeccddd9a2c7e06eb52b"
 )
@@ -293,6 +293,50 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
         }
     )
 
+    ev_tight = [
+        session_event(
+            "evt-par-cp-tight-fire",
+            0,
+            "message",
+            {
+                "codex": {
+                    "context_pressure": {
+                        "occupancy": 9500,
+                        "window": 10000,
+                    }
+                }
+            },
+        ),
+    ]
+    cp_findings = mod.check_context_pressure(ev_tight)
+    if len(cp_findings) != 1:
+        raise SystemExit(f"expected 1 context_pressure finding, got {cp_findings!r}")
+    out.append(
+        {
+            "id": "context_pressure_tight_headroom_firing",
+            "construct": encode_construct_context_pressure_check(ev_tight),
+            "expected": {
+                "findings_count": 1,
+                "last_pressure_marker_none": False,
+                "findings": [
+                    {
+                        "code": f.code,
+                        "severity": str(f.severity),
+                        "repairability": str(f.repairability),
+                        "fingerprint": f.fingerprint,
+                        "message": f.message,
+                        "source_path": f.source.path,
+                        "source_line": f.source.line,
+                        "record_id": f.source.record_id,
+                        "related_ids": list(f.related_ids),
+                        "evidence": dict(f.evidence or {}),
+                    }
+                    for f in cp_findings
+                ],
+            },
+        }
+    )
+
     return out
 
 
@@ -304,7 +348,7 @@ def main() -> int:
     vectors: list[dict[str, Any]] = []
     for spec in raw_vectors:
         fc = spec["expected"]["findings_count"]
-        if fc != 0:
+        if fc != 0 and "findings" not in spec["expected"]:
             raise SystemExit(f'vector {spec["id"]!r} expected silent Python side; got findings_count={fc}')
         vectors.append(
             {

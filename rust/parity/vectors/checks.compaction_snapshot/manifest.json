@@ -3,8 +3,8 @@
   "module": "sesslint.checks.compaction_snapshot",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "checks_compaction_snapshot_rs_sha256": "313ddadedf71a10d64d5158317d992e503b6d358b6658dfd1bcfb986967654ac",
-  "vector_count": 7,
-  "vectors_sha256": "b22665c26485a5b1e18fce927557411c4b4254baa5386206e7a4cc345bd5fef5",
+  "vector_count": 8,
+  "vectors_sha256": "a4c1ad7f36d30e2e8ddc1dc2711be725ca2a2a96a9b9676750ee697325459a9a",
   "generator": "rust/parity/vectors/checks.compaction_snapshot/generate",
   "known_parity_gaps": [
     "Python int is unbounded; Rust uses checked i64 for indexes and occurrence counts (PYTHON_INT_UNBOUNDED).",

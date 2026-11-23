@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-FOREIGN_SHAPE_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+FOREIGN_SHAPE_PY_PIN = PYTHON_COMMIT
 FOREIGN_SHAPE_RS_SHA256 = (
-    "d3c028eced02602fc3d9e97caed9201872e0b90d046c718865686a06397b9f2b"
+    "8251c1f552294a21f7dcbe9ccbeb1ab141c8528ba6215eca7f34317518f10cc1"
 )
 MODULE = "sesslint.checks.foreign_shape"
 
@@ -25,9 +25,6 @@ KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
     "Python int is unbounded. Rust checked i64 overflow is PYTHON_INT_UNBOUNDED.",
     "A bool is not an int. first_ordinal is omitted when the ordinal is absent or < 0.",
     "MapLookup::Borrowed is a failed borrow, not a missing key.",
-    "The 8-hex provider hash is evidence on a firing record only. "
-    "sha256 of the stripped string openai is 7d3194f7. "
-    "Do not put a firing case in the required vectors.",
 )
 
 
@@ -279,6 +276,67 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
         }
     )
 
+    # Firing record: codex array reasoning with openai provider (SL305).
+    from sesslint.context import CheckContext
+
+    ev_firing_sl305 = [
+        session_event(
+            "evt-par-fs-firing",
+            2,
+            "message",
+            {
+                "codex": {
+                    "item_type": "reasoning",
+                    "reasoning_content_shape": "array",
+                    "ordinal": 2,
+                }
+            },
+        ),
+    ]
+    ctx_openai = CheckContext(
+        source_metadata={
+            "session_meta": {
+                "model_provider": "  openai ",
+                "originator": "codex-cli",
+            }
+        }
+    )
+    sl305_findings = mod.check_foreign_shape(ev_firing_sl305, context=ctx_openai)
+    if len(sl305_findings) != 1:
+        raise SystemExit(f"expected 1 firing SL305 finding, got {sl305_findings!r}")
+    construct_firing = encode_construct_foreign_shape_check(ev_firing_sl305)
+    construct_firing["source_metadata"] = {
+        "session_meta": {
+            "model_provider": "  openai ",
+            "originator": "codex-cli",
+        }
+    }
+    out.append(
+        {
+            "id": "reasoning_array_openai_sl305_firing",
+            "construct": construct_firing,
+            "expected": {
+                "findings_count": 1,
+                "record_is_none": False,
+                "findings": [
+                    {
+                        "code": f.code,
+                        "severity": str(f.severity),
+                        "repairability": str(f.repairability),
+                        "fingerprint": f.fingerprint,
+                        "message": f.message,
+                        "source_path": f.source.path,
+                        "source_line": f.source.line,
+                        "record_id": f.source.record_id,
+                        "related_ids": list(f.related_ids),
+                        "evidence": dict(f.evidence or {}),
+                    }
+                    for f in sl305_findings
+                ],
+            },
+        }
+    )
+
     return out
 
 
@@ -286,25 +344,7 @@ def main() -> int:
     mod = load_foreign_shape_module()
     out_dir = Path(__file__).resolve().parent
 
-    raw_vectors = vectors_from_module(mod)
-    vectors: list[dict[str, Any]] = []
-    for spec in raw_vectors:
-        fc = spec["expected"]["findings_count"]
-        if fc != 0:
-            raise SystemExit(
-                f'vector {spec["id"]!r} expected silent Python side; got findings_count={fc}'
-            )
-        if not spec["expected"]["record_is_none"]:
-            raise SystemExit(
-                f'vector {spec["id"]!r} expected record_is_none True on Python side'
-            )
-        vectors.append(
-            {
-                "id": spec["id"],
-                "construct": spec["construct"],
-                "expected": spec["expected"],
-            }
-        )
+    vectors = vectors_from_module(mod)
 
     document = {
         "schema": SCHEMA,

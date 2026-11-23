@@ -6,6 +6,7 @@ use checks::{must_abstain, Abstention, SAFE_SIDE_EFFECT, TOOL_KINDS};
 use model::codes::{Repairability, Severity};
 use model::events::{EventField, EventMapping, EventValue};
 use model::finding::{Finding, FindingInput, PyValue, SourceLine, SourceRef, SCHEMA_VERSION};
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::PathBuf;
 
@@ -17,9 +18,9 @@ const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.policy";
 const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_LIB_RS_SHA256: &str =
-    "96e315021816ea1f6770bf0d97e3ca1600f5d695b3fa556c61b398b364746804";
+    "d764d7e6b83964fdf3c2277a11701d456c8fa8848bc084337b88c402190d167f";
 const EXPECTED_VECTORS_SHA256: &str =
-    "8b4721b54af49b8f5da790b487be6ca994ee8ec7c72ec5cafcc008d2bba10b6d";
+    "4adb23160d2a9e1af481bc99bcf38e1cf192e20ad7a2fe75478127d1a720bd9d";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -36,6 +37,18 @@ fn manifest_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(MANIFEST_REL)
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
 #[test]
 fn policy_package_parity_vectors() {
     let path = vectors_path();
@@ -43,6 +56,11 @@ fn policy_package_parity_vectors() {
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     // Match `generate` output: document is LF-only; worktrees may carry CRLF on Windows.
     let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
 
     let manifest_raw = std::fs::read_to_string(manifest_path())
         .unwrap_or_else(|err| panic!("read manifest: {err}"));

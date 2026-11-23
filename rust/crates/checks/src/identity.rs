@@ -1,7 +1,7 @@
 //! Vendor-neutral SL003 identity helpers: fingerprint, field-name diff, cap,
 //! and duplicate grouping.
 //!
-//! Port of `src/sesslint/checks/identity.py` through the pin `__all__`
+//! Port of `src/sesslint/checks/identity.py`
 //! @ `e91d50b2ecea57ef4dd900e3b0b87b14946e847e`.
 //!
 //! [`compute_identity_fingerprint`] hashes locally. It is not a finding
@@ -27,15 +27,6 @@
 //! [`MAX_RECORD_INDEXES_IN_EVIDENCE`]. Emit order is sorted id text.
 //! [`check_identities`] does not use [`model::events::event_id`].
 //!
-//! A [`SessionEvent`] duplicate calls [`SessionEvent::to_canonical_dict`]
-//! and returns that error for the first duplicate id in sorted order. A
-//! mapping duplicate returns
-//! [`model::canonical::CANONICAL_JSON_BYTES_UNAVAILABLE`] without building
-//! a dict and without hashing. This slice does not call [`make_finding`]
-//! on a duplicate and does not invent identical-duplicate or
-//! conflicting-duplicate. No duplicate group returns an empty list;
-//! [`cap_findings`] on that empty list does not call [`make_finding`].
-//!
 //! # Recorded gaps
 //!
 //! * Python `int` is unbounded. Counts that do not fit in `i64` are
@@ -47,38 +38,27 @@
 //!   mapping or `None`, so this is not reachable from a constructed
 //!   finding.
 //! * [`diff_field_names`] returns sorted field names and never values.
-//! * Overflow [`make_finding`] appends an SL003 finding. `cap`,
-//!   `total_duplicate_ids`, and `truncated_count` are outside the
-//!   fingerprint evidence allowlist.
 //! * A float id is [`model::events::PYTHON_FLOAT_STR_UNREPRESENTABLE`].
 //!   Rust `Display` is not used.
 //! * A list or mapping id is [`model::events::PYTHON_STR_UNREPRESENTABLE`].
 //!   A Python repr is not invented.
-//! * Duplicate [`SessionEvent`] members build the canonical dict, then
-//!   discard [`to_canonical_json`] and return
-//!   [`model::canonical::CANONICAL_JSON_BYTES_UNAVAILABLE`]. Later ids are
-//!   not classified.
-//! * Duplicate mappings do not drop provenance fields or `seq` into a
-//!   dict ([`model::canonical::CANONICAL_JSON_BYTES_UNAVAILABLE`]).
-//! * `content_identity_hash` and `canonical_bytes` are not hashed.
-//! * `enforce_content_free_text` runs after the hash in Python, so it is
-//!   not reached. A credential-shaped duplicate still returns the
-//!   canonical error first.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::error::Error;
 use std::fmt;
 
 use model::canonical::{
-    canonical_bytes, to_canonical_json, CanonicalUnavailable, MapLookup, MapWalk, Payload,
-    SessionEvent, PROVENANCE_FIELDS,
+    to_canonical_json, CanonicalUnavailable, MapLookup, MapWalk, Payload, SessionEvent,
+    PROVENANCE_FIELDS,
 };
 use model::codes::{Repairability, Severity, SL003};
 use model::errors::FindingError;
 use model::events::{
-    EventField, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE, PYTHON_STR_UNREPRESENTABLE,
+    event_canonical_hash, EventField, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE,
+    PYTHON_STR_UNREPRESENTABLE,
 };
 use model::finding::{
-    make_finding, EvidenceLookup, Finding, MakeFindingInput, PyValue, SourceRef,
+    enforce_content_free_text, make_finding, EvidenceLookup, Finding, MakeFindingInput, PyValue,
+    SourceLine, SourceRef,
 };
 use sha2::{Digest, Sha256};
 
@@ -456,9 +436,7 @@ pub fn identity_groups(events: &[EventValue]) -> Result<Vec<IdentityGroup>, Iden
 ///
 /// Omitted `source_path` is `"<canonical>"`. Omitted `max_findings` is
 /// [`MAX_IDENTITY_FINDINGS`]. Omitted `context` is
-/// [`CheckContext::default`]. Classification needs canonical JSON and does
-/// not hash. A duplicate returns the first typed codec error in sorted id
-/// order and does not call [`make_finding`].
+/// [`CheckContext::default`].
 pub fn check_identities(
     events: &[EventValue],
     source_path: Option<&str>,
@@ -468,42 +446,271 @@ pub fn check_identities(
     if events.is_empty() {
         return Ok(Vec::new());
     }
-    let groups = identity_groups(events)?;
-    for group in &groups {
-        classify_duplicate_group(events, group)?;
-    }
-    cap_findings(Vec::new(), max_findings, source_path, context)
-}
+    let source_path = source_path.unwrap_or("<canonical>");
+    let owned_ctx;
+    let ctx = match context {
+        Some(value) => value,
+        None => {
+            owned_ctx = CheckContext::default();
+            &owned_ctx
+        }
+    };
 
-fn classify_duplicate_group(
-    events: &[EventValue],
-    group: &IdentityGroup,
-) -> Result<(), IdentityError> {
-    for index in &group.indexes {
-        let idx = usize::try_from(*index).map_err(|_| IdentityError::PythonIntUnbounded)?;
-        let Some(event) = events.get(idx) else {
+    let mut occurrences: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut coerced_ids: HashSet<String> = HashSet::new();
+    for (idx, event) in events.iter().enumerate() {
+        let Some(resolved) = resolved_event_id(event)? else {
             continue;
         };
-        classify_duplicate_event(event)?;
+        if resolved.coerced {
+            coerced_ids.insert(resolved.id.clone());
+        }
+        occurrences.entry(resolved.id).or_default().push(idx);
     }
-    Ok(())
+
+    let evidence_cap = usize::try_from(MAX_RECORD_INDEXES_IN_EVIDENCE)
+        .map_err(|_| IdentityError::PythonIntUnbounded)?;
+    let mut findings = Vec::new();
+
+    for (id, occ) in occurrences {
+        if occ.len() < 2 {
+            continue;
+        }
+        let mut hashes: BTreeSet<String> = BTreeSet::new();
+        for &idx in &occ {
+            hashes.insert(event_identity_hash(&events[idx])?);
+        }
+
+        let safe_rec_id: Option<&str> =
+            if !id.trim().is_empty() && enforce_content_free_text(&id, "record_id").is_ok() {
+                Some(id.as_str())
+            } else {
+                None
+            };
+        let evidence_id = safe_rec_id.unwrap_or("<redacted>");
+
+        let mut evidence_indexes = Vec::with_capacity(occ.len().min(evidence_cap));
+        for &idx in occ.iter().take(evidence_cap) {
+            evidence_indexes.push(PyValue::int(usize_to_i64(idx)?));
+        }
+        let is_truncated = occ.len() > evidence_cap;
+        let is_coerced = coerced_ids.contains(&id);
+
+        let first_event = &events[occ[0]];
+        let resolved_path = resolve_event_source_path(first_event, source_path)?;
+        let line_num = resolve_event_source_line(first_event);
+        let source_ref =
+            SourceRef::try_new(&resolved_path, line_num.map(SourceLine::Int), safe_rec_id)?;
+
+        let count = usize_to_i64(occ.len())?;
+        let first_index = usize_to_i64(occ[0])?;
+
+        if hashes.len() == 1 {
+            let mut entries = vec![
+                (PyValue::string("count"), PyValue::int(count)),
+                (PyValue::string("first_index"), PyValue::int(first_index)),
+                (PyValue::string("id"), PyValue::string(evidence_id)),
+                (
+                    PyValue::string("record_indexes"),
+                    PyValue::list(evidence_indexes),
+                ),
+                (
+                    PyValue::string("variant"),
+                    PyValue::string("identical-duplicate"),
+                ),
+            ];
+            if is_truncated {
+                entries.push((PyValue::string("truncated"), PyValue::bool_value(true)));
+            }
+            if is_coerced {
+                entries.push((PyValue::string("coerced"), PyValue::bool_value(true)));
+            }
+            findings.push(make_finding(&MakeFindingInput {
+                code: PyValue::string(SL003),
+                severity: PyValue::severity(Severity::Warning),
+                repairability: PyValue::repairability(Repairability::Deterministic),
+                message_template: PyValue::string(MSG_IDENTICAL),
+                template_args: PyValue::None,
+                source: PyValue::source(source_ref),
+                related_ids: PyValue::tuple(Vec::new()),
+                evidence: PyValue::map(entries),
+                fingerprint: PyValue::None,
+                adapter_id: Some(ctx.adapter_id().to_owned()),
+                adapter_version: Some(ctx.adapter_version().to_owned()),
+                profile_id: Some(ctx.profile_id().to_owned()),
+                profile_version: Some(ctx.profile_version().to_owned()),
+                ordinal: None,
+                context: None,
+            })?);
+        } else {
+            let ev_refs: Vec<&EventValue> = occ.iter().map(|&idx| &events[idx]).collect();
+            let diff_fields = diff_event_value_field_names(&ev_refs)?;
+            let diff_py: Vec<PyValue> = diff_fields.into_iter().map(PyValue::string).collect();
+            let mut entries = vec![
+                (PyValue::string("count"), PyValue::int(count)),
+                (PyValue::string("differing_fields"), PyValue::list(diff_py)),
+                (PyValue::string("first_index"), PyValue::int(first_index)),
+                (PyValue::string("id"), PyValue::string(evidence_id)),
+                (
+                    PyValue::string("record_indexes"),
+                    PyValue::list(evidence_indexes),
+                ),
+                (
+                    PyValue::string("variant"),
+                    PyValue::string("conflicting-duplicate"),
+                ),
+            ];
+            if is_truncated {
+                entries.push((PyValue::string("truncated"), PyValue::bool_value(true)));
+            }
+            if is_coerced {
+                entries.push((PyValue::string("coerced"), PyValue::bool_value(true)));
+            }
+            findings.push(make_finding(&MakeFindingInput {
+                code: PyValue::string(SL003),
+                severity: PyValue::severity(Severity::Error),
+                repairability: PyValue::repairability(Repairability::Manual),
+                message_template: PyValue::string(MSG_CONFLICTING),
+                template_args: PyValue::None,
+                source: PyValue::source(source_ref),
+                related_ids: PyValue::tuple(Vec::new()),
+                evidence: PyValue::map(entries),
+                fingerprint: PyValue::None,
+                adapter_id: Some(ctx.adapter_id().to_owned()),
+                adapter_version: Some(ctx.adapter_version().to_owned()),
+                profile_id: Some(ctx.profile_id().to_owned()),
+                profile_version: Some(ctx.profile_version().to_owned()),
+                ordinal: None,
+                context: None,
+            })?);
+        }
+    }
+
+    cap_findings(findings, max_findings, Some(source_path), Some(ctx))
 }
 
-fn classify_duplicate_event(event: &EventValue) -> Result<(), IdentityError> {
+fn event_identity_hash(event: &EventValue) -> Result<String, IdentityError> {
     match event {
-        EventValue::Session(session) => match session.to_canonical_dict() {
-            Err(error) => Err(error.into()),
-            Ok(_dict) => match to_canonical_json(session) {
-                Err(error) => Err(error.into()),
-                Ok(_json) => Err(CanonicalUnavailable::canonical_json_bytes().into()),
-            },
-        },
-        EventValue::Mapping(_) => Err(CanonicalUnavailable::canonical_json_bytes().into()),
-        EventValue::Other => match canonical_bytes(event) {
-            Err(error) => Err(error.into()),
-            Ok(_bytes) => Err(CanonicalUnavailable::canonical_json_bytes().into()),
-        },
+        EventValue::Session(session) => {
+            let dict = session.to_canonical_dict()?;
+            let filtered = filter_dict_for_identity(&dict)?;
+            let json = to_canonical_json(&filtered)?;
+            Ok(sha256_hex_full(json.as_bytes()))
+        }
+        EventValue::Mapping(mapping) => {
+            let payload = mapping.to_payload();
+            let filtered = filter_dict_for_identity(&payload)?;
+            let json = to_canonical_json(&filtered)?;
+            Ok(sha256_hex_full(json.as_bytes()))
+        }
+        EventValue::Other => event_canonical_hash(event)
+            .map_err(|_| CanonicalUnavailable::canonical_json_bytes().into()),
     }
+}
+
+fn filter_dict_for_identity(dict: &Payload) -> Result<Payload, IdentityError> {
+    let mut entries: BTreeMap<String, Payload> = BTreeMap::new();
+    let walk = dict.walk_string_entries(|key, value| {
+        if !PROVENANCE_FIELDS.contains(&key) && key != "seq" {
+            entries.insert(key.to_owned(), value.clone());
+        }
+    });
+    if matches!(walk, MapWalk::Borrowed) {
+        return Err(CanonicalUnavailable::canonical_json_bytes().into());
+    }
+    let pairs = entries
+        .into_iter()
+        .map(|(k, v)| (Payload::string(k), v))
+        .collect();
+    Ok(Payload::map(pairs))
+}
+
+fn diff_event_value_field_names(events: &[&EventValue]) -> Result<Vec<String>, IdentityError> {
+    if events.len() < 2 {
+        return Ok(Vec::new());
+    }
+    let mut dicts = Vec::with_capacity(events.len());
+    for &event in events {
+        let dict = match event {
+            EventValue::Session(session) => session.to_canonical_dict()?,
+            EventValue::Mapping(mapping) => mapping.to_payload(),
+            EventValue::Other => return Err(CanonicalUnavailable::normalize_canonical().into()),
+        };
+        dicts.push(dict);
+    }
+    let mut keys = BTreeSet::new();
+    for dict in &dicts {
+        let walk = dict.walk_string_entries(|key, _| {
+            if !PROVENANCE_FIELDS.contains(&key) {
+                keys.insert(key.to_owned());
+            }
+        });
+        if matches!(walk, MapWalk::Borrowed) {
+            return Err(CanonicalUnavailable::canonical_json_bytes().into());
+        }
+    }
+    let mut differing = Vec::new();
+    for key in keys {
+        let first = dict_field(&dicts[0], &key)?;
+        for other in dicts.iter().skip(1) {
+            if dict_field(other, &key)? != first {
+                differing.push(key);
+                break;
+            }
+        }
+    }
+    Ok(differing)
+}
+
+fn resolve_event_source_path(
+    event: &EventValue,
+    source_path: &str,
+) -> Result<String, IdentityError> {
+    if source_path != "<canonical>" {
+        return Ok(source_path.replace('\\', "/"));
+    }
+    let first_loc = match event {
+        EventValue::Session(session) => session.source_location.clone(),
+        EventValue::Mapping(mapping) => match mapping.get("source_location") {
+            None | Some(EventField::Null) => None,
+            Some(EventField::Str(s)) => Some(s.clone()),
+            Some(EventField::Bool(true)) => Some("True".to_owned()),
+            Some(EventField::Bool(false)) => Some("False".to_owned()),
+            Some(EventField::Int(n)) => Some(n.to_string()),
+            Some(EventField::Float(_)) => return Err(IdentityError::PythonFloatStr),
+            Some(EventField::List(_) | EventField::Mapping(_)) => {
+                return Err(IdentityError::PythonStr);
+            }
+        },
+        EventValue::Other => None,
+    };
+    let chosen = match first_loc {
+        Some(loc) if !loc.is_empty() => loc,
+        _ => source_path.to_owned(),
+    };
+    Ok(chosen.replace('\\', "/"))
+}
+
+fn resolve_event_source_line(event: &EventValue) -> Option<i64> {
+    match event {
+        EventValue::Session(session) => session.source_line.filter(|&n| n >= 1),
+        EventValue::Mapping(mapping) => match mapping.get("source_line") {
+            Some(EventField::Int(n)) if *n >= 1 => Some(*n),
+            _ => None,
+        },
+        EventValue::Other => None,
+    }
+}
+
+fn sha256_hex_full(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        out.push(char::from(HEX[usize::from(byte >> 4)]));
+        out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    out
 }
 
 fn resolved_event_id(event: &EventValue) -> Result<Option<ResolvedId>, IdentityError> {
@@ -598,17 +805,13 @@ mod tests {
         VARIANT_OVERFLOW,
     };
     use crate::context::CheckContext;
-    use model::canonical::{
-        SessionEvent, CANONICAL_JSON_BYTES_UNAVAILABLE,
-    };
+    use model::canonical::SessionEvent;
     use model::codes::{Repairability, Severity, SL003};
     use model::events::{
         EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE,
         PYTHON_STR_UNREPRESENTABLE,
     };
-    use model::finding::{
-        Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION,
-    };
+    use model::finding::{Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION};
 
     fn is_lower_hex16(text: &str) -> bool {
         text.len() == 16 && text.chars().all(|ch| matches!(ch, '0'..='9' | 'a'..='f'))
@@ -862,36 +1065,62 @@ mod tests {
     }
 
     #[test]
-    fn two_session_events_with_the_same_id_are_canonical_unavailable() {
+    fn two_session_events_with_the_same_id_emit_identical_duplicate() {
+        let mut second = session("evt-dup-synthetic");
+        second.seq = 1;
         let events = [
             session_value("evt-dup-synthetic"),
-            session_value("evt-dup-synthetic"),
+            EventValue::from_session(second),
         ];
-        let err = check_identities(&events, None, None, None).unwrap_err();
-        assert_eq!(err.to_string(), CANONICAL_JSON_BYTES_UNAVAILABLE);
-        assert_eq!(err.message(), CANONICAL_JSON_BYTES_UNAVAILABLE);
-        assert!(matches!(err, IdentityError::Canonical(_)));
-        assert!(!matches!(err, IdentityError::Finding(_)));
-        assert!(!is_lower_hex16(&err.to_string()));
-        assert!(!err.to_string().contains("identical"));
-        assert!(!err.to_string().contains("conflicting"));
+        let out = check_identities(&events, None, None, None).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code(), SL003);
+        assert_eq!(out[0].severity(), Severity::Warning);
+        assert_eq!(out[0].repairability(), Repairability::Deterministic);
+        assert!(is_lower_hex16(out[0].fingerprint()));
+        let ev = out[0].evidence().unwrap();
+        assert!(matches!(
+            ev.map_string("variant"),
+            model::finding::EvidenceLookup::Present(v) if v.as_str() == Some("identical-duplicate")
+        ));
     }
 
     #[test]
-    fn two_mappings_with_the_same_string_id_are_json_bytes_unavailable() {
+    fn two_conflicting_session_events_emit_conflicting_duplicate() {
+        let mut second = session("evt-conflict-synthetic");
+        second.kind = "tool_call".to_owned();
+        let events = [
+            session_value("evt-conflict-synthetic"),
+            EventValue::from_session(second),
+        ];
+        let out = check_identities(&events, None, None, None).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code(), SL003);
+        assert_eq!(out[0].severity(), Severity::Error);
+        assert_eq!(out[0].repairability(), Repairability::Manual);
+        assert!(is_lower_hex16(out[0].fingerprint()));
+        let ev = out[0].evidence().unwrap();
+        assert!(matches!(
+            ev.map_string("variant"),
+            model::finding::EvidenceLookup::Present(v) if v.as_str() == Some("conflicting-duplicate")
+        ));
+    }
+
+    #[test]
+    fn two_mappings_with_the_same_string_id_emit_identical_duplicate() {
         let events = [
             mapping_id(EventField::Str("evt-map-synthetic".to_owned())),
             mapping_id(EventField::Str("evt-map-synthetic".to_owned())),
         ];
-        let err = check_identities(&events, None, None, None).unwrap_err();
-        assert_eq!(err.to_string(), CANONICAL_JSON_BYTES_UNAVAILABLE);
-        assert_eq!(err.message(), CANONICAL_JSON_BYTES_UNAVAILABLE);
-        assert!(matches!(err, IdentityError::Canonical(_)));
-        assert!(!is_lower_hex16(&err.to_string()));
+        let out = check_identities(&events, None, None, None).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code(), SL003);
+        assert_eq!(out[0].severity(), Severity::Warning);
+        assert!(is_lower_hex16(out[0].fingerprint()));
     }
 
     #[test]
-    fn bool_true_id_is_silent_once_and_json_bytes_error_when_duplicated() {
+    fn bool_true_id_is_silent_once_and_coerced_when_duplicated() {
         let one = [mapping_id(EventField::Bool(true))];
         assert!(check_identities(&one, None, None, None).unwrap().is_empty());
         assert!(identity_groups(&one).unwrap().is_empty());
@@ -907,9 +1136,14 @@ mod tests {
         assert_eq!(groups[0].first_index, 0);
         assert!(groups[0].coerced);
         assert!(!groups[0].truncated);
-        let err = check_identities(&two, None, None, None).unwrap_err();
-        assert_eq!(err.to_string(), CANONICAL_JSON_BYTES_UNAVAILABLE);
-        assert!(!is_lower_hex16(&err.to_string()));
+        let out = check_identities(&two, None, None, None).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code(), SL003);
+        let ev = out[0].evidence().unwrap();
+        assert!(matches!(
+            ev.map_string("coerced"),
+            model::finding::EvidenceLookup::Present(v) if v.as_bool() == Some(true)
+        ));
     }
 
     #[test]
@@ -947,7 +1181,7 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_ids_return_the_canonical_error_of_a_first() {
+    fn duplicate_ids_are_emitted_in_sorted_id_order() {
         let events = [
             session_value("b"),
             session_value("a"),
@@ -961,10 +1195,10 @@ mod tests {
         assert_eq!(groups[0].first_index, 1);
         assert_eq!(groups[1].id, "b");
         assert_eq!(groups[1].indexes, vec![0, 2]);
-        let err = check_identities(&events, None, None, None).unwrap_err();
-        assert_eq!(err.to_string(), CANONICAL_JSON_BYTES_UNAVAILABLE);
-        assert!(!matches!(err, IdentityError::Finding(_)));
-        assert!(!is_lower_hex16(&err.to_string()));
+        let out = check_identities(&events, None, None, None).unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].source().record_id(), Some("a"));
+        assert_eq!(out[1].source().record_id(), Some("b"));
     }
 
     #[test]
@@ -978,8 +1212,9 @@ mod tests {
         let groups = identity_groups(&two).unwrap();
         assert_eq!(groups[0].id, "-7");
         assert!(groups[0].coerced);
-        let err = check_identities(&two, None, None, None).unwrap_err();
-        assert_eq!(err.to_string(), CANONICAL_JSON_BYTES_UNAVAILABLE);
+        let out = check_identities(&two, None, None, None).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].source().record_id(), Some("-7"));
     }
 
     #[test]
@@ -994,7 +1229,42 @@ mod tests {
         assert_eq!(groups[0].indexes[31], 31);
         assert_eq!(groups[0].first_index, 0);
         assert!(groups[0].truncated);
-        let err = check_identities(&events, None, None, None).unwrap_err();
-        assert_eq!(err.to_string(), CANONICAL_JSON_BYTES_UNAVAILABLE);
+        let out = check_identities(&events, None, None, None).unwrap();
+        assert_eq!(out.len(), 1);
+        let ev = out[0].evidence().unwrap();
+        assert!(matches!(
+            ev.map_string("truncated"),
+            model::finding::EvidenceLookup::Present(v) if v.as_bool() == Some(true)
+        ));
+    }
+
+    #[test]
+    fn cap_findings_overflow_and_mapping_diff_fields() {
+        let m1 = EventValue::Mapping(EventMapping::new(vec![
+            ("id".to_owned(), EventField::Str("dup".into())),
+            ("kind".to_owned(), EventField::Str("message".into())),
+            ("a".to_owned(), EventField::Int(1)),
+            ("seq".to_owned(), EventField::Int(0)),
+        ]));
+        let m2 = EventValue::Mapping(EventMapping::new(vec![
+            ("id".to_owned(), EventField::Str("dup".into())),
+            ("kind".to_owned(), EventField::Str("message".into())),
+            ("a".to_owned(), EventField::Int(2)),
+            ("seq".to_owned(), EventField::Int(5)),
+        ]));
+        let events = [m1, m2, session_value("dup2"), session_value("dup2")];
+        let out = check_identities(&events, Some("path\\with\\bs.jsonl"), Some(1), None).unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].code(), SL003);
+        assert_eq!(out[1].source().path(), "path/with/bs.jsonl");
+        let ov_ev = out[1].evidence().unwrap();
+        assert!(matches!(
+            ov_ev.map_string("variant"),
+            model::finding::EvidenceLookup::Present(v) if v.as_str() == Some(VARIANT_OVERFLOW)
+        ));
+        assert!(matches!(
+            ov_ev.map_string("truncated_count"),
+            model::finding::EvidenceLookup::Present(v) if v.as_int() == Some(1)
+        ));
     }
 }

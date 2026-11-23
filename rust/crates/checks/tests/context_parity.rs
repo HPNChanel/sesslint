@@ -1,16 +1,18 @@
 //! Byte-exact parity for `sesslint.context` against pinned Python vectors.
-//!
-//! `CheckContext::from_profile_and_adapter` is not covered: profiles are not ported;
-//! Rust returns `ChecksError::Unsupported` instead of resolving `NEUTRAL_PROFILE`.
 
 use checks::context::{CheckContext, SourceMetadataOverride};
+use checks::profile::ProfileInput;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/context/vectors.json";
-const EXPECTED_VECTOR_COUNT: usize = 15;
+const MANIFEST_REL: &str = "../../parity/vectors/context/manifest.json";
+const EXPECTED_VECTOR_COUNT: usize = 18;
+const EXPECTED_VECTORS_SHA256: &str =
+    "d3a3f0fac0550cab5e571c1e952648577e4c707b56f9491d5e4692c2ce2f8ae3";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -327,8 +329,48 @@ fn assert_case(case: &VectorCase) {
             );
             assert_fields(&out, &case.expected, &case.id);
         }
+        "from_profile_and_adapter" => {
+            let prof_name = match case.construct.iter().find(|(k, _)| k == "profile") {
+                None | Some((_, JsonValue::Null)) => None,
+                Some((_, JsonValue::Str(s))) => Some(s.clone()),
+                other => panic!("{}: invalid profile: {other:?}", case.id),
+            };
+            let adapter = match case.construct.iter().find(|(k, _)| k == "adapter") {
+                None | Some((_, JsonValue::Null)) => None,
+                Some((_, JsonValue::Str(s))) => Some(s.clone()),
+                other => panic!("{}: invalid adapter: {other:?}", case.id),
+            };
+            let source_metadata = match optional_metadata(&case.construct, "source_metadata") {
+                None | Some(None) => None,
+                Some(Some(m)) => Some(m),
+            };
+            let prof_input = prof_name.as_deref().map(ProfileInput::Name);
+            let out = CheckContext::from_profile_and_adapter_with(
+                prof_input,
+                adapter.as_deref(),
+                source_metadata,
+            )
+            .unwrap_or_else(|err| panic!("{}: {err}", case.id));
+            assert_fields(&out, &case.expected, &case.id);
+        }
         other => panic!("unsupported construct type in vector {}: {other}", case.id),
     }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
+fn manifest_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(MANIFEST_REL)
 }
 
 #[test]
@@ -336,7 +378,29 @@ fn context_module_parity_vectors() {
     let path = vectors_path();
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
-    let cases = parse_document(&raw).unwrap_or_else(|err| panic!("parse vectors.json: {err}"));
+    let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
+
+    let manifest_raw = std::fs::read_to_string(manifest_path())
+        .unwrap_or_else(|err| panic!("read manifest: {err}"));
+    let manifest_norm = manifest_raw.replace("\r\n", "\n");
+    let (manifest_val, _) = parse_value(manifest_norm.trim_start()).expect("parse manifest.json");
+    let manifest = as_object(&manifest_val, "manifest").expect("manifest object");
+    assert_eq!(
+        string_field(manifest, "vectors_sha256").expect("manifest vectors_sha256"),
+        EXPECTED_VECTORS_SHA256
+    );
+    assert_eq!(
+        i64_field(manifest, "vector_count").expect("manifest vector_count") as usize,
+        EXPECTED_VECTOR_COUNT
+    );
+
+    let cases =
+        parse_document(&normalized).unwrap_or_else(|err| panic!("parse vectors.json: {err}"));
     assert_eq!(
         cases.len(),
         EXPECTED_VECTOR_COUNT,

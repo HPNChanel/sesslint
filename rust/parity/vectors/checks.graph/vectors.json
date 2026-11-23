@@ -2,17 +2,12 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.graph",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_graph_rs_sha256": "d5f7b469c0d44d499ed7dc3dfa9fb5b82d33682f7c8d3d965a37355addc16ad0",
+  "checks_graph_rs_sha256": "376c75a45e38df7358cff36712ac6d1c71d6db467bc9bfe8036825bcf47dd536",
   "known_parity_gaps": [
     "Python str(float), str(list), and str(mapping) for event fields; Rust returns typed errors and does not invent Python repr strings.",
     "Python events.index on an event object inside same_compaction_segment; Rust does not emulate list identity search (PYTHON_EVENT_INDEX_UNREPRESENTABLE gap).",
     "Evidence map lookup with borrowed/reference semantics; Rust treats Borrowed as distinct from missing key (BORROWED_LOOKUP).",
-    "Graph counts and indices that do not fit in i64 (COUNT_UNREPRESENTABLE).",
-    "Empty-string parent_id is a finding in Python; omitted from required parity vectors.",
-    "Self-loop and other cycle findings are returned by check_cycles. Those constructs are omitted from the parity vectors.",
-    "Two disconnected components (SL006) are returned by check_components. That construct is omitted from the parity vectors.",
-    "Two heads on one branch (SL007) are returned by check_heads. That construct is omitted from the parity vectors.",
-    "Finding-cap overflow appends a finding. That construct is omitted from the parity vectors."
+    "Graph counts and indices that do not fit in i64 (COUNT_UNREPRESENTABLE)."
   ],
   "vectors": [
     {
@@ -1715,6 +1710,571 @@
       },
       "expected": {
         "findings_count": 0
+      }
+    },
+    {
+      "id": "check_missing_parent_empty_parent_id_sl004",
+      "construct": {
+        "type": "check_missing_parent",
+        "events": [
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "e-001"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": ""
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ]
+            ]
+          }
+        ],
+        "source_path": "<canonical>"
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL004",
+            "severity": "error",
+            "repairability": "manual",
+            "fingerprint": "79b45def7f59b977",
+            "message": "Missing parent reference for record e-001",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "e-001",
+            "related_ids": [
+              "e-001"
+            ],
+            "evidence": {
+              "id": "e-001",
+              "index": 0,
+              "parent_id": "",
+              "match_rule": "full-equality",
+              "confinement": {
+                "branch": false,
+                "segment": false
+              },
+              "candidate_count": 0,
+              "rejected_decoys": [],
+              "reason": "no_full_match"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "check_cycles_self_loop_sl005",
+      "construct": {
+        "type": "check_cycles",
+        "events": [
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "cyc-001"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "cyc-001"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ]
+            ]
+          }
+        ],
+        "source_path": "<canonical>"
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL005",
+            "severity": "fatal",
+            "repairability": "unsupported",
+            "fingerprint": "df5d0c67e6e9de56",
+            "message": "Parent cycle detected for record cyc-001",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "cyc-001",
+            "related_ids": [
+              "cyc-001"
+            ],
+            "evidence": {
+              "cycle_path": [
+                "cyc-001",
+                "cyc-001"
+              ],
+              "entry_index": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "check_components_two_components_sl006",
+      "construct": {
+        "type": "check_components",
+        "events": [
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "c-001"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ]
+            ]
+          },
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "c-002"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ]
+            ]
+          }
+        ],
+        "source_path": "<canonical>"
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL006",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "0d8e7e9c780eac18",
+            "message": "Disconnected session component detected for record c-002",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "c-002",
+            "related_ids": [
+              "c-002"
+            ],
+            "evidence": {
+              "member_sample": [
+                "c-002"
+              ],
+              "root_id": "c-002",
+              "size": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "check_heads_two_heads_sl007",
+      "construct": {
+        "type": "check_heads",
+        "events": [
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "hd-root"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ]
+            ]
+          },
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "hd-a"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "hd-root"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ]
+            ]
+          },
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "hd-b"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "hd-root"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ]
+            ]
+          }
+        ],
+        "source_path": "<canonical>"
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL007",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "be064d06dece460c",
+            "message": "Ambiguous session heads detected for record hd-a",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "hd-a",
+            "related_ids": [
+              "hd-a",
+              "hd-b"
+            ],
+            "evidence": {
+              "count": 2,
+              "heads": [
+                "hd-a",
+                "hd-b"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "check_components_cap_overflow",
+      "construct": {
+        "type": "check_components",
+        "events": [
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "ov-001"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ]
+            ]
+          },
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "ov-002"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ]
+            ]
+          },
+          {
+            "entries": [
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "ov-003"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ]
+            ]
+          }
+        ],
+        "source_path": "<canonical>",
+        "max_findings": 1
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL006",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "5a3b8277612b78f4",
+            "message": "Disconnected session component detected for record ov-002",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "ov-002",
+            "related_ids": [
+              "ov-002"
+            ],
+            "evidence": {
+              "member_sample": [
+                "ov-002"
+              ],
+              "root_id": "ov-002",
+              "size": 1
+            }
+          },
+          {
+            "code": "SL006",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "71da609c9b8a092d",
+            "message": "Parent graph check finding cap reached; remaining records truncated",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": null,
+            "related_ids": [],
+            "evidence": {
+              "cap": 1,
+              "overflow": true,
+              "total_count": 2,
+              "truncated_count": 1,
+              "variant": "overflow-summary"
+            }
+          }
+        ]
       }
     }
   ]

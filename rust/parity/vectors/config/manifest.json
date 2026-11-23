@@ -2,15 +2,11 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.config",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_config_rs_sha256": "1db412bba3bd026326ba15d3407c06bec9770b1be23f1beb9749536f9a9eafa0",
-  "vector_count": 13,
-  "vectors_sha256": "48fc245a3d1dbb9d7614f6cc9e533ea995dcbfdb73317e5ea4e9e52a23d06f84",
+  "checks_config_rs_sha256": "69ab0a6a57444e229a5a1da8b3b543ebafbbeeec506594a144799116537ab0ce",
+  "vector_count": 19,
+  "vectors_sha256": "67f54bd79847a34bc8f0d3cd709811d61193603141f8f36a7f6f1b22a805a98d",
   "generator": "rust/parity/vectors/config/generate",
   "known_parity_gaps": [
-    "A readable config file calls tomllib. Rust returns tomllib is not available and does not invent keys. Python returns the parsed table or Invalid TOML. Do not rewrite the Python table into the Rust error.",
-    "A pyproject.toml that contains [tool.sesslint and parses is a successful discovery in Python. Rust returns tomllib is not available and does not continue to a parent file.",
-    "No [tool.sesslint] section is not produced, because the file is not parsed.",
-    "A non-empty profile string calls list_profiles. Rust returns sesslint.profiles.builtin is not available. Python returns the registered names.",
     "Rust trim does not drop U+001C through U+001F.",
     "OS error text is Rust std::io::Error, not CPython OSError.",
     "An int that does not fit i64 is a typed error. An int stored as f64 is not exact past 2^53."

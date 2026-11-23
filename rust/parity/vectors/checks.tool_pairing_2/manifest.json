@@ -2,12 +2,11 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.tool_pairing_2",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_tool_pairing_2_rs_sha256": "1d22f269a5cbba09f2643278e48b94d9cf06d08b22ad7bb9f2f23e07fd3365a4",
-  "vector_count": 9,
-  "vectors_sha256": "4ec9af5b63c4c3e23eccea0ba55a92d1eaa4d8e1888a0762e817707a59b62761",
+  "checks_tool_pairing_2_rs_sha256": "a4282c56f9660637b6e0aaf9524696482ca3bb3a96d8271f2046ee662b60430e",
+  "vector_count": 10,
+  "vectors_sha256": "aeed11db13c33eb18cda9b7622237a196c4b24a6cc4cd3e154747b4f89ea0356",
   "generator": "rust/parity/vectors/checks.tool_pairing_2/generate",
   "known_parity_gaps": [
-    "A string profile passes sesslint.profiles import in Python; the except returns the default severity. Rust returns sesslint.profiles is not available (PROFILES_UNAVAILABLE) and does not use the default severity.",
     "Float and list ids or kinds are typed errors in Rust. Python uses str() on non-string values."
   ]
 }

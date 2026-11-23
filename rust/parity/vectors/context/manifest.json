@@ -3,7 +3,7 @@
   "module": "sesslint.context",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "context_py_sha256": "c2a1ad5574aea073dd45b55653c647c67855e9fdaf89fd4fdefde0f6f80a866f",
-  "vector_count": 15,
-  "vectors_sha256": "348a37399b604e0e42d527e509dec6b7390f8414fefbe14e1697a216d3bb0d8d",
+  "vector_count": 18,
+  "vectors_sha256": "d3a3f0fac0550cab5e571c1e952648577e4c707b56f9491d5e4692c2ce2f8ae3",
   "generator": "rust/parity/vectors/context/generate"
 }

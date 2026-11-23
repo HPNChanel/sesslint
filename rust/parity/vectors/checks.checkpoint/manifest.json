@@ -2,9 +2,9 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.checkpoint",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_checkpoint_rs_sha256": "90a80b3d6fff3e02d5d2c651a1256d1b3df581a2c969861108d117e912912a76",
-  "vector_count": 10,
-  "vectors_sha256": "4d421db91dac9e22d201b0db87e44051d7693bea94a0e8c6fbc28765ed458059",
+  "checks_checkpoint_rs_sha256": "48be809fab8ee431a03a55da31ad6cf8d8d6dfc499317c687cc14612d1cf8d3a",
+  "vector_count": 11,
+  "vectors_sha256": "8dfdb9ef425d11afa1edb4fc66ad1488ff817422ff83a6f2fd4bf77967edae17",
   "generator": "rust/parity/vectors/checks.checkpoint/generate",
   "known_parity_gaps": [
     "A float or list used where Python would call str is a typed error. Rust does not invent the Python repr.",

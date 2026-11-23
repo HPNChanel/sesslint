@@ -4,7 +4,5 @@
   "generator": "rust/parity/vectors/profiles/generate",
   "origin": "synthetic",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "known_parity_gaps": [
-    "get_profile and list_profiles are re-exported but not wired to REGISTRY. Rust returns sesslint.profiles.builtin is not available. Python get_profile(\"neutral\") returns the neutral profile."
-  ]
+  "known_parity_gaps": []
 }

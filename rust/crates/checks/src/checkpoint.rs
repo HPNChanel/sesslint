@@ -1163,12 +1163,8 @@ pub fn check_checkpoint(
         Some(Sl202Prior::Findings(&divergences)),
         Some(ctx),
     )?;
-    let coverage = check_compaction_coverage(
-        events,
-        source_path,
-        max_findings_per_family,
-        Some(ctx),
-    )?;
+    let coverage =
+        check_compaction_coverage(events, source_path, max_findings_per_family, Some(ctx))?;
     let mut all_findings = gaps;
     all_findings.extend(divergences);
     all_findings.extend(continuation);
@@ -1951,9 +1947,7 @@ fn emit_continuation(record: &UnsafeContinuationRecord) -> Result<Vec<Finding>, 
     }))
 }
 
-fn keep_finding(
-    result: Result<Finding, FindingError>,
-) -> Result<Vec<Finding>, CheckpointError> {
+fn keep_finding(result: Result<Finding, FindingError>) -> Result<Vec<Finding>, CheckpointError> {
     match result {
         Err(error) => Err(error.into()),
         Ok(finding) => Ok(vec![finding]),
@@ -2937,9 +2931,7 @@ mod tests {
         EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE,
         PYTHON_STR_UNREPRESENTABLE,
     };
-    use model::finding::{
-        Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION,
-    };
+    use model::finding::{Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION};
     use serde_json::{json, Map, Value};
     use std::collections::BTreeMap;
 
@@ -3018,7 +3010,10 @@ mod tests {
         assert_eq!(findings.len(), count);
         let (prefix, severity) = match code {
             SL201 => ("Checkpoint gap detected for record ", Severity::Error),
-            SL202 => ("Checkpoint divergence detected for record ", Severity::Error),
+            SL202 => (
+                "Checkpoint divergence detected for record ",
+                Severity::Error,
+            ),
             SL203 => (
                 "Unsafe continuation across loss detected for record ",
                 Severity::Error,
@@ -3196,8 +3191,7 @@ mod tests {
 
     #[test]
     fn empty_list_with_max_minus_one_returns_the_codec_error() {
-        let out =
-            cap_checkpoint_findings(Vec::new(), SL201, Some(-1), Some("a\\b"), None).unwrap();
+        let out = cap_checkpoint_findings(Vec::new(), SL201, Some(-1), Some("a\\b"), None).unwrap();
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code(), SL201);
         assert_eq!(out[0].source().path(), "a/b");
@@ -3873,8 +3867,7 @@ mod tests {
         assert_eq!(records[2].found_seq, None);
         assert!(records[1].source.is_none());
         assert!(records[2].source.is_none());
-        let findings =
-            check_checkpoint_gap(&events, None, None, None, Some(&ctx), None).unwrap();
+        let findings = check_checkpoint_gap(&events, None, None, None, Some(&ctx), None).unwrap();
         assert_one(&findings, SL201, 3);
     }
 
@@ -4016,8 +4009,7 @@ mod tests {
         assert_eq!(records[0].source.as_deref(), Some("run_state"));
         assert_eq!(records[1].expected_seq, 2);
         assert_eq!(records[1].found_seq, Some(3));
-        let findings =
-            check_checkpoint_gap(&events, None, None, None, Some(&ctx), None).unwrap();
+        let findings = check_checkpoint_gap(&events, None, None, None, Some(&ctx), None).unwrap();
         assert_one(&findings, SL201, 2);
     }
 
@@ -4057,7 +4049,9 @@ mod tests {
         let findings =
             check_checkpoint_gap(&[], Some("a\\b"), None, None, Some(&ctx), Some(&empty)).unwrap();
         assert_one(&findings, SL201, 3);
-        assert!(findings.iter().all(|finding| finding.source().path() == "a/b"));
+        assert!(findings
+            .iter()
+            .all(|finding| finding.source().path() == "a/b"));
     }
 
     #[test]
@@ -4142,8 +4136,7 @@ mod tests {
             records[0].evidence_keys().as_slice(),
             ["at_index", "expected_seq", "found_seq", "run_state"].as_slice()
         );
-        let findings =
-            check_checkpoint_gap(&events, None, None, None, None, Some(&empty)).unwrap();
+        let findings = check_checkpoint_gap(&events, None, None, None, None, Some(&empty)).unwrap();
         assert_one(&findings, SL201, 1);
     }
 
@@ -5190,7 +5183,10 @@ mod tests {
         assert!(empty.is_empty());
         let capped = check_checkpoint(&[], None, Some(-1), None, None, None).unwrap();
         assert_eq!(
-            capped.iter().map(|finding| finding.code()).collect::<Vec<_>>(),
+            capped
+                .iter()
+                .map(|finding| finding.code())
+                .collect::<Vec<_>>(),
             ["SL201", "SL202"]
         );
         for finding in &capped {
@@ -5222,16 +5218,23 @@ mod tests {
         ];
         let findings = check_checkpoint(&events, None, None, None, None, None).unwrap();
         assert_eq!(
-            findings.iter().map(|finding| finding.code()).collect::<Vec<_>>(),
+            findings
+                .iter()
+                .map(|finding| finding.code())
+                .collect::<Vec<_>>(),
             ["SL201", "SL203"]
         );
         assert_eq!(findings[0].severity(), Severity::Error);
         assert_eq!(findings[1].severity(), Severity::Error);
-        assert!(findings[0].message().starts_with("Checkpoint gap detected for record "));
+        assert!(findings[0]
+            .message()
+            .starts_with("Checkpoint gap detected for record "));
         assert!(findings[1]
             .message()
             .starts_with("Unsafe continuation across loss detected for record "));
-        assert!(findings.iter().all(|finding| is_lower_hex16(finding.fingerprint())));
+        assert!(findings
+            .iter()
+            .all(|finding| is_lower_hex16(finding.fingerprint())));
     }
 
     #[test]

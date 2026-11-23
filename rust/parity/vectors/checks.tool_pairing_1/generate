@@ -23,8 +23,6 @@ MODULE = "sesslint.checks.tool_pairing_1"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
     "Float and list ids or payloads are typed errors in Rust. Python uses str().",
-    "Null tool_call correlation is still dangling on codex-rollout (SL102 finding). "
-    "That case belongs in known_parity_gaps, not silent vectors.",
 )
 
 
@@ -434,6 +432,41 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
                 "events": [encode_event_session(event_to_construct_dict(ev)) for ev in diff_multi],
             },
             "expected": {"findings": summarize_findings(diff_findings)},
+        }
+    )
+
+    # 10) null_call_on_codex_rollout_dangling_sl102
+    null_call = [
+        session_event_tool("call-null-synth", 0, kind_call, None),
+    ]
+    null_call_dangling = mod.check_dangling(
+        null_call,
+        source_path="synth.jsonl",
+        context=ctx_codex,
+    )
+    if len(null_call_dangling) != 1 or null_call_dangling[0].code != "SL102":
+        raise SystemExit("null_call_on_codex_rollout_dangling_sl102 mismatch")
+    out.append(
+        {
+            "id": "null_call_on_codex_rollout_dangling_sl102",
+            "construct": {
+                "type": "tool_pairing_dangling",
+                "source_path": "synth.jsonl",
+                "context": tagged(
+                    {
+                        "adapter_id": ctx_codex.adapter_id,
+                        "adapter_version": ctx_codex.adapter_version,
+                        "profile_id": ctx_codex.profile_id,
+                        "profile_version": ctx_codex.profile_version,
+                        "source_metadata": {}
+                        if ctx_codex.source_metadata is None
+                        else dict(ctx_codex.source_metadata),
+                        "timestamp_skew_ms": ctx_codex.timestamp_skew_ms,
+                    }
+                ),
+                "events": [encode_event_session(event_to_construct_dict(null_call[0]))],
+            },
+            "expected": {"findings": summarize_findings(null_call_dangling)},
         }
     )
 

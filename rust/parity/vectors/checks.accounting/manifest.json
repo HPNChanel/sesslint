@@ -2,9 +2,9 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.accounting",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_accounting_rs_sha256": "3a31b117348c72a770707cf9d6eebc473c8837028f1abceeaec11d11311b59e8",
-  "vector_count": 7,
-  "vectors_sha256": "b868dbaf71b17269f9985070061d69621b790a4a102942e3813498992b6a4c87",
+  "checks_accounting_rs_sha256": "e6d5394bbf3c1084166046db08c4bbe172396ce5d83b329753962a111e7d2214",
+  "vector_count": 8,
+  "vectors_sha256": "3c2ffc240c35fc868c42cfcb40a5b93aa3c9557aa8e12542b2e3388c1597ad7a",
   "generator": "rust/parity/vectors/checks.accounting/generate",
   "known_parity_gaps": [
     "Python ints are unbounded and Rust uses checked i64 addition for counter sums.",

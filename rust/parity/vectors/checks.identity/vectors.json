@@ -2,7 +2,7 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.identity",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_identity_rs_sha256": "57490cc6c09ba02b7ea3b490da4d312fcdddefac465919bf4848748c90f5e0af",
+  "checks_identity_rs_sha256": "2dc6b99c90fe97e94d1e4874e5521ad04b17bda27658e035cce10278bdd210a4",
   "python_all": [
     "MAX_IDENTITY_FINDINGS",
     "MAX_RECORD_INDEXES_IN_EVIDENCE",
@@ -12,9 +12,6 @@
     "diff_field_names"
   ],
   "known_parity_gaps": [
-    "A duplicate SessionEvent builds the canonical dict, then returns CANONICAL_JSON_BYTES_UNAVAILABLE. Python emits an SL003 finding.",
-    "A duplicate mapping returns CANONICAL_JSON_BYTES_UNAVAILABLE. Python emits a finding. Do not build the provenance dict and do not hash.",
-    "Overflow cap_findings keeps the Python prefix and appends an SL003 finding. This card does not pin that fingerprint because cap, total_duplicate_ids, and truncated_count are outside the evidence allowlist.",
     "A float id is PYTHON_FLOAT_STR_UNREPRESENTABLE. Rust Display is not Python str.",
     "A list or mapping id is PYTHON_STR_UNREPRESENTABLE. No Python repr.",
     "A bool is not an int. True becomes the text True only as an id coercion.",
@@ -499,6 +496,411 @@
         "field_names_len": 0,
         "check_findings_len": 0,
         "identity_groups_len": 0
+      }
+    },
+    {
+      "id": "duplicate_session_event_identical",
+      "construct": {
+        "type": "identity_check_firing",
+        "source_path": "synth.jsonl",
+        "events": [
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "dup-sess-synth"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "msg",
+                      {
+                        "t": "str",
+                        "v": "ok"
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "dup-sess-synth"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "msg",
+                      {
+                        "t": "str",
+                        "v": "ok"
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL003",
+            "severity": "warning",
+            "repairability": "deterministic",
+            "fingerprint": "8daf5f883491039d",
+            "message": "Duplicate event ID detected with identical content for record dup-sess-synth",
+            "source_path": "synth.jsonl",
+            "source_line": null,
+            "record_id": "dup-sess-synth",
+            "related_ids": [],
+            "evidence": {
+              "count": 2,
+              "first_index": 0,
+              "id": "dup-sess-synth",
+              "record_indexes": [
+                0,
+                1
+              ],
+              "variant": "identical-duplicate"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate_mapping_conflicting",
+      "construct": {
+        "type": "identity_check_firing",
+        "source_path": "synth.jsonl",
+        "events": [
+          {
+            "format": "mapping",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "dup-map-synth"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "a",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ]
+            ]
+          },
+          {
+            "format": "mapping",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "dup-map-synth"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "a",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL003",
+            "severity": "error",
+            "repairability": "manual",
+            "fingerprint": "1109f0f945a14303",
+            "message": "Duplicate event ID detected with conflicting content for record dup-map-synth",
+            "source_path": "synth.jsonl",
+            "source_line": null,
+            "record_id": "dup-map-synth",
+            "related_ids": [],
+            "evidence": {
+              "count": 2,
+              "differing_fields": [
+                "a",
+                "seq"
+              ],
+              "first_index": 0,
+              "id": "dup-map-synth",
+              "record_indexes": [
+                0,
+                1
+              ],
+              "variant": "conflicting-duplicate"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "check_identities_cap_overflow",
+      "construct": {
+        "type": "identity_check_firing",
+        "source_path": "synth.jsonl",
+        "max_findings": 1,
+        "events": [
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "dup-ov-a"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "dup-ov-a"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "dup-ov-b"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "dup-ov-b"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 3
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL003",
+            "severity": "warning",
+            "repairability": "deterministic",
+            "fingerprint": "63148875a8fb1bbe",
+            "message": "Duplicate event ID detected with identical content for record dup-ov-a",
+            "source_path": "synth.jsonl",
+            "source_line": null,
+            "record_id": "dup-ov-a",
+            "related_ids": [],
+            "evidence": {
+              "count": 2,
+              "first_index": 0,
+              "id": "dup-ov-a",
+              "record_indexes": [
+                0,
+                1
+              ],
+              "variant": "identical-duplicate"
+            }
+          },
+          {
+            "code": "SL003",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "fca9f3e6adaec9bd",
+            "message": "Identity check finding cap reached; remaining duplicate IDs truncated",
+            "source_path": "synth.jsonl",
+            "source_line": null,
+            "record_id": null,
+            "related_ids": [],
+            "evidence": {
+              "cap": 1,
+              "overflow": true,
+              "total_duplicate_ids": 2,
+              "truncated_count": 1,
+              "variant": "overflow-summary"
+            }
+          }
+        ]
       }
     }
   ]

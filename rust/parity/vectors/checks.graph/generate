@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-GRAPH_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+GRAPH_PY_PIN = PYTHON_COMMIT
 GRAPH_RS_SHA256 = (
-    "d5f7b469c0d44d499ed7dc3dfa9fb5b82d33682f7c8d3d965a37355addc16ad0"
+    "376c75a45e38df7358cff36712ac6d1c71d6db467bc9bfe8036825bcf47dd536"
 )
 MODULE = "sesslint.checks.graph"
 
@@ -28,15 +28,6 @@ KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
     "Evidence map lookup with borrowed/reference semantics; Rust treats Borrowed as "
     "distinct from missing key (BORROWED_LOOKUP).",
     "Graph counts and indices that do not fit in i64 (COUNT_UNREPRESENTABLE).",
-    "Empty-string parent_id is a finding in Python; omitted from required parity vectors.",
-    "Self-loop and other cycle findings are returned by check_cycles. Those constructs "
-    "are omitted from the parity vectors.",
-    "Two disconnected components (SL006) are returned by check_components. That construct "
-    "is omitted from the parity vectors.",
-    "Two heads on one branch (SL007) are returned by check_heads. That construct is "
-    "omitted from the parity vectors.",
-    "Finding-cap overflow appends a finding. That construct is omitted from the parity "
-    "vectors.",
 )
 
 
@@ -167,11 +158,14 @@ def encode_construct(raw: dict[str, Any]) -> dict[str, Any]:
         "check_heads",
         "check_graph",
     ):
-        return {
+        res: dict[str, Any] = {
             "type": kind,
             "events": [encode_event(e) for e in raw["events"]],
             "source_path": raw.get("source_path", "<canonical>"),
         }
+        if "max_findings" in raw:
+            res["max_findings"] = raw["max_findings"]
+        return res
     raise ValueError(f"unknown construct {kind}")
 
 
@@ -668,6 +662,100 @@ def vectors_from_graph(graph: Any) -> list[dict[str, Any]]:
             "id": "check_graph_clean_chain",
             "construct": {"type": "check_graph", "events": ev_graph},
             "expected": {"findings_count": len(graph.check_graph(ev_graph))},
+        }
+    )
+
+    def summarize_findings(findings: list[Any]) -> list[dict[str, Any]]:
+        return [
+            {
+                "code": f.code,
+                "severity": str(f.severity),
+                "repairability": str(f.repairability),
+                "fingerprint": f.fingerprint,
+                "message": f.message,
+                "source_path": f.source.path,
+                "source_line": f.source.line,
+                "record_id": f.source.record_id,
+                "related_ids": list(f.related_ids),
+                "evidence": dict(f.evidence or {}),
+            }
+            for f in findings
+        ]
+
+    # Empty parent_id -> SL004
+    ev_empty_parent = [
+        {"kind": "message", "id": "e-001", "parent_id": "", "branch_id": None, "seq": 0}
+    ]
+    out.append(
+        {
+            "id": "check_missing_parent_empty_parent_id_sl004",
+            "construct": {"type": "check_missing_parent", "events": ev_empty_parent},
+            "expected": {
+                "findings": summarize_findings(graph.check_missing_parent(ev_empty_parent))
+            },
+        }
+    )
+
+    # Self-loop -> SL005
+    ev_cycle = [
+        {"kind": "message", "id": "cyc-001", "parent_id": "cyc-001", "branch_id": None, "seq": 0}
+    ]
+    out.append(
+        {
+            "id": "check_cycles_self_loop_sl005",
+            "construct": {"type": "check_cycles", "events": ev_cycle},
+            "expected": {"findings": summarize_findings(graph.check_cycles(ev_cycle))},
+        }
+    )
+
+    # Two disconnected components -> SL006
+    ev_two_comp = [
+        {"kind": "message", "id": "c-001", "parent_id": None, "branch_id": None, "seq": 0},
+        {"kind": "message", "id": "c-002", "parent_id": None, "branch_id": None, "seq": 1},
+    ]
+    out.append(
+        {
+            "id": "check_components_two_components_sl006",
+            "construct": {"type": "check_components", "events": ev_two_comp},
+            "expected": {
+                "findings": summarize_findings(graph.check_components(ev_two_comp))
+            },
+        }
+    )
+
+    # Two heads on branch None -> SL007
+    ev_two_heads = [
+        {"kind": "message", "id": "hd-root", "parent_id": None, "branch_id": None, "seq": 0},
+        {"kind": "message", "id": "hd-a", "parent_id": "hd-root", "branch_id": None, "seq": 1},
+        {"kind": "message", "id": "hd-b", "parent_id": "hd-root", "branch_id": None, "seq": 2},
+    ]
+    out.append(
+        {
+            "id": "check_heads_two_heads_sl007",
+            "construct": {"type": "check_heads", "events": ev_two_heads},
+            "expected": {"findings": summarize_findings(graph.check_heads(ev_two_heads))},
+        }
+    )
+
+    # Finding-cap overflow on check_components (3 disconnected nodes, max_findings=1)
+    ev_ov = [
+        {"kind": "message", "id": "ov-001", "parent_id": None, "branch_id": None, "seq": 0},
+        {"kind": "message", "id": "ov-002", "parent_id": None, "branch_id": None, "seq": 1},
+        {"kind": "message", "id": "ov-003", "parent_id": None, "branch_id": None, "seq": 2},
+    ]
+    out.append(
+        {
+            "id": "check_components_cap_overflow",
+            "construct": {
+                "type": "check_components",
+                "events": ev_ov,
+                "max_findings": 1,
+            },
+            "expected": {
+                "findings": summarize_findings(
+                    graph.check_components(ev_ov, max_findings=1)
+                )
+            },
         }
     )
 

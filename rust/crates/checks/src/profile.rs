@@ -3,10 +3,8 @@
 //! Port of `src/sesslint/profiles/profile.py` lines 1–318
 //! @ `e91d50b2ecea57ef4dd900e3b0b87b14946e847e`.
 //!
-//! [`get_profile`] and [`list_profiles`] do not read a registry.
-//! `sesslint.profiles.builtin` is not ported. Any path that would import it
-//! returns [`BUILTIN_UNAVAILABLE`] and does not invent `REGISTRY` or
-//! `ALL_RULES`. [`builtin`](crate::builtin) is a later card.
+//! [`get_profile`] and [`list_profiles`] read [`crate::builtin::REGISTRY`], and
+//! [`apply_rule_selection`] validates against [`crate::builtin::ALL_RULES`].
 //!
 //! # Recorded gaps
 //!
@@ -103,6 +101,13 @@ impl<T> OrderedMap<T> {
     pub fn get(&self, key: &str) -> Option<&T> {
         self.entries
             .iter()
+            .find(|(existing, _)| existing == key)
+            .map(|(_, value)| value)
+    }
+
+    pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut T> {
+        self.entries
+            .iter_mut()
             .find(|(existing, _)| existing == key)
             .map(|(_, value)| value)
     }
@@ -384,18 +389,37 @@ pub enum CanonicalInput<'a> {
 
 /// Python: `get_profile`.
 ///
-/// Always returns [`BUILTIN_UNAVAILABLE`]. The name is not looked up, and the
-/// close-match suggestion does not run.
+/// Retrieves a registered profile by exact name from [`crate::builtin::REGISTRY`],
+/// returning a Python `KeyError`-compatible message (with close-match suggestion)
+/// when unknown.
 pub fn get_profile(name: &str) -> Result<Profile, ProfileError> {
-    let _ = name;
-    Err(ProfileError::BuiltinUnavailable)
+    if let Some(profile) = crate::builtin::REGISTRY.get(name) {
+        return Ok(profile.clone());
+    }
+    let available = list_profiles()?;
+    let avail_refs: Vec<&str> = available.iter().map(String::as_str).collect();
+    let suggestion = match closest_profile_match(name, &avail_refs) {
+        Some(best) => format!(" Did you mean {}?", python_str_repr(best)),
+        None => String::new(),
+    };
+    Err(ProfileError::Message(format!(
+        "Unknown profile {}. Available profiles: {}.{suggestion}",
+        python_str_repr(name),
+        python_list_repr(&avail_refs),
+    )))
 }
 
 /// Python: `list_profiles`.
 ///
-/// Always returns [`BUILTIN_UNAVAILABLE`].
+/// Returns the sorted list of all registered profile names.
 pub fn list_profiles() -> Result<Vec<String>, ProfileError> {
-    Err(ProfileError::BuiltinUnavailable)
+    let mut names: Vec<String> = crate::builtin::REGISTRY
+        .entries()
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect();
+    names.sort();
+    Ok(names)
 }
 
 /// Python: `resolve_effective_config`.
@@ -494,11 +518,9 @@ pub fn resolve_effective_config(
 
 /// Python: `apply_rule_selection`.
 ///
-/// A name returns [`BUILTIN_UNAVAILABLE`] before the mutual-exclusion check.
-/// On a [`Profile`], both sides non-empty returns the mutual-exclusion error
-/// and does not ask for builtin. Both sides empty or `None` return that same
-/// profile. One side non-empty returns [`BUILTIN_UNAVAILABLE`]. An empty list
-/// is not a selection. Rules are not filtered.
+/// Resolves profile names via [`get_profile`], enforces mutual exclusion of
+/// `select` and `ignore`, validates code IDs against [`crate::builtin::ALL_RULES`],
+/// and filters `enabled_rules` in profile order.
 pub fn apply_rule_selection<S, I>(
     profile: ProfileInput<'_>,
     select: Option<&[S]>,
@@ -508,7 +530,7 @@ where
     S: AsRef<str>,
     I: AsRef<str>,
 {
-    let prof = match profile {
+    let mut prof = match profile {
         ProfileInput::Name(name) => get_profile(name)?,
         ProfileInput::Profile(prof) => prof.clone(),
     };
@@ -520,9 +542,17 @@ where
     if !has_select && !has_ignore {
         return Ok(prof);
     }
-    // `sesslint.profiles.builtin.ALL_RULES` is not available. Do not filter.
-    let _ = (select, ignore);
-    Err(ProfileError::BuiltinUnavailable)
+    let known: BTreeSet<&str> = crate::builtin::ALL_RULES.iter().copied().collect();
+    if let Some(items) = select.filter(|items| !items.is_empty()) {
+        let chosen = normalize_rule_codes(items, &known)?;
+        prof.enabled_rules
+            .retain(|rule| chosen.contains(rule.as_str()));
+    } else if let Some(items) = ignore.filter(|items| !items.is_empty()) {
+        let ignored = normalize_rule_codes(items, &known)?;
+        prof.enabled_rules
+            .retain(|rule| !ignored.contains(rule.as_str()));
+    }
+    Ok(prof)
 }
 
 /// Python: `deselected_rules`.
@@ -779,6 +809,173 @@ fn schema_mismatch(schema: Option<&EventField>) -> Result<(), ProfileError> {
     Err(ProfileError::Message(format!(
         "Expected canonical session schema {schema_repr}, got {rendered}"
     )))
+}
+
+fn python_list_repr(names: &[&str]) -> String {
+    let mut out = String::from("[");
+    for (index, name) in names.iter().enumerate() {
+        if index > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&python_str_repr(name));
+    }
+    out.push(']');
+    out
+}
+
+fn normalize_rule_codes<S: AsRef<str>>(
+    items: &[S],
+    known: &BTreeSet<&'static str>,
+) -> Result<BTreeSet<String>, ProfileError> {
+    let mut sorted_known: Option<Vec<&str>> = None;
+    let mut out = BTreeSet::new();
+    for item in items {
+        let raw = item.as_ref();
+        let code = raw.trim().to_uppercase();
+        if !known.contains(code.as_str()) {
+            let valid = sorted_known.get_or_insert_with(|| known.iter().copied().collect());
+            return Err(ProfileError::Message(format!(
+                "Unknown rule code {}. Valid codes: {}",
+                python_str_repr(raw),
+                python_list_repr(valid),
+            )));
+        }
+        out.insert(code);
+    }
+    Ok(out)
+}
+
+/// Python `difflib.get_close_matches(word, possibilities, n=1, cutoff=0.4)`.
+fn closest_profile_match<'a>(word: &str, possibilities: &[&'a str]) -> Option<&'a str> {
+    use std::collections::BTreeMap;
+
+    let b: Vec<char> = word.chars().collect();
+    let lb = b.len();
+    let mut b2j: BTreeMap<char, Vec<usize>> = BTreeMap::new();
+    let mut fullbcount: BTreeMap<char, usize> = BTreeMap::new();
+    for (idx, &ch) in b.iter().enumerate() {
+        b2j.entry(ch).or_default().push(idx);
+        *fullbcount.entry(ch).or_insert(0) += 1;
+    }
+
+    let cutoff = 0.4_f64;
+    let mut best: Option<(f64, &'a str)> = None;
+    for &candidate in possibilities {
+        let a: Vec<char> = candidate.chars().collect();
+        let la = a.len();
+        let total = la + lb;
+
+        let real_quick = if total == 0 {
+            1.0
+        } else {
+            2.0 * (la.min(lb) as f64) / (total as f64)
+        };
+        if real_quick < cutoff {
+            continue;
+        }
+
+        let quick = if total == 0 {
+            1.0
+        } else {
+            let mut avail = fullbcount.clone();
+            let mut matches = 0usize;
+            for &ch in &a {
+                if let Some(count) = avail.get_mut(&ch) {
+                    if *count > 0 {
+                        *count -= 1;
+                        matches += 1;
+                    }
+                }
+            }
+            2.0 * (matches as f64) / (total as f64)
+        };
+        if quick < cutoff {
+            continue;
+        }
+
+        let ratio = sequence_matcher_ratio(&a, &b, &b2j);
+        if ratio >= cutoff {
+            let replace = match best {
+                None => true,
+                Some((best_ratio, best_name)) => {
+                    ratio > best_ratio || (ratio == best_ratio && candidate > best_name)
+                }
+            };
+            if replace {
+                best = Some((ratio, candidate));
+            }
+        }
+    }
+    best.map(|(_, name)| name)
+}
+
+fn sequence_matcher_ratio(
+    a: &[char],
+    b: &[char],
+    b2j: &std::collections::BTreeMap<char, Vec<usize>>,
+) -> f64 {
+    let total = a.len() + b.len();
+    if total == 0 {
+        return 1.0;
+    }
+    let mut queue = vec![(0usize, a.len(), 0usize, b.len())];
+    let mut matches = 0usize;
+    while let Some((alo, ahi, blo, bhi)) = queue.pop() {
+        let (i, j, k) = find_longest_match(a, b2j, alo, ahi, blo, bhi);
+        if k > 0 {
+            matches += k;
+            if alo < i && blo < j {
+                queue.push((alo, i, blo, j));
+            }
+            if i + k < ahi && j + k < bhi {
+                queue.push((i + k, ahi, j + k, bhi));
+            }
+        }
+    }
+    2.0 * (matches as f64) / (total as f64)
+}
+
+fn find_longest_match(
+    a: &[char],
+    b2j: &std::collections::BTreeMap<char, Vec<usize>>,
+    alo: usize,
+    ahi: usize,
+    blo: usize,
+    bhi: usize,
+) -> (usize, usize, usize) {
+    use std::collections::BTreeMap;
+
+    let mut besti = alo;
+    let mut bestj = blo;
+    let mut bestsize = 0usize;
+    let mut j2len: BTreeMap<usize, usize> = BTreeMap::new();
+    for (i, ch) in a.iter().enumerate().take(ahi).skip(alo) {
+        let mut newj2len = BTreeMap::new();
+        if let Some(positions) = b2j.get(ch) {
+            for &j in positions {
+                if j < blo {
+                    continue;
+                }
+                if j >= bhi {
+                    break;
+                }
+                let prev = if j > 0 {
+                    j2len.get(&(j - 1)).copied().unwrap_or(0)
+                } else {
+                    0
+                };
+                let k = prev + 1;
+                newj2len.insert(j, k);
+                if k > bestsize {
+                    besti = i + 1 - k;
+                    bestj = j + 1 - k;
+                    bestsize = k;
+                }
+            }
+        }
+        j2len = newj2len;
+    }
+    (besti, bestj, bestsize)
 }
 
 fn require_sequence(events: &[EventValue]) -> Result<(), ProfileError> {
@@ -1182,36 +1379,44 @@ mod tests {
     }
 
     #[test]
-    fn name_lookup_unavailable() {
+    fn name_lookup_resolves_registry_and_suggests_close_match() {
         assert_eq!(
             BUILTIN_UNAVAILABLE,
             "sesslint.profiles.builtin is not available"
         );
+        assert_eq!(get_profile("neutral").unwrap().name, "neutral");
+        assert_eq!(get_profile("claude-strict").unwrap().name, "claude-strict");
+        assert_eq!(get_profile("openai-strict").unwrap().name, "openai-strict");
         assert_eq!(
-            get_profile("replay").unwrap_err().to_string(),
-            "sesslint.profiles.builtin is not available"
+            list_profiles().unwrap(),
+            vec![
+                "claude-strict".to_owned(),
+                "neutral".to_owned(),
+                "openai-strict".to_owned(),
+            ]
         );
+        let close = get_profile("neutrl").unwrap_err().to_string();
         assert_eq!(
-            list_profiles().unwrap_err().to_string(),
-            "sesslint.profiles.builtin is not available"
+            close,
+            "Unknown profile 'neutrl'. Available profiles: ['claude-strict', 'neutral', 'openai-strict']. Did you mean 'neutral'?"
         );
-        let named = resolve_effective_config(
-            ProfileInput::Name("replay"),
-            Some("not-a-format"),
-            Some(f64::NAN),
-            Some(2.0),
-        )
-        .unwrap_err()
-        .to_string();
-        assert_eq!(named, "sesslint.profiles.builtin is not available");
-        let deselected = deselected_rules::<&str, &str>(ProfileInput::Name("replay"), None, None)
-            .unwrap_err()
-            .to_string();
-        assert_eq!(deselected, "sesslint.profiles.builtin is not available");
+        let far = get_profile("zzzz").unwrap_err().to_string();
+        assert_eq!(
+            far,
+            "Unknown profile 'zzzz'. Available profiles: ['claude-strict', 'neutral', 'openai-strict']."
+        );
+        let named =
+            resolve_effective_config(ProfileInput::Name("neutral"), Some("canonical"), None, None)
+                .unwrap();
+        assert_eq!(named.profile, "neutral");
+        assert_eq!(named.format_override.as_deref(), Some("canonical"));
+        let deselected =
+            deselected_rules::<&str, &str>(ProfileInput::Name("neutral"), None, None).unwrap();
+        assert!(deselected.is_empty());
     }
 
     #[test]
-    fn mutual_exclusion_before_builtin() {
+    fn mutual_exclusion_and_unknown_name_before_selection() {
         let profile = sample(OrderedMap::new());
         let err = apply_rule_selection(
             ProfileInput::Profile(&profile),
@@ -1237,11 +1442,11 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert_eq!(named, "sesslint.profiles.builtin is not available");
+        assert!(named.starts_with("Unknown profile 'replay'."), "{named}");
     }
 
     #[test]
-    fn empty_selection_does_not_call_builtin() {
+    fn empty_selection_keeps_profile_unchanged() {
         let profile = sample(OrderedMap::new());
         let empty: &[&str] = &[];
         let same = apply_rule_selection::<&str, &str>(ProfileInput::Profile(&profile), None, None)
@@ -1263,22 +1468,43 @@ mod tests {
     }
 
     #[test]
-    fn one_sided_selection_is_unavailable() {
+    fn one_sided_selection_filters_and_reports_deselected() {
         let profile = sample(OrderedMap::new());
         let empty: &[&str] = &[];
-        let assert_side = |select: Option<&[&str]>, ignore: Option<&[&str]>| {
-            let err = apply_rule_selection(ProfileInput::Profile(&profile), select, ignore)
-                .unwrap_err()
-                .to_string();
-            assert_eq!(err, "sesslint.profiles.builtin is not available");
-            let deselected = deselected_rules(ProfileInput::Profile(&profile), select, ignore)
-                .unwrap_err()
-                .to_string();
-            assert_eq!(deselected, "sesslint.profiles.builtin is not available");
-        };
-        assert_side(Some(&["SL001"][..]), None);
-        assert_side(None, Some(&["SL002"][..]));
-        assert_side(Some(empty), Some(&["SL002"][..]));
+        let selected = apply_rule_selection(
+            ProfileInput::Profile(&profile),
+            Some(&[" sl001 "][..]),
+            None::<&[&str]>,
+        )
+        .unwrap();
+        assert_eq!(selected.enabled_rules, vec!["SL001".to_owned()]);
+        let removed = deselected_rules(
+            ProfileInput::Profile(&profile),
+            Some(&["sl001"][..]),
+            None::<&[&str]>,
+        )
+        .unwrap();
+        assert_eq!(removed, ["SL002".to_owned()].into_iter().collect());
+
+        let ignored = apply_rule_selection(
+            ProfileInput::Profile(&profile),
+            Some(empty),
+            Some(&["SL002"][..]),
+        )
+        .unwrap();
+        assert_eq!(ignored.enabled_rules, vec!["SL001".to_owned()]);
+
+        let bad_code = apply_rule_selection(
+            ProfileInput::Profile(&profile),
+            Some(&["NOPE"][..]),
+            None::<&[&str]>,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            bad_code.starts_with("Unknown rule code 'NOPE'. Valid codes: ["),
+            "{bad_code}"
+        );
         assert_eq!(
             profile.enabled_rules,
             ["SL002".to_owned(), "SL001".to_owned()]

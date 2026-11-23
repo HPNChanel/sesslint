@@ -844,6 +844,170 @@
         "findings_count": 0,
         "divergences_count": 0
       }
+    },
+    {
+      "id": "durable_item_diverges_in_snapshot_firing",
+      "construct": {
+        "type": "compaction_snapshot_check",
+        "events": [
+          {
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-csnap-div-d"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "codex",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "item_type",
+                            {
+                              "t": "str",
+                              "v": "message"
+                            }
+                          ],
+                          [
+                            "call_id",
+                            {
+                              "t": "str",
+                              "v": "corr-par-csnap-div"
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-csnap-div-b"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "compaction_boundary"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "codex",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "guardian_items",
+                            {
+                              "t": "list",
+                              "items": [
+                                {
+                                  "t": "map",
+                                  "entries": [
+                                    [
+                                      "id",
+                                      {
+                                        "t": "str",
+                                        "v": "evt-par-csnap-div-d"
+                                      }
+                                    ],
+                                    [
+                                      "type",
+                                      {
+                                        "t": "str",
+                                        "v": "reasoning"
+                                      }
+                                    ],
+                                    [
+                                      "call_id",
+                                      {
+                                        "t": "str",
+                                        "v": "corr-par-csnap-div"
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "findings_count": 1,
+        "divergences_count": 1,
+        "findings": [
+          {
+            "code": "SL208",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "c3d45dcb69a0846c",
+            "message": "Compaction snapshot item type disagrees with the durable stream on line <unknown> for record evt-par-csnap-div-b",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "evt-par-csnap-div-b",
+            "related_ids": [],
+            "evidence": {
+              "divergence": "type-mismatch",
+              "item_id": "evt-par-csnap-div-d",
+              "occurrences": 1,
+              "boundary_index": 1,
+              "item_index": 0,
+              "snapshot_item_type": "reasoning",
+              "stream_item_type": "message"
+            }
+          }
+        ]
+      }
     }
   ]
 }

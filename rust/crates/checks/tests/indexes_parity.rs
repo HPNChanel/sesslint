@@ -1,13 +1,18 @@
 //! Snapshot parity for `sesslint.indexes` against pinned Python vectors.
 
 use checks::indexes::{read_index, IndexSnapshot, ALL};
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const VECTORS_REL: &str = "../../parity/vectors/indexes/vectors.json";
+const MANIFEST_REL: &str = "../../parity/vectors/indexes/manifest.json";
 const FIXTURES_REL: &str = "../../parity/vectors/indexes/fixtures";
+const EXPECTED_VECTOR_COUNT: usize = 7;
+const EXPECTED_VECTORS_SHA256: &str =
+    "2bcb4d477ae9790dad1623bd6bc32c79525ac9144ab048ce8bc6ffac86ca2b49";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct VectorCase {
@@ -174,13 +179,55 @@ fn assert_case(case: &VectorCase) {
     }
 }
 
+fn manifest_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(MANIFEST_REL)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
 #[test]
 fn indexes_module_parity_vectors() {
     let path = vectors_path();
     let raw =
         fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
-    let cases = parse_document(&raw).unwrap_or_else(|err| panic!("parse vectors.json: {err}"));
-    assert_eq!(cases.len(), 7, "unexpected vector count");
+    let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
+
+    let manifest_raw =
+        fs::read_to_string(manifest_path()).unwrap_or_else(|err| panic!("read manifest: {err}"));
+    let manifest_norm = manifest_raw.replace("\r\n", "\n");
+    let (manifest_val, _) = parse_value(manifest_norm.trim_start()).expect("parse manifest.json");
+    let manifest = as_object(&manifest_val, "manifest").expect("manifest object");
+    assert_eq!(
+        string_field(manifest, "vectors_sha256").expect("manifest vectors_sha256"),
+        EXPECTED_VECTORS_SHA256
+    );
+    assert_eq!(
+        usize_field(manifest, "vector_count").expect("manifest vector_count"),
+        EXPECTED_VECTOR_COUNT
+    );
+
+    let cases =
+        parse_document(&normalized).unwrap_or_else(|err| panic!("parse vectors.json: {err}"));
+    assert_eq!(
+        cases.len(),
+        EXPECTED_VECTOR_COUNT,
+        "unexpected vector count"
+    );
     for case in &cases {
         assert_case(case);
     }

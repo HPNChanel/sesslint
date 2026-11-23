@@ -16,12 +16,12 @@ from pathlib import Path
 from typing import Any, Callable, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 RUNNER_PY_SHA256 = (
     "7a46ab2503cb5ce50ae3ff3ca0cd029cd366b0efd42a2623204c499498fc0341"
 )
 RUNNER_RS_SHA256 = (
-    "1a78321cd7d6144ac84821cbc1b257a266d484685644af1d033c7ebc206e0450"
+    "dab36c427cc37b3ff8e31cafe98e70fe7000e1c657c255c0058ba3c571b4ab28"
 )
 MODULE = "sesslint.checks.runner"
 COVERAGE_SEAM = "sesslint.report.Coverage is not available"
@@ -31,12 +31,6 @@ KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
     "GAP-runner-coverage: return_coverage true builds sesslint.report.Coverage in "
     "Python after detectors. Rust returns the coverage seam and does not construct "
     "Coverage on the successful path.",
-    "GAP-runner-profile-name: profile supplied as a str resolves through get_profile "
-    "and sesslint.profiles.builtin in Python. Rust stops at the builtin seam for "
-    "ProfileArg::Name.",
-    "GAP-runner-detector-profile-deps: non-empty streams call tool_pairing and other "
-    "detectors that import sesslint.profiles in Python. Rust returns "
-    "sesslint.profiles is not available instead of running the detector chain.",
     "GAP-runner-executor-alias: repair.executor re-exports run_all_checks; parity "
     "vectors exercise sesslint.checks.runner.run_all_checks only.",
     "GAP-runner-verify-delegate: verify._run_detector_checks delegates to the runner "
@@ -317,7 +311,24 @@ def invoke_run_all_checks(
             "findings_count": len(findings),
             "coverage_keys": sorted(coverage.to_dict().keys()),
         }
-    return {"outcome": "ok", "findings_count": len(out)}
+    res: dict[str, Any] = {"outcome": "ok", "findings_count": len(out)}
+    if construct.get("include_findings"):
+        res["findings"] = [
+            {
+                "code": f.code,
+                "severity": str(f.severity),
+                "repairability": str(f.repairability),
+                "fingerprint": f.fingerprint,
+                "message": f.message,
+                "source_path": f.source.path,
+                "source_line": f.source.line,
+                "record_id": f.source.record_id,
+                "related_ids": list(f.related_ids),
+                "evidence": dict(f.evidence or {}),
+            }
+            for f in out
+        ]
+    return res
 
 
 def build_vectors(runner: Any) -> list[dict[str, Any]]:
@@ -394,13 +405,7 @@ def build_vectors(runner: Any) -> list[dict[str, Any]]:
     add(
         "graph_healthy_fixture_silent",
         healthy_construct,
-        {
-            "pin": pin_healthy,
-            "rust_assertion": {
-                "mode": "profiles_unavailable",
-                "message": PROFILES_SEAM,
-            },
-        },
+        pin_healthy,
     )
 
     name_construct = {
@@ -412,13 +417,21 @@ def build_vectors(runner: Any) -> list[dict[str, Any]]:
     add(
         "profile_name_neutral_builtin",
         name_construct,
-        {
-            "pin": pin_name,
-            "rust_assertion": {
-                "mode": "builtin_unavailable",
-                "message": BUILTIN_SEAM,
-            },
-        },
+        pin_name,
+    )
+
+    dup_events = [healthy[0], healthy[0]]
+    dup_construct = {
+        "type": "run_all_checks",
+        "events": encode_events(dup_events),
+        "source_path": "synth-runner-dup.jsonl",
+        "profile": "neutral",
+        "include_findings": True,
+    }
+    add(
+        "duplicate_event_sl003_firing",
+        dup_construct,
+        invoke_run_all_checks(runner, dup_construct, dup_events),
     )
 
     return vectors

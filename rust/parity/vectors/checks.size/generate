@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-SIZE_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+SIZE_PY_PIN = PYTHON_COMMIT
 SIZE_RS_SHA256 = (
     "9af38c63ed4234e01f53d3ecb451fa6dc1e99c9de765e4feb4f7d5927386dc4b"
 )

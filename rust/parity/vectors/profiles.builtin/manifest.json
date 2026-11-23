@@ -3,12 +3,11 @@
   "module": "sesslint.profiles.builtin",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "checks_builtin_rs_sha256": "8ac5a563c81e05189577d1177425b26dab911fb1fed4338f7c0abf0c235312fd",
-  "checks_profile_rs_sha256": "6500bd207a5d311201181016ff5390bd7ebd037fc2b2b8b5221a9fd89b03ba3c",
-  "vector_count": 6,
-  "vectors_sha256": "e396b91907512c221b2c8a7c473d2fc287246a8af861fc421513e123c1c61b7a",
+  "checks_profile_rs_sha256": "a2d248acb1b5f366c3f4bb650eae40a7ae20355d5afbd39ef2ed99dc86092b3d",
+  "vector_count": 7,
+  "vectors_sha256": "9cfedff19a871f06d08e0d532065a33c569aaddd36d780aca66ad6c397b7cf20",
   "generator": "rust/parity/vectors/profiles.builtin/generate",
   "known_parity_gaps": [
-    "checks::profile::get_profile is not wired to this registry. It still returns sesslint.profiles.builtin is not available. Python get_profile returns the registered profile.",
     "REGISTRY.get of a missing name is None. Python dict lookup raises KeyError. Do not require the KeyError text."
   ]
 }

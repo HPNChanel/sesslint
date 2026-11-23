@@ -447,6 +447,100 @@
         "findings_count": 0,
         "last_pressure_marker_none": true
       }
+    },
+    {
+      "id": "context_pressure_tight_headroom_firing",
+      "construct": {
+        "type": "context_pressure_check",
+        "events": [
+          {
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-cp-tight-fire"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "codex",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "context_pressure",
+                            {
+                              "t": "map",
+                              "entries": [
+                                [
+                                  "occupancy",
+                                  {
+                                    "t": "int",
+                                    "v": 9500
+                                  }
+                                ],
+                                [
+                                  "window",
+                                  {
+                                    "t": "int",
+                                    "v": 10000
+                                  }
+                                ]
+                              ]
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "findings_count": 1,
+        "last_pressure_marker_none": false,
+        "findings": [
+          {
+            "code": "SL207",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "17e245d7dde59336",
+            "message": "Context headroom below 15% of the declared window on line <unknown> for record evt-par-cp-tight-fire",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "evt-par-cp-tight-fire",
+            "related_ids": [],
+            "evidence": {
+              "context_tokens": 9500,
+              "window_limit": 10000,
+              "headroom": 500,
+              "threshold_source": "declared-window:15pct-headroom"
+            }
+          }
+        ]
+      }
     }
   ]
 }

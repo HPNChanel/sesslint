@@ -20,7 +20,7 @@ use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/checks.tool_pairing_1/vectors.json";
 const MANIFEST_REL: &str = "../../parity/vectors/checks.tool_pairing_1/manifest.json";
-const EXPECTED_VECTOR_COUNT: usize = 9;
+const EXPECTED_VECTOR_COUNT: usize = 10;
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.checks.tool_pairing_1";
@@ -28,7 +28,7 @@ const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_CHECKS_TOOL_PAIRING_1_RS_SHA256: &str =
     "0a4f6f4e486ddb4a6c55e5b3d0c5670ab1afe834f63bf310842c2ffabd1319bb";
 const EXPECTED_VECTORS_SHA256: &str =
-    "40370489a1710c33e2079db5e434a5dfbb03122d4a838bd28b7dfc7b457bfd12";
+    "9b1156208b30d966c6a98aeece58e29ae44cec6dceb3f6a2f63b32432ca9aeba";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -122,10 +122,10 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
     assert!(
         gaps.iter()
-            .all(|item| matches!(item, JsonValue::Str(s) if !s.contains("payload_content_hash"))),
-        "mapping tool_result payloads now hash; the payload_content_hash gap must stay out"
+            .all(|item| matches!(item, JsonValue::Str(s) if !s.contains("payload_content_hash") && !s.contains("codex-rollout"))),
+        "mapping tool_result and codex-rollout dangling gaps are closed"
     );
-    let gap_markers = ["Float and list ids", "Python uses str()", "codex-rollout"];
+    let gap_markers = ["Float and list ids", "Python uses str()"];
     for marker in gap_markers {
         assert!(
             gaps.iter()
@@ -259,6 +259,101 @@ fn assert_case(case: &VectorCase) {
             assert_eq!(got, got_sl104, "{}: check_sl104 parity", case.id);
             let got_all = check_tool_pairing_1(&events, Some(source_path.as_str()), None, None)
                 .expect("check_tool_pairing_1");
+            assert_eq!(got, got_all, "{}: check_tool_pairing_1 parity", case.id);
+            let expected_findings =
+                array_field(&case.expected, "findings").expect("expected findings");
+            assert_eq!(got.len(), expected_findings.len(), "{}: count", case.id);
+            for (idx, item) in expected_findings.iter().enumerate() {
+                let obj = as_object(item, "expected finding").expect("finding object");
+                let f = &got[idx];
+                assert_eq!(
+                    f.code(),
+                    string_field(obj, "code").expect("code"),
+                    "{}[{idx}].code",
+                    case.id
+                );
+                assert_eq!(
+                    f.severity().as_str(),
+                    string_field(obj, "severity").expect("severity"),
+                    "{}[{idx}].severity",
+                    case.id
+                );
+                assert_eq!(
+                    f.repairability().as_str(),
+                    string_field(obj, "repairability").expect("repairability"),
+                    "{}[{idx}].repairability",
+                    case.id
+                );
+                assert_eq!(
+                    f.fingerprint(),
+                    string_field(obj, "fingerprint").expect("fingerprint"),
+                    "{}[{idx}].fingerprint",
+                    case.id
+                );
+                assert_eq!(
+                    f.message(),
+                    string_field(obj, "message").expect("message"),
+                    "{}[{idx}].message",
+                    case.id
+                );
+                assert_eq!(
+                    f.source().path(),
+                    string_field(obj, "source_path").expect("source_path"),
+                    "{}[{idx}].source_path",
+                    case.id
+                );
+                let expected_line = lookup_construct_value(obj, "source_line").and_then(|v| {
+                    if let JsonValue::Number(n) = v {
+                        Some(*n)
+                    } else {
+                        None
+                    }
+                });
+                assert_eq!(
+                    f.source().line(),
+                    expected_line,
+                    "{}[{idx}].source_line",
+                    case.id
+                );
+                let expected_rec_id = lookup_construct_value(obj, "record_id").and_then(|v| {
+                    if let JsonValue::Str(s) = v {
+                        Some(s.as_str())
+                    } else {
+                        None
+                    }
+                });
+                assert_eq!(
+                    f.source().record_id(),
+                    expected_rec_id,
+                    "{}[{idx}].record_id",
+                    case.id
+                );
+                assert_eq!(
+                    f.related_ids(),
+                    string_array_field(obj, "related_ids")
+                        .expect("related_ids")
+                        .as_slice(),
+                    "{}[{idx}].related_ids",
+                    case.id
+                );
+                assert_eq!(
+                    finding_evidence_map(f),
+                    evidence_field(obj, "evidence").expect("evidence"),
+                    "{}[{idx}].evidence",
+                    case.id
+                );
+            }
+        }
+        "tool_pairing_dangling" => {
+            let source_path = string_field(&case.construct, "source_path").expect("source_path");
+            let events = decode_event_value_list(&case.construct, "events").expect("events");
+            let context = lookup_construct_value(&case.construct, "context")
+                .map(|value| build_check_context_from_tagged(value).expect("decode context"));
+            let got = check_dangling(&events, Some(source_path.as_str()), None, context.as_ref())
+                .expect("check_dangling");
+            let got_all =
+                check_tool_pairing_1(&events, Some(source_path.as_str()), None, context.as_ref())
+                    .expect("check_tool_pairing_1");
             assert_eq!(got, got_all, "{}: check_tool_pairing_1 parity", case.id);
             let expected_findings =
                 array_field(&case.expected, "findings").expect("expected findings");

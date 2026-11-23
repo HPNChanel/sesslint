@@ -12,13 +12,13 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 CHECKS_INIT_PATH = "src/sesslint/checks/__init__.py"
 CHECKS_INIT_PY_SHA256 = (
     "2d5002bd4de0c5a47ac56541b61f408a4b75dd7cfca8865c31b7fbf5abd583cf"
 )
 CHECKS_LIB_RS_SHA256 = (
-    "a20f22c41d82e59efc05a8db597566873a273aa30d4bad36a33bb0f3414f69e6"
+    "d764d7e6b83964fdf3c2277a11701d456c8fa8848bc084337b88c402190d167f"
 )
 MODULE = "sesslint.checks"
 
@@ -27,11 +27,6 @@ KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
         "GAP-checks-submodule-apis: accounting, checkpoint, graph, hygiene, identity, "
         "ordering, size, tool_pairing_1, and tool_pairing_2 have dedicated module "
         "parity vectors; exercising those entry points is not barrel coverage."
-    ),
-    (
-        "GAP-checks-compute-finding-fingerprint: Python checks.__all__ re-exports "
-        "compute_finding_fingerprint from sesslint.finding; the Rust checks crate "
-        "barrel does not surface that name."
     ),
     (
         "GAP-checks-tool-kinds: Python checks.__all__ lists TOOL_KINDS from "

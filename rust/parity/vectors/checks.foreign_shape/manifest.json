@@ -2,14 +2,13 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.foreign_shape",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_foreign_shape_rs_sha256": "d3c028eced02602fc3d9e97caed9201872e0b90d046c718865686a06397b9f2b",
-  "vector_count": 5,
-  "vectors_sha256": "221f95ff7822fc33481a15b4216b0ecb60901ea7bcc259ffd0ed35dd12d57b6e",
+  "checks_foreign_shape_rs_sha256": "8251c1f552294a21f7dcbe9ccbeb1ab141c8528ba6215eca7f34317518f10cc1",
+  "vector_count": 6,
+  "vectors_sha256": "e6a7cbf78fdaa0dfc02531de9b1a500ab1e8bdec19e30c66293fd9b0716ca29e",
   "generator": "rust/parity/vectors/checks.foreign_shape/generate",
   "known_parity_gaps": [
     "Python int is unbounded. Rust checked i64 overflow is PYTHON_INT_UNBOUNDED.",
     "A bool is not an int. first_ordinal is omitted when the ordinal is absent or < 0.",
-    "MapLookup::Borrowed is a failed borrow, not a missing key.",
-    "The 8-hex provider hash is evidence on a firing record only. sha256 of the stripped string openai is 7d3194f7. Do not put a firing case in the required vectors."
+    "MapLookup::Borrowed is a failed borrow, not a missing key."
   ]
 }

@@ -96,6 +96,7 @@ use model::finding::{
 use sha2::{Digest, Sha256};
 
 use crate::context::CheckContext;
+use crate::profile::{get_profile, Profile};
 
 /// Python: `MAX_PAIRING_FINDINGS`.
 pub const MAX_PAIRING_FINDINGS: i64 = 500;
@@ -375,7 +376,8 @@ pub fn cap_pairing_findings(
 /// Python `sorted_findings[:max_findings]`. A negative cap drops from the end.
 fn kept_prefix_len(len: usize, max_findings: i64) -> Result<usize, ToolPairing2Error> {
     if max_findings >= 0 {
-        let max = usize::try_from(max_findings).map_err(|_| ToolPairing2Error::PythonIntUnbounded)?;
+        let max =
+            usize::try_from(max_findings).map_err(|_| ToolPairing2Error::PythonIntUnbounded)?;
         return Ok(max.min(len));
     }
     let drop = max_findings
@@ -839,13 +841,15 @@ fn hex16(digest: impl AsRef<[u8]>) -> String {
 }
 
 /// Python: `_resolve_rule_severity` `profile` argument.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RuleSeverityProfile<'a> {
     /// Python `None`.
     None,
     /// A Python `str` profile name.
     Name(&'a str),
-    /// Any other Python value. `rule_severities` is not invented.
+    /// A resolved [`Profile`] instance.
+    Profile(&'a Profile),
+    /// Any other Python value without `rule_severities`.
     Other,
 }
 
@@ -1124,19 +1128,29 @@ pub fn check_cross_branch(
 
 /// Python: `_resolve_rule_severity`.
 ///
-/// `profile` [`RuleSeverityProfile::None`] returns `default_severity`. A
-/// string or any other profile returns [`PROFILES_UNAVAILABLE`]. This does
-/// not catch a missing module and does not invent `rule_severities`.
+/// Resolves `code` severity from `profile.rule_severities` when a `Profile` or
+/// registered profile name is provided, falling back to `default_severity` when
+/// `profile` is `None`, unknown, or omits `code`.
 pub fn resolve_rule_severity(
-    _code: &str,
+    code: &str,
     profile: RuleSeverityProfile<'_>,
     default_severity: Severity,
 ) -> Result<Severity, ToolPairing2Error> {
     match profile {
-        RuleSeverityProfile::None => Ok(default_severity),
-        RuleSeverityProfile::Name(_) | RuleSeverityProfile::Other => {
-            Err(ToolPairing2Error::ProfilesUnavailable)
-        }
+        RuleSeverityProfile::None | RuleSeverityProfile::Other => Ok(default_severity),
+        RuleSeverityProfile::Name(name) => match get_profile(name) {
+            Ok(resolved) => Ok(resolved
+                .rule_severities
+                .get(code)
+                .copied()
+                .unwrap_or(default_severity)),
+            Err(_) => Ok(default_severity),
+        },
+        RuleSeverityProfile::Profile(resolved) => Ok(resolved
+            .rule_severities
+            .get(code)
+            .copied()
+            .unwrap_or(default_severity)),
     }
 }
 
@@ -1819,19 +1833,16 @@ mod tests {
         RuleSeverityProfile, ToolPairing2Error, ToolPairing2Indexer, ADJACENCY_TRANSPARENT_KINDS,
         ALL, CALL_KINDS, COMPACTION_KINDS, KIND_COMPACTION, KIND_TOOL_CALL, KIND_TOOL_RESULT,
         KIND_TOOL_USE, MAX_INDEX_SAMPLE_SIZE, MAX_INTERVENING_KINDS_SAMPLE, MAX_PAIRING_FINDINGS,
-        MSG_OVERFLOW, MSG_SL105, MSG_SL106, MSG_SL107, MSG_SL108, PROFILES_UNAVAILABLE,
-        RESULT_KINDS, TOOL_KINDS,
+        MSG_OVERFLOW, MSG_SL105, MSG_SL106, MSG_SL107, MSG_SL108, RESULT_KINDS, TOOL_KINDS,
     };
     use crate::context::CheckContext;
     use model::canonical::SessionEvent;
-    use model::codes::{Repairability, Severity, SL105};
+    use model::codes::{Repairability, Severity, SL105, SL107};
     use model::events::{
         EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE,
         PYTHON_STR_UNREPRESENTABLE,
     };
-    use model::finding::{
-        Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION,
-    };
+    use model::finding::{Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION};
 
     fn is_lower_hex16(text: &str) -> bool {
         text.len() == 16 && text.chars().all(|ch| matches!(ch, '0'..='9' | 'a'..='f'))
@@ -2061,8 +2072,7 @@ mod tests {
         assert_eq!(out[0].code(), SL105);
         assert_eq!(out[0].message(), MSG_OVERFLOW);
         assert!(is_lower_hex16(out[0].fingerprint()));
-        let empty =
-            cap_pairing_findings(Vec::new(), SL105, Some(-1), Some("a\\b"), None).unwrap();
+        let empty = cap_pairing_findings(Vec::new(), SL105, Some(-1), Some("a\\b"), None).unwrap();
         assert_eq!(empty.len(), 1);
         assert_eq!(empty[0].code(), SL105);
         assert_eq!(empty[0].source().path(), "a/b");
@@ -2789,23 +2799,31 @@ mod tests {
     }
 
     #[test]
-    fn resolve_rule_severity_none_is_default_string_is_profiles_message() {
+    fn resolve_rule_severity_resolves_builtin_profiles_and_falls_back_to_default() {
         let default =
             resolve_rule_severity(SL105, RuleSeverityProfile::None, Severity::Error).unwrap();
         assert_eq!(default, Severity::Error);
-        let named = resolve_rule_severity(
-            SL105,
-            RuleSeverityProfile::Name("neutral"),
+        let neutral =
+            resolve_rule_severity(SL107, RuleSeverityProfile::Name("neutral"), Severity::Error)
+                .unwrap();
+        assert_eq!(neutral, Severity::Warning);
+        let strict = resolve_rule_severity(
+            SL107,
+            RuleSeverityProfile::Name("claude-strict"),
             Severity::Warning,
         )
-        .unwrap_err();
-        assert_eq!(named.to_string(), PROFILES_UNAVAILABLE);
-        assert_eq!(named.message(), "sesslint.profiles is not available");
-        assert!(matches!(named, ToolPairing2Error::ProfilesUnavailable));
-        let other = resolve_rule_severity(SL105, RuleSeverityProfile::Other, Severity::Warning)
-            .unwrap_err();
-        assert_eq!(other.to_string(), PROFILES_UNAVAILABLE);
-        assert!(matches!(other, ToolPairing2Error::ProfilesUnavailable));
+        .unwrap();
+        assert_eq!(strict, Severity::Error);
+        let unknown = resolve_rule_severity(
+            SL107,
+            RuleSeverityProfile::Name("nonexistent-profile"),
+            Severity::Warning,
+        )
+        .unwrap();
+        assert_eq!(unknown, Severity::Warning);
+        let other =
+            resolve_rule_severity(SL105, RuleSeverityProfile::Other, Severity::Warning).unwrap();
+        assert_eq!(other, Severity::Warning);
     }
 
     fn same_item<T>(left: T, right: T) {
@@ -2924,8 +2942,8 @@ mod tests {
     }
 
     #[test]
-    fn adjacency_omitted_severity_string_profile_is_profiles_error() {
-        let err = check_adjacency(
+    fn adjacency_omitted_severity_string_profile_uses_resolved_severity() {
+        let empty = check_adjacency(
             &[],
             None,
             None,
@@ -2934,11 +2952,9 @@ mod tests {
             None,
             None,
         )
-        .unwrap_err();
-        assert_eq!(err.to_string(), PROFILES_UNAVAILABLE);
-        assert_eq!(err.message(), "sesslint.profiles is not available");
-        assert!(matches!(err, ToolPairing2Error::ProfilesUnavailable));
-        let compact_err = check_compaction_split(
+        .unwrap();
+        assert!(empty.is_empty());
+        let compact_empty = check_compaction_split(
             &[],
             None,
             None,
@@ -2947,12 +2963,8 @@ mod tests {
             None,
             None,
         )
-        .unwrap_err();
-        assert_eq!(compact_err.message(), "sesslint.profiles is not available");
-        assert!(matches!(
-            compact_err,
-            ToolPairing2Error::ProfilesUnavailable
-        ));
+        .unwrap();
+        assert!(compact_empty.is_empty());
     }
 
     #[test]
@@ -3098,26 +3110,25 @@ mod tests {
     }
 
     #[test]
-    fn aggregator_different_components_string_profile_is_codec_error() {
+    fn aggregator_different_components_string_profile_runs_cleanly() {
         let events = [
             session("evt-call-synthetic", KIND_TOOL_CALL, Some("corr-synth")),
             session("evt-result-synthetic", KIND_TOOL_RESULT, Some("corr-synth")),
         ];
-        let err = check_tool_pairing_2(
+        let findings = check_tool_pairing_2(
             &events,
             None,
             None,
             RuleSeverityProfile::Name("neutral"),
             None,
         )
-        .unwrap_err();
-        assert_eq!(err.to_string(), PROFILES_UNAVAILABLE);
-        assert_eq!(err.message(), "sesslint.profiles is not available");
-        assert!(matches!(err, ToolPairing2Error::ProfilesUnavailable));
+        .unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].code(), "SL106");
     }
 
     #[test]
-    fn aggregator_message_gap_same_component_string_profile_is_profiles_error() {
+    fn aggregator_message_gap_same_component_string_profile_resolves_severity() {
         let events = [
             session("evt-call-synthetic", KIND_TOOL_CALL, Some("corr-synth")),
             session_with_parent(
@@ -3133,17 +3144,29 @@ mod tests {
                 Some("corr-synth"),
             ),
         ];
-        let err = check_tool_pairing_2(
+        let neutral = check_tool_pairing_2(
             &events,
             None,
             None,
             RuleSeverityProfile::Name("neutral"),
             None,
         )
-        .unwrap_err();
-        assert_eq!(err.to_string(), PROFILES_UNAVAILABLE);
-        assert_eq!(err.message(), "sesslint.profiles is not available");
-        assert!(matches!(err, ToolPairing2Error::ProfilesUnavailable));
+        .unwrap();
+        assert_eq!(neutral.len(), 1);
+        assert_eq!(neutral[0].code(), "SL107");
+        assert_eq!(neutral[0].severity(), Severity::Warning);
+
+        let strict = check_tool_pairing_2(
+            &events,
+            None,
+            None,
+            RuleSeverityProfile::Name("claude-strict"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(strict.len(), 1);
+        assert_eq!(strict[0].code(), "SL107");
+        assert_eq!(strict[0].severity(), Severity::Error);
     }
 
     #[test]

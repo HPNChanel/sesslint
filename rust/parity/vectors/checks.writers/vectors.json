@@ -1258,6 +1258,283 @@
         "marker_hash_i_alpha_synth": "c6aff657",
         "marker_hash_v_beta_synth": "de823d83"
       }
+    },
+    {
+      "id": "a_b_a_interleaved_writers_sl010_firing",
+      "construct": {
+        "type": "writer_check_events",
+        "source_path": "synth.jsonl",
+        "events": [
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "e-aba-0"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "source_line",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "writer",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "instance",
+                            {
+                              "t": "str",
+                              "v": "alpha-synth"
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "e-aba-1"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "source_line",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "writer",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "instance",
+                            {
+                              "t": "str",
+                              "v": "beta-synth"
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "e-aba-2"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "source_line",
+                {
+                  "t": "int",
+                  "v": 3
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "writer",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "instance",
+                            {
+                              "t": "str",
+                              "v": "alpha-synth"
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "check_writers_len": 1,
+        "findings": [
+          {
+            "code": "SL010",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "8ec9f7e210972e66",
+            "message": "Interleaved writer markers in session file for record e-aba-2",
+            "source_path": "synth.jsonl",
+            "source_line": 3,
+            "record_id": "e-aba-2",
+            "related_ids": [],
+            "evidence": {
+              "distinct_writer_count": 2,
+              "transition_count": 2,
+              "first_interleave_line": 3,
+              "writer_hashes": [
+                "1bb8e3e6",
+                "c6aff657"
+              ]
+            }
+          }
+        ]
+      }
     }
   ]
 }

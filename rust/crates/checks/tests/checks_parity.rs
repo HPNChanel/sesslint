@@ -20,9 +20,11 @@ use checks::{
     check_orphan_results, check_reused_ids, check_reversed_order, check_size_anomaly, check_sl101,
     check_sl102, check_sl103, check_sl104, check_sl105, check_sl106, check_sl107, check_sl108,
     check_sl201, check_sl202, check_sl203, check_sl205, check_tool_pairing_1, check_tool_pairing_2,
-    check_unsafe_continuation, compute_checkpoint_fingerprint, compute_graph_fingerprint,
-    compute_identity_fingerprint, compute_pairing_fingerprint, diff_field_names,
+    check_unsafe_continuation, compute_checkpoint_fingerprint, compute_finding_fingerprint,
+    compute_graph_fingerprint, compute_identity_fingerprint, compute_pairing_fingerprint,
+    diff_field_names,
 };
+use sha2::{Digest, Sha256};
 
 const VECTORS_REL: &str = "../../parity/vectors/checks/vectors.json";
 const PROVENANCE_REL: &str = "../../parity/vectors/checks/PROVENANCE.json";
@@ -34,11 +36,13 @@ const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_CHECKS_INIT_PY_SHA256: &str =
     "2d5002bd4de0c5a47ac56541b61f408a4b75dd7cfca8865c31b7fbf5abd583cf";
 const EXPECTED_CHECKS_LIB_RS_SHA256: &str =
-    "a20f22c41d82e59efc05a8db597566873a273aa30d4bad36a33bb0f3414f69e6";
+    "d764d7e6b83964fdf3c2277a11701d456c8fa8848bc084337b88c402190d167f";
+const EXPECTED_VECTORS_SHA256: &str =
+    "d8450d9468ae25e10e378b9c013012b29c9e07eb4cc6838c3da769c05cac234a";
 
 /// Rust `lib.rs` barrel re-export order (sesslint.checks surface only).
 #[rustfmt::skip]
-const RUST_CHECKS_BARREL: [&str; 61] = [
+const RUST_CHECKS_BARREL: [&str; 62] = [
     "check_accounting",
     "MAX_CHECKPOINT_FINDINGS",
     "cap_checkpoint_findings",
@@ -99,10 +103,23 @@ const RUST_CHECKS_BARREL: [&str; 61] = [
     "check_sl107",
     "check_sl108",
     "check_tool_pairing_2",
+    "compute_finding_fingerprint",
     "CheckContext",
 ];
 
-const PYTHON_ONLY_BARREL_NAMES: &[&str] = &["TOOL_KINDS", "compute_finding_fingerprint"];
+const PYTHON_ONLY_BARREL_NAMES: &[&str] = &["TOOL_KINDS"];
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -125,6 +142,11 @@ fn checks_barrel_parity_vectors() {
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     assert!(!raw.contains('\r'), "vectors.json must use LF only");
+    assert_eq!(
+        sha256_hex(raw.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
     let prov_raw = std::fs::read_to_string(provenance_path())
         .unwrap_or_else(|err| panic!("read PROVENANCE: {err}"));
     let prov = parse_object_only(&prov_raw.replace("\r\n", "\n")).expect("parse PROVENANCE.json");
@@ -177,9 +199,13 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
     assert_eq!(py_all[0].as_str(), "CheckContext", "python_all[0]");
 
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
+    assert!(
+        gaps.iter()
+            .all(|item| matches!(item, JsonValue::Str(s) if !s.contains("GAP-checks-compute-finding-fingerprint"))),
+        "compute_finding_fingerprint gap is closed"
+    );
     for prefix in [
         "GAP-checks-submodule-apis",
-        "GAP-checks-compute-finding-fingerprint",
         "GAP-checks-tool-kinds",
         "GAP-checks-export-order",
     ] {

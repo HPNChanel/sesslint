@@ -1632,9 +1632,8 @@ mod tests {
         ambiguous_head_ids, cap_graph_findings, check_components, check_cycles, check_graph,
         check_heads, check_missing_parent, compute_graph_fingerprint, cycle_paths, event_seq_safe,
         extra_components, find_qualifying_parent_candidates, is_qualifying_parent_candidate,
-        safe_id, same_compaction_segment, Confinement, GraphEndpoint, GraphScalar,
-        OccurrenceGraph, ALL, CONF_SEG_KEY, MSG_OVERFLOW, MSG_SL004,
-        PYTHON_EVENT_INDEX_UNREPRESENTABLE,
+        safe_id, same_compaction_segment, Confinement, GraphEndpoint, GraphScalar, OccurrenceGraph,
+        ALL, CONF_SEG_KEY, MSG_OVERFLOW, MSG_SL004, PYTHON_EVENT_INDEX_UNREPRESENTABLE,
     };
     use crate::context::CheckContext;
     use model::canonical::SessionEvent;
@@ -1643,9 +1642,7 @@ mod tests {
         EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE,
         PYTHON_STR_UNREPRESENTABLE,
     };
-    use model::finding::{
-        make_finding, MakeFindingInput, PyValue, SourceRef,
-    };
+    use model::finding::{make_finding, MakeFindingInput, PyValue, SourceRef};
 
     fn mapping(entries: &[(&str, EventField)]) -> EventValue {
         EventValue::Mapping(EventMapping::new(
@@ -2095,7 +2092,9 @@ mod tests {
         let second = finding_with_id("evt-a-synthetic", "aaaaaaaaaaaaaaaa");
         let findings = cap_graph_findings(vec![first, second], SL004, Some(1), None, None).unwrap();
         assert_eq!(findings.len(), 2);
-        assert!(findings.iter().any(|finding| finding.message() == MSG_OVERFLOW));
+        assert!(findings
+            .iter()
+            .any(|finding| finding.message() == MSG_OVERFLOW));
         for finding in &findings {
             assert_eq!(finding.code(), "SL004");
             assert!(is_lower_hex16(finding.fingerprint()));

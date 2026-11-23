@@ -619,7 +619,7 @@ fn run_detectors(
 ) -> Result<(), RunnerError> {
     run_identity_graph_ordering(findings, input, context, enabled)?;
     run_writers(findings, ledger, input, context, enabled)?;
-    run_pairing(findings, input, context, enabled)?;
+    run_pairing(findings, input, profile, context, enabled)?;
     run_checkpoint_family(findings, ledger, input, profile, context, enabled)?;
     run_shape_accounting_size(findings, ledger, input, context, enabled)?;
     Ok(())
@@ -682,6 +682,7 @@ fn run_writers(
 fn run_pairing(
     findings: &mut Vec<Finding>,
     input: &RunAllChecksInput<'_>,
+    profile: &Profile,
     context: &CheckContext,
     enabled: &BTreeSet<&str>,
 ) -> Result<(), RunnerError> {
@@ -692,14 +693,13 @@ fn run_pairing(
         )?;
     }
     if any_enabled(PAIRING_2_RULES, enabled) {
-        // The pin passes the resolved Profile object: not None and not str.
         extend_findings(
             findings,
             check_tool_pairing_2(
                 input.events,
                 Some(input.source_path),
                 None,
-                RuleSeverityProfile::Other,
+                RuleSeverityProfile::Profile(profile),
                 Some(context),
             ),
         )?;
@@ -1054,35 +1054,37 @@ mod tests {
     }
 
     #[test]
-    fn profile_name_propagates_get_profile() {
+    fn profile_name_resolves_builtin() {
         let mut input = RunAllChecksInput::new(&[]);
         input.profile = ProfileArg::Name("neutral");
-        let error = run_all_checks(&input).expect_err("profile name");
-        assert_eq!(
-            error.to_string(),
-            "sesslint.profiles.builtin is not available"
-        );
+        let findings = run_all_checks(&input).expect("profile name neutral");
+        assert!(findings.is_empty());
+
+        let mut unknown = RunAllChecksInput::new(&[]);
+        unknown.profile = ProfileArg::Name("missing");
+        let error = run_all_checks(&unknown).expect_err("unknown profile");
+        assert!(error.to_string().starts_with("Unknown profile 'missing'."));
     }
 
     #[test]
-    fn enabled_pairing_two_propagates_the_detector_error() {
+    fn enabled_pairing_two_runs_with_profile() {
         let events = [EventValue::Other];
         let profile = profile_with(&["SL105"]);
         let mut input = RunAllChecksInput::new(&events);
         input.profile = ProfileArg::Profile(&profile);
-        let error = run_all_checks(&input).expect_err("pairing");
-        assert_eq!(error.to_string(), "sesslint.profiles is not available");
+        let findings = run_all_checks(&input).expect("pairing");
+        assert!(findings.is_empty());
     }
 
     #[test]
-    fn return_coverage_does_not_hide_a_detector_error() {
+    fn return_coverage_runs_detectors_before_coverage_stop() {
         let events = [EventValue::Other];
         let profile = profile_with(&["SL105", "SL106", "SL107", "SL108"]);
         let mut input = RunAllChecksInput::new(&events);
         input.profile = ProfileArg::Profile(&profile);
         input.return_coverage = true;
-        let error = run_all_checks(&input).expect_err("detector before coverage");
-        assert_eq!(error.to_string(), "sesslint.profiles is not available");
+        let error = run_all_checks(&input).expect_err("coverage stop");
+        assert_eq!(error.to_string(), COVERAGE_UNAVAILABLE);
     }
 
     #[test]
@@ -1110,8 +1112,8 @@ mod tests {
         let mut input = RunAllChecksInput::new(&events);
         input.profile = ProfileArg::Profile(&profile);
         input.deselected_rules = &["SL105"];
-        let error = run_all_checks(&input).expect_err("still called");
-        assert_eq!(error.to_string(), "sesslint.profiles is not available");
+        let findings = run_all_checks(&input).expect("still called");
+        assert!(findings.is_empty());
     }
 
     #[test]

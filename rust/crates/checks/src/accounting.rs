@@ -379,9 +379,7 @@ pub const ALL: [&str; 1] = ["check_accounting"];
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        accounting_mismatches, check_accounting, ALL, MSG_SL204, PYTHON_INT_UNBOUNDED,
-    };
+    use super::{accounting_mismatches, check_accounting, ALL, MSG_SL204, PYTHON_INT_UNBOUNDED};
     use model::canonical::{Payload, SessionEvent};
     use model::events::{EventField, EventMapping, EventValue};
 

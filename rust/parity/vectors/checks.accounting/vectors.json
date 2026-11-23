@@ -2,7 +2,7 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.accounting",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_accounting_rs_sha256": "3a31b117348c72a770707cf9d6eebc473c8837028f1abceeaec11d11311b59e8",
+  "checks_accounting_rs_sha256": "e6d5394bbf3c1084166046db08c4bbe172396ce5d83b329753962a111e7d2214",
   "known_parity_gaps": [
     "Python ints are unbounded and Rust uses checked i64 addition for counter sums.",
     "A bool is not an int (bool, float, and negative int counter values are ignored per key)."
@@ -651,6 +651,112 @@
       },
       "expected": {
         "findings_count": 0
+      }
+    },
+    {
+      "id": "contribution_two_cumulative_three_sl204_firing",
+      "construct": {
+        "type": "accounting_check",
+        "events": [
+          {
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-mis-synthetic"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": [
+                    [
+                      "usage",
+                      {
+                        "t": "map",
+                        "entries": [
+                          [
+                            "contribution",
+                            {
+                              "t": "map",
+                              "entries": [
+                                [
+                                  "n",
+                                  {
+                                    "t": "int",
+                                    "v": 2
+                                  }
+                                ]
+                              ]
+                            }
+                          ],
+                          [
+                            "cumulative",
+                            {
+                              "t": "map",
+                              "entries": [
+                                [
+                                  "n",
+                                  {
+                                    "t": "int",
+                                    "v": 3
+                                  }
+                                ]
+                              ]
+                            }
+                          ]
+                        ]
+                      }
+                    ]
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "findings_count": 1,
+        "findings": [
+          {
+            "code": "SL204",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "402f013cc6b8f3f2",
+            "message": "Token usage arithmetic inconsistency for record evt-par-mis-synthetic",
+            "source_path": "<canonical>",
+            "source_line": null,
+            "record_id": "evt-par-mis-synthetic",
+            "related_ids": [
+              "evt-par-mis-synthetic"
+            ],
+            "evidence": {
+              "record_id": "evt-par-mis-synthetic",
+              "expected_total": 2,
+              "observed_total": 3,
+              "mismatched_key_count": 1,
+              "window_start_index": 0,
+              "window_end_index": 0,
+              "record_ordinal": 0
+            }
+          }
+        ]
       }
     }
   ]

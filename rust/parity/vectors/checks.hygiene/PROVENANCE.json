@@ -4,8 +4,5 @@
   "generator": "rust/parity/vectors/checks.hygiene/generate",
   "origin": "synthetic",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "known_parity_gaps": [
-    "Vectors compare evidence_rows (or empty into_findings) only \u2014 not Python Finding objects.",
-    "Empty tracker into_findings returns an empty list on both sides without calling make_finding on the Rust hit path."
-  ]
+  "known_parity_gaps": []
 }

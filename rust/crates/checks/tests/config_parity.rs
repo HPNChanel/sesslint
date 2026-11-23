@@ -2,6 +2,7 @@
 
 use checks::config::{load_config, validate_keys, ConfigValue};
 use checks::profile::OrderedMap;
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,15 +11,15 @@ const VECTORS_REL: &str = "../../parity/vectors/config/vectors.json";
 const MANIFEST_REL: &str = "../../parity/vectors/config/manifest.json";
 const PROVENANCE_REL: &str = "../../parity/vectors/config/PROVENANCE.json";
 
-const EXPECTED_VECTOR_COUNT: usize = 13;
+const EXPECTED_VECTOR_COUNT: usize = 19;
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.config";
 const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_CONFIG_RS_SHA256: &str =
-    "1db412bba3bd026326ba15d3407c06bec9770b1be23f1beb9749536f9a9eafa0";
+    "69ab0a6a57444e229a5a1da8b3b543ebafbbeeec506594a144799116537ab0ce";
 const EXPECTED_VECTORS_SHA256: &str =
-    "48fc245a3d1dbb9d7614f6cc9e533ea995dcbfdb73317e5ea4e9e52a23d06f84";
+    "67f54bd79847a34bc8f0d3cd709811d61193603141f8f36a7f6f1b22a805a98d";
 
 const SOURCE_FILE: &str = "config.toml";
 
@@ -64,12 +65,29 @@ fn provenance_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(PROVENANCE_REL)
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for byte in digest {
+        let hi = byte >> 4;
+        let lo = byte & 0x0f;
+        out.push(char::from(if hi < 10 { b'0' + hi } else { b'a' + hi - 10 }));
+        out.push(char::from(if lo < 10 { b'0' + lo } else { b'a' + lo - 10 }));
+    }
+    out
+}
+
 #[test]
 fn config_module_parity_vectors() {
     let path = vectors_path();
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
+    assert_eq!(
+        sha256_hex(normalized.as_bytes()),
+        EXPECTED_VECTORS_SHA256,
+        "vectors.json sha256 mismatch"
+    );
 
     let prov_raw = std::fs::read_to_string(provenance_path())
         .unwrap_or_else(|err| panic!("read PROVENANCE: {err}"));
@@ -139,18 +157,40 @@ fn assert_case(case: &VectorCase) -> Result<(), String> {
         "load_config" => {
             let start = object_field(&case.construct, "start").map_err(|e| e.to_string())?;
             let kind = string_field(start, "kind").map_err(|e| e.to_string())?;
-            if kind != "empty_directory" {
-                return Err(format!("unknown load_config start {kind}"));
+            let scratch = Scratch::new();
+            match kind.as_str() {
+                "empty_directory" => {}
+                "files" => {
+                    let files = object_field(start, "files").map_err(|e| e.to_string())?;
+                    for (rel, val) in files {
+                        let JsonValue::Str(body) = val else {
+                            return Err(format!("file {rel} content must be string"));
+                        };
+                        std::fs::write(scratch.path.join(rel), body.as_bytes())
+                            .map_err(|e| format!("write {rel}: {e}"))?;
+                    }
+                }
+                other => return Err(format!("unknown load_config start {other}")),
             }
             let outcome = string_field(&case.expected, "outcome").map_err(|e| e.to_string())?;
-            if outcome != "ok" {
-                return Err(format!("load_config vector expects ok, got {outcome}"));
+            match outcome.as_str() {
+                "ok" => {
+                    let got = load_config(Some(&scratch.path), None).map_err(|e| e.to_string())?;
+                    let tagged = field_value(&case.expected, "config")
+                        .ok_or_else(|| "missing expected.config".to_string())?;
+                    compare_ordered_map_to_tagged(&got, tagged)?;
+                }
+                "error_prefix" => {
+                    let prefix =
+                        string_field(&case.expected, "prefix").map_err(|e| e.to_string())?;
+                    let err = load_config(Some(&scratch.path), None).unwrap_err();
+                    let msg = err.to_string();
+                    if !msg.starts_with(&prefix) {
+                        return Err(format!("expected prefix {prefix:?}, got {msg:?}"));
+                    }
+                }
+                other => return Err(format!("load_config unexpected outcome {other}")),
             }
-            let scratch = Scratch::new();
-            let got = load_config(Some(&scratch.path), None).map_err(|e| e.to_string())?;
-            let tagged = field_value(&case.expected, "config")
-                .ok_or_else(|| "missing expected.config".to_string())?;
-            compare_ordered_map_to_tagged(&got, tagged)?;
         }
         other => return Err(format!("unknown construct type {other}")),
     }
@@ -332,16 +372,17 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
         EXPECTED_CONFIG_RS_SHA256
     );
 
-    let expected_gaps: [&str; 7] = [
-        "A readable config file calls tomllib",
-        "A pyproject.toml that contains [tool.sesslint and parses is a successful discovery in Python",
-        "No [tool.sesslint] section is not produced",
-        "A non-empty profile string calls list_profiles",
+    let expected_gaps: [&str; 3] = [
         "Rust trim does not drop U+001C through U+001F",
         "OS error text is Rust std::io::Error",
         "An int that does not fit i64 is a typed error",
     ];
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
+    assert!(
+        gaps.iter()
+            .all(|item| matches!(item, JsonValue::Str(s) if !s.contains("tomllib") && !s.contains("list_profiles"))),
+        "toml and builtin profile config gaps are closed"
+    );
     for marker in expected_gaps {
         assert!(
             gaps.iter()

@@ -2,7 +2,7 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.hygiene",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_hygiene_rs_sha256": "67436140b61fb6a06ebdb7b54e8e14dc586845d77dbe00bca3d1942139fd81f1",
+  "checks_hygiene_rs_sha256": "6569a5a48e13fa595707893739dbd8aa40b21c3b5c6789e2e73683dfbd6a96a0",
   "python_all": [
     "MAX_DIGESTS_PER_FINDING",
     "MAX_SECRET_FINDINGS_PER_FILE",
@@ -10,10 +10,7 @@
     "SECRET_FAMILY_SET_VERSION",
     "SecretScanTracker"
   ],
-  "known_parity_gaps": [
-    "Vectors compare evidence_rows (or empty into_findings) only — not Python Finding objects.",
-    "Empty tracker into_findings returns an empty list on both sides without calling make_finding on the Rust hit path."
-  ],
+  "known_parity_gaps": [],
   "vectors": [
     {
       "id": "module_exports_and_constants",
@@ -3903,6 +3900,30 @@
             "byte_end": 29,
             "truncated": false,
             "overflow": null
+          }
+        ],
+        "findings": [
+          {
+            "code": "SL009",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "dfde3d4478ce994f",
+            "message": "Persisted secret-shaped material in record on line 2",
+            "source_path": "synth.jsonl",
+            "source_line": 2,
+            "record_id": null,
+            "related_ids": [],
+            "evidence": {
+              "secret_family": "openai-api-key",
+              "occurrence_count": 1,
+              "match_sha256": [
+                "41a2b6d54e7f7f2a219ec1659b1365685fe581c29e46f4628a99c2c72f7a42cf"
+              ],
+              "match_len": 23,
+              "secret_family_set": 4,
+              "byte_offset": 5,
+              "byte_end": 29
+            }
           }
         ]
       }

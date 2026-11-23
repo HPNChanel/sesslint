@@ -15,23 +15,19 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-PROFILE_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-BUILTIN_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-PROFILES_INIT_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+PROFILE_PY_PIN = PYTHON_COMMIT
+BUILTIN_PY_PIN = PYTHON_COMMIT
+PROFILES_INIT_PIN = PYTHON_COMMIT
 BUILTIN_RS_SHA256 = (
     "8ac5a563c81e05189577d1177425b26dab911fb1fed4338f7c0abf0c235312fd"
 )
 PROFILE_RS_SHA256 = (
-    "6500bd207a5d311201181016ff5390bd7ebd037fc2b2b8b5221a9fd89b03ba3c"
+    "a2d248acb1b5f366c3f4bb650eae40a7ae20355d5afbd39ef2ed99dc86092b3d"
 )
 MODULE = "sesslint.profiles"
 
-KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "get_profile and list_profiles are re-exported but not wired to REGISTRY. "
-    "Rust returns sesslint.profiles.builtin is not available. "
-    'Python get_profile("neutral") returns the neutral profile.',
-)
+KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = ()
 
 
 def repo_root() -> Path:
@@ -168,8 +164,31 @@ def vectors_from_python(mod: Any, py_all: list[str]) -> list[dict[str, Any]]:
         }
     )
 
-    if len(out) != 3:
-        raise SystemExit(f"expected 3 vectors, got {len(out)}")
+    import sesslint.profiles as profiles_pkg
+
+    out.append(
+        {
+            "id": "package_list_profiles",
+            "construct": {"type": "list_profiles"},
+            "expected": {"names": profiles_pkg.list_profiles()},
+        }
+    )
+
+    neutral_prof = profiles_pkg.get_profile("neutral")
+    out.append(
+        {
+            "id": "package_get_profile_neutral",
+            "construct": {"type": "get_profile", "name": "neutral"},
+            "expected": {
+                "name": neutral_prof.name,
+                "enabled_rules": list(neutral_prof.enabled_rules),
+                "checkpoint_sensitivity": neutral_prof.checkpoint_sensitivity,
+            },
+        }
+    )
+
+    if len(out) != 5:
+        raise SystemExit(f"expected 5 vectors, got {len(out)}")
     return out
 
 

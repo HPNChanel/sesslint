@@ -15,20 +15,15 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-HYGIENE_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+HYGIENE_PY_PIN = PYTHON_COMMIT
 HYGIENE_RS_SHA256 = (
-    "67436140b61fb6a06ebdb7b54e8e14dc586845d77dbe00bca3d1942139fd81f1"
+    "6569a5a48e13fa595707893739dbd8aa40b21c3b5c6789e2e73683dfbd6a96a0"
 )
 MODULE = "sesslint.checks.hygiene"
 GATE_WINDOW_BYTES = 65_536
 
-KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "Vectors compare evidence_rows (or empty into_findings) only — not Python "
-    "Finding objects.",
-    "Empty tracker into_findings returns an empty list on both sides without calling "
-    "make_finding on the Rust hit path.",
-)
+KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = ()
 
 _BANNED_LIVE_TEST = re.compile(rb"(?:^|[^A-Za-z])(sk|rk)_(?:live|test)_[A-Za-z0-9]{16}")
 
@@ -748,11 +743,28 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
     tr = mod.SecretScanTracker()
     tr.feed_blob(blob)
     rows = evidence_rows_from_tracker(mod, tr)
+    blob_findings = [
+        {
+            "code": f.code,
+            "severity": str(f.severity),
+            "repairability": str(f.repairability),
+            "fingerprint": f.fingerprint,
+            "message": f.message,
+            "source_path": f.source.path,
+            "source_line": f.source.line,
+            "record_id": f.source.record_id,
+            "related_ids": list(f.related_ids),
+            "evidence": dict(f.evidence or {}),
+        }
+        for f in tr.into_findings(path_str="synth.jsonl")
+    ]
+    if not blob_findings:
+        raise SystemExit("tracker_feed_blob_line_offsets should produce findings")
     out.append(
         {
             "id": "tracker_feed_blob_line_offsets",
             "construct": {"type": "hygiene_tracker_blob", "blob_recipe": blob_recipe},
-            "expected": {"rows": rows},
+            "expected": {"rows": rows, "findings": blob_findings},
         }
     )
 

@@ -11,10 +11,10 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 POLICY_INIT_BLOB_SHA1 = "5692ffa35b745fdb76c72d06f1fd2665c271d42f"
 LIB_RS_SHA256 = (
-    "96e315021816ea1f6770bf0d97e3ca1600f5d695b3fa556c61b398b364746804"
+    "d764d7e6b83964fdf3c2277a11701d456c8fa8848bc084337b88c402190d167f"
 )
 
 MODULE = "sesslint.policy"

@@ -26,8 +26,7 @@
     "compute_pairing_fingerprint"
   ],
   "known_parity_gaps": [
-    "Float and list ids or payloads are typed errors in Rust. Python uses str().",
-    "Null tool_call correlation is still dangling on codex-rollout (SL102 finding). That case belongs in known_parity_gaps, not silent vectors."
+    "Float and list ids or payloads are typed errors in Rust. Python uses str()."
   ],
   "vectors": [
     {
@@ -971,6 +970,128 @@
                 2
               ],
               "truncated": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "null_call_on_codex_rollout_dangling_sl102",
+      "construct": {
+        "type": "tool_pairing_dangling",
+        "source_path": "synth.jsonl",
+        "context": {
+          "t": "map",
+          "entries": [
+            [
+              "adapter_id",
+              {
+                "t": "str",
+                "v": "codex-rollout"
+              }
+            ],
+            [
+              "adapter_version",
+              {
+                "t": "str",
+                "v": "unknown"
+              }
+            ],
+            [
+              "profile_id",
+              {
+                "t": "str",
+                "v": "unknown"
+              }
+            ],
+            [
+              "profile_version",
+              {
+                "t": "str",
+                "v": "unknown"
+              }
+            ],
+            [
+              "source_metadata",
+              {
+                "t": "map",
+                "entries": []
+              }
+            ],
+            [
+              "timestamp_skew_ms",
+              {
+                "t": "int",
+                "v": 2000
+              }
+            ]
+          ]
+        },
+        "events": [
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "call-null-synth"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "tool_call"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "payload",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL102",
+            "severity": "error",
+            "repairability": "manual",
+            "fingerprint": "1bb5fb2d015d6883",
+            "message": "Dangling tool call detected for record call-null-synth",
+            "source_path": "synth.jsonl",
+            "source_line": null,
+            "record_id": "call-null-synth",
+            "related_ids": [],
+            "evidence": {
+              "correlation_id": null,
+              "event_id": "call-null-synth",
+              "index": 0
             }
           }
         ]

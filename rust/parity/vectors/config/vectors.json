@@ -2,12 +2,8 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.config",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_config_rs_sha256": "1db412bba3bd026326ba15d3407c06bec9770b1be23f1beb9749536f9a9eafa0",
+  "checks_config_rs_sha256": "69ab0a6a57444e229a5a1da8b3b543ebafbbeeec506594a144799116537ab0ce",
   "known_parity_gaps": [
-    "A readable config file calls tomllib. Rust returns tomllib is not available and does not invent keys. Python returns the parsed table or Invalid TOML. Do not rewrite the Python table into the Rust error.",
-    "A pyproject.toml that contains [tool.sesslint and parses is a successful discovery in Python. Rust returns tomllib is not available and does not continue to a parent file.",
-    "No [tool.sesslint] section is not produced, because the file is not parsed.",
-    "A non-empty profile string calls list_profiles. Rust returns sesslint.profiles.builtin is not available. Python returns the registered names.",
     "Rust trim does not drop U+001C through U+001F.",
     "OS error text is Rust std::io::Error, not CPython OSError.",
     "An int that does not fit i64 is a typed error. An int stored as f64 is not exact past 2^53."
@@ -380,6 +376,171 @@
           "t": "map",
           "entries": []
         }
+      }
+    },
+    {
+      "id": "profile_neutral_ok",
+      "construct": {
+        "type": "validate_keys",
+        "cfg": {
+          "entries": [
+            [
+              "profile",
+              {
+                "t": "str",
+                "v": "neutral"
+              }
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "ok",
+        "config": {
+          "t": "map",
+          "entries": [
+            [
+              "profile",
+              {
+                "t": "str",
+                "v": "neutral"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "profile_unknown_error",
+      "construct": {
+        "type": "validate_keys",
+        "cfg": {
+          "entries": [
+            [
+              "profile",
+              {
+                "t": "str",
+                "v": "bogus-profile"
+              }
+            ]
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "error",
+        "message": "Config key 'profile' must be one of ['claude-strict', 'neutral', 'openai-strict'] in config.toml, got 'bogus-profile'"
+      }
+    },
+    {
+      "id": "load_dot_sesslint_toml",
+      "construct": {
+        "type": "load_config",
+        "start": {
+          "kind": "files",
+          "files": {
+            ".sesslint.toml": "profile = \"neutral\"\nselect = [\"SL001\", \"SL003\"]\n"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "ok",
+        "config": {
+          "t": "map",
+          "entries": [
+            [
+              "profile",
+              {
+                "t": "str",
+                "v": "neutral"
+              }
+            ],
+            [
+              "select",
+              {
+                "t": "list",
+                "items": [
+                  {
+                    "t": "str",
+                    "v": "SL001"
+                  },
+                  {
+                    "t": "str",
+                    "v": "SL003"
+                  }
+                ]
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "load_pyproject_with_tool_sesslint",
+      "construct": {
+        "type": "load_config",
+        "start": {
+          "kind": "files",
+          "files": {
+            "pyproject.toml": "[tool.sesslint]\nprofile = \"claude-strict\"\nmax_bytes = 2048\n"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "ok",
+        "config": {
+          "t": "map",
+          "entries": [
+            [
+              "profile",
+              {
+                "t": "str",
+                "v": "claude-strict"
+              }
+            ],
+            [
+              "max_bytes",
+              {
+                "t": "int",
+                "v": 2048
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "load_pyproject_without_tool_sesslint",
+      "construct": {
+        "type": "load_config",
+        "start": {
+          "kind": "files",
+          "files": {
+            "pyproject.toml": "[project]\nname = \"demo\"\n"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "ok",
+        "config": {
+          "t": "map",
+          "entries": []
+        }
+      }
+    },
+    {
+      "id": "load_invalid_toml_error",
+      "construct": {
+        "type": "load_config",
+        "start": {
+          "kind": "files",
+          "files": {
+            ".sesslint.toml": "profile = [\n"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "error_prefix",
+        "prefix": "Invalid TOML in "
       }
     }
   ]

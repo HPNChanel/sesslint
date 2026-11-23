@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
-COMPACTION_SNAPSHOT_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
+COMPACTION_SNAPSHOT_PY_PIN = PYTHON_COMMIT
 COMPACTION_SNAPSHOT_RS_SHA256 = (
     "313ddadedf71a10d64d5158317d992e503b6d358b6658dfd1bcfb986967654ac"
 )
@@ -357,6 +357,59 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
             "expected": {
                 "findings_count": len(mod.check_compaction_snapshot(ev_nonstr_kind)),
                 "divergences_count": 0,
+            },
+        }
+    )
+
+    ev_div = [
+        session_event(
+            "evt-par-csnap-div-d",
+            0,
+            "message",
+            {"codex": {"item_type": "message", "call_id": "corr-par-csnap-div"}},
+        ),
+        session_event(
+            "evt-par-csnap-div-b",
+            1,
+            "compaction_boundary",
+            {
+                "codex": {
+                    "guardian_items": [
+                        {
+                            "id": "evt-par-csnap-div-d",
+                            "type": "reasoning",
+                            "call_id": "corr-par-csnap-div",
+                        },
+                    ],
+                }
+            },
+        ),
+    ]
+    cs_findings = mod.check_compaction_snapshot(ev_div)
+    if len(cs_findings) != 1:
+        raise SystemExit(f"expected 1 compaction_snapshot finding, got {cs_findings!r}")
+    out.append(
+        {
+            "id": "durable_item_diverges_in_snapshot_firing",
+            "construct": encode_construct_compaction_snapshot_check(ev_div),
+            "expected": {
+                "findings_count": 1,
+                "divergences_count": 1,
+                "findings": [
+                    {
+                        "code": f.code,
+                        "severity": str(f.severity),
+                        "repairability": str(f.repairability),
+                        "fingerprint": f.fingerprint,
+                        "message": f.message,
+                        "source_path": f.source.path,
+                        "source_line": f.source.line,
+                        "record_id": f.source.record_id,
+                        "related_ids": list(f.related_ids),
+                        "evidence": dict(f.evidence or {}),
+                    }
+                    for f in cs_findings
+                ],
             },
         }
     )

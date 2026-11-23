@@ -2,25 +2,12 @@
 //!
 //! Port of `src/sesslint/config.py` lines 1–261
 //! @ `e91d50b2ecea57ef4dd900e3b0b87b14946e847e`.
-//! Card pin `02694d5` is overridden by that commit.
 //!
-//! [`allowed_profiles`] calls [`list_profiles`]. That function still returns
-//! [`BUILTIN_UNAVAILABLE`]. This module does not copy profile names.
+//! [`allowed_profiles`] calls [`list_profiles`] and [`read_pyproject`] /
+//! [`load_config`] parse TOML documents using the internal stdlib-only parser.
 //!
 //! # Recorded gaps
 //!
-//! * ADR-0009 has no TOML crate. [`read_pyproject`] and [`load_config`] do
-//!   not parse. A path that would call `tomllib.loads` or `tomllib.load`
-//!   returns [`TOMLLIB_UNAVAILABLE`] and does not invent keys. A readable
-//!   explicit file, or a discovered `sesslint.toml` / `.sesslint.toml`, is
-//!   that error. Invalid TOML is not reported as `Invalid TOML`. An empty
-//!   document is not returned as an empty map. `No [tool.sesslint] section`
-//!   is not produced, because that check runs only after a successful parse.
-//! * A `pyproject.toml` whose bytes contain the literal marker
-//!   `[tool.sesslint` fails discovery with [`TOMLLIB_UNAVAILABLE`] and does
-//!   not fall through, including a file Python would have parsed. A
-//!   `pyproject.toml` without that marker is skipped without parsing, so
-//!   the walk can still use a parent `sesslint.toml`.
 //! * [`str::trim`] does not drop U+001C through U+001F. Python `str.strip`
 //!   does. A string or list item that is empty only after those characters
 //!   are removed stays non-empty here. No Unicode crate is added.
@@ -130,9 +117,6 @@ impl fmt::Display for ConfigError {
 impl Error for ConfigError {}
 
 /// Return registered profile names.
-///
-/// Calls [`list_profiles`]. That call returns [`BUILTIN_UNAVAILABLE`] and
-/// does not produce a membership list.
 pub fn allowed_profiles() -> Result<Vec<String>, ConfigError> {
     match list_profiles() {
         Ok(names) => Ok(names),
@@ -164,24 +148,27 @@ pub fn extract_section(
 
 /// Inspect a `pyproject.toml` candidate during discovery.
 ///
-/// An unreadable file is [`None`]. Bytes without the marker `[tool.sesslint`
-/// are [`None`]. Bytes that contain the marker would be passed to
-/// `tomllib.loads`, which returns [`TOMLLIB_UNAVAILABLE`] and does not
-/// invent a table. [`Some`] would be a parsed document; this function does
-/// not produce one.
-///
-/// # Errors
-///
-/// [`TOMLLIB_UNAVAILABLE`] when the marker is present.
+/// An unreadable file is [`None`]. A file that fails UTF-8 or TOML parsing
+/// returns `ConfigError` (`Invalid TOML in ...`) if its bytes contain the
+/// marker `[tool.sesslint`, and [`None`] otherwise.
 pub fn read_pyproject(candidate: &Path) -> Result<Option<OrderedMap<ConfigValue>>, ConfigError> {
     let blob = match fs::read(candidate) {
         Ok(blob) => blob,
         Err(_) => return Ok(None),
     };
-    if contains_marker(&blob) {
-        return Err(ConfigError::TomllibUnavailable);
+    match crate::toml_parse::parse_toml_bytes(&blob) {
+        Ok(raw) => Ok(Some(raw)),
+        Err(err) => {
+            if contains_marker(&blob) {
+                Err(ConfigError::Message(format!(
+                    "Invalid TOML in {}: {err}",
+                    candidate.display()
+                )))
+            } else {
+                Ok(None)
+            }
+        }
     }
-    Ok(None)
 }
 
 /// Walk upward from `start` and return the nearest config file.
@@ -190,14 +177,9 @@ pub fn read_pyproject(candidate: &Path) -> Result<Option<OrderedMap<ConfigValue>
 /// its parents, and stops at the root. Within one directory the names are
 /// `sesslint.toml`, `.sesslint.toml`, then `pyproject.toml`.
 ///
-/// `sesslint.toml` and `.sesslint.toml` are returned when they are files,
-/// without reading them. An unreadable `pyproject.toml`, or one without
-/// the marker `[tool.sesslint`, is skipped. A `pyproject.toml` with the marker
-/// returns [`TOMLLIB_UNAVAILABLE`] and does not continue.
-///
-/// # Errors
-///
-/// [`TOMLLIB_UNAVAILABLE`] when a discovered `pyproject.toml` contains the marker.
+/// `pyproject.toml` is returned only when it parses and contains a
+/// `[tool.sesslint]` table. A `pyproject.toml` containing the literal marker
+/// `[tool.sesslint` that fails to parse fails closed.
 pub fn find_config_file(start: &Path) -> Result<Option<PathBuf>, ConfigError> {
     let directory = discovery_directory(start);
     for current in directory.ancestors() {
@@ -207,10 +189,12 @@ pub fn find_config_file(start: &Path) -> Result<Option<PathBuf>, ConfigError> {
                 continue;
             }
             if name == "pyproject.toml" {
-                match read_pyproject(&candidate)? {
-                    Some(_) => return Ok(Some(candidate)),
-                    None => continue,
+                if let Some(raw) = read_pyproject(&candidate)? {
+                    if extract_section(&candidate, &raw).is_some() {
+                        return Ok(Some(candidate));
+                    }
                 }
+                continue;
             }
             return Ok(Some(candidate));
         }
@@ -266,19 +250,13 @@ pub fn validate_keys(
 
 /// Load and validate sesslint configuration.
 ///
-/// `explicit` disables discovery. A directory, a missing file, and an
-/// unreadable file fail closed. A readable explicit file is read and then
-/// `tomllib.load` returns [`TOMLLIB_UNAVAILABLE`]. Discovery that finds
-/// nothing returns an empty map and does not call the parser. A discovered
-/// `sesslint.toml` or `.sesslint.toml` is the same parser error.
+/// `explicit` disables discovery. A directory, a missing file, an unreadable
+/// file, invalid TOML, invalid keys/values, or an explicit `pyproject.toml`
+/// lacking `[tool.sesslint]` fail closed. Discovery that finds nothing returns
+/// an empty map.
 ///
 /// Pass `start` in tests. The process current directory is used only when
 /// both arguments are [`None`].
-///
-/// # Errors
-///
-/// A directory explicit path, a missing explicit file, an unreadable file,
-/// [`TOMLLIB_UNAVAILABLE`], or a discovery error from [`find_config_file`].
 pub fn load_config(
     start: Option<&Path>,
     explicit: Option<&Path>,
@@ -307,14 +285,25 @@ pub fn load_config(
             None => return Ok(OrderedMap::new()),
         }
     };
-    match fs::read(&config_path) {
-        // `tomllib.load` would parse `_blob`. Nothing is decoded.
-        Ok(_blob) => Err(ConfigError::TomllibUnavailable),
-        Err(error) => Err(ConfigError::Message(format!(
+    let blob = fs::read(&config_path).map_err(|error| {
+        ConfigError::Message(format!(
             "Cannot read config file {}: {error}",
             config_path.display()
-        ))),
-    }
+        ))
+    })?;
+    let raw = crate::toml_parse::parse_toml_bytes(&blob).map_err(|err| {
+        ConfigError::Message(format!("Invalid TOML in {}: {err}", config_path.display()))
+    })?;
+    let Some(section) = extract_section(&config_path, &raw) else {
+        if explicit.is_some() {
+            return Err(ConfigError::Message(format!(
+                "No [tool.sesslint] section found in {}",
+                config_path.display()
+            )));
+        }
+        return Ok(OrderedMap::new());
+    };
+    validate_keys(&section, &config_path)
 }
 
 fn fs_current_dir() -> Result<PathBuf, ConfigError> {
@@ -771,25 +760,38 @@ mod tests {
     }
 
     #[test]
-    fn profile_string_returns_builtin_error() {
+    fn profile_string_validates_against_registered_profiles() {
         assert_eq!(
-            allowed_profiles().unwrap_err().to_string(),
-            "sesslint.profiles.builtin is not available"
+            allowed_profiles().unwrap(),
+            vec![
+                "claude-strict".to_owned(),
+                "neutral".to_owned(),
+                "openai-strict".to_owned(),
+            ]
         );
+        let mut ok_cfg = OrderedMap::new();
+        ok_cfg.insert("profile", ConfigValue::Str("  neutral  ".into()));
+        let validated = validate_keys(&ok_cfg, source()).unwrap();
+        assert_eq!(
+            validated.get("profile"),
+            Some(&ConfigValue::Str("neutral".into()))
+        );
+
         let mut cfg = OrderedMap::new();
         cfg.insert("profile", ConfigValue::Str("  synthetic-profile  ".into()));
         let err = validate_keys(&cfg, source()).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "sesslint.profiles.builtin is not available"
+            format!(
+                "Config key 'profile' must be one of ['claude-strict', 'neutral', 'openai-strict'] in {}, got 'synthetic-profile'",
+                source().display()
+            )
         );
-        assert!(!err.to_string().contains("must be one of"));
 
         let mut empty = OrderedMap::new();
         empty.insert("profile", ConfigValue::Str("".into()));
         let err = validate_keys(&empty, source()).unwrap_err().to_string();
         assert!(err.contains("non-empty string"));
-        assert!(!err.contains("not available"));
     }
 
     #[test]
@@ -1111,19 +1113,24 @@ mod tests {
         let root = scratch.path.clone();
         let nested = root.join("sub");
         write_file(&root.join("sesslint.toml"), b"fail_on = \"warning\"\n");
-        write_file(
-            &nested.join("pyproject.toml"),
-            b"[tool.sesslint]\nfail_on = \"error\"\n",
-        );
+        let pyproj = nested.join("pyproject.toml");
+        write_file(&pyproj, b"[tool.sesslint]\nfail_on = \"error\"\n");
         assert_eq!(
-            find_config_file(&nested).unwrap_err().to_string(),
-            TOMLLIB_UNAVAILABLE
+            find_config_file(&nested).unwrap().as_deref(),
+            Some(pyproj.as_path())
         );
+        let loaded = load_config(Some(&nested), None).unwrap();
         assert_eq!(
-            load_config(Some(&nested), None).unwrap_err().to_string(),
-            TOMLLIB_UNAVAILABLE
+            loaded.get("fail_on"),
+            Some(&ConfigValue::Str("error".into()))
         );
-        assert_eq!(TOMLLIB_UNAVAILABLE, "tomllib is not available");
+
+        let broken = scratch.path.join("broken").join("pyproject.toml");
+        write_file(&broken, b"[tool.sesslint]\nfail_on = [unterminated\n");
+        let err = find_config_file(&scratch.path.join("broken"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.starts_with("Invalid TOML in "), "{err}");
     }
 
     #[test]
@@ -1134,13 +1141,11 @@ mod tests {
         assert!(read_pyproject(&scratch.path).unwrap().is_none());
         let unmarked = scratch.path.join("sub").join("pyproject.toml");
         write_file(&unmarked, b"[project]\nname = \"synthetic\"\n");
-        assert!(read_pyproject(&unmarked).unwrap().is_none());
+        assert!(read_pyproject(&unmarked).unwrap().is_some());
         let marked = scratch.path.join("marked.toml");
         write_file(&marked, b"prefix [tool.sesslint suffix");
-        assert_eq!(
-            read_pyproject(&marked).unwrap_err().to_string(),
-            TOMLLIB_UNAVAILABLE
-        );
+        let err = read_pyproject(&marked).unwrap_err().to_string();
+        assert!(err.starts_with("Invalid TOML in "), "{err}");
     }
 
     #[test]
@@ -1183,41 +1188,41 @@ mod tests {
     }
 
     #[test]
-    fn readable_file_returns_parser_error_without_keys() {
+    fn readable_file_parses_and_validates_keys() {
         let scratch = Scratch::new();
         let file = scratch.path.join("sesslint.toml");
-        write_file(&file, b"fail_on = \"warning\"\n");
+        write_file(&file, b"fail_on = \"warning\"\nprofile = \"neutral\"\n");
+        let explicit_cfg = load_config(Some(&scratch.path), Some(&file)).unwrap();
         assert_eq!(
-            load_config(Some(&scratch.path), Some(&file))
-                .unwrap_err()
-                .to_string(),
-            TOMLLIB_UNAVAILABLE
+            explicit_cfg.get("fail_on"),
+            Some(&ConfigValue::Str("warning".into()))
         );
         assert_eq!(
-            load_config(Some(&scratch.path), None)
-                .unwrap_err()
-                .to_string(),
-            TOMLLIB_UNAVAILABLE
+            explicit_cfg.get("profile"),
+            Some(&ConfigValue::Str("neutral".into()))
         );
+        let discovered_cfg = load_config(Some(&scratch.path), None).unwrap();
+        assert_eq!(discovered_cfg, explicit_cfg);
+
         let project = scratch.path.join("other").join("pyproject.toml");
         write_file(&project, b"[project]\nname = \"synthetic\"\n");
         assert_eq!(
             load_config(None, Some(&project)).unwrap_err().to_string(),
-            TOMLLIB_UNAVAILABLE
+            format!("No [tool.sesslint] section found in {}", project.display())
         );
         let dot = scratch.path.join("dot").join(".sesslint.toml");
-        write_file(&dot, b"adapter = \"auto\"\n");
+        write_file(&dot, b"adapter = \"auto\"\nmax_files = 10\n");
         assert_eq!(
             find_config_file(&scratch.path.join("dot"))
                 .unwrap()
                 .as_deref(),
             Some(dot.as_path())
         );
+        let dot_cfg = load_config(Some(&scratch.path.join("dot")), None).unwrap();
         assert_eq!(
-            load_config(Some(&scratch.path.join("dot")), None)
-                .unwrap_err()
-                .to_string(),
-            TOMLLIB_UNAVAILABLE
+            dot_cfg.get("adapter"),
+            Some(&ConfigValue::Str("auto".into()))
         );
+        assert_eq!(dot_cfg.get("max_files"), Some(&ConfigValue::Int(10)));
     }
 }

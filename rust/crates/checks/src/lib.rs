@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 mod error;
+mod toml_parse;
 
 pub use error::ChecksError;
 
@@ -92,6 +93,7 @@ pub use identity::{
     cap_findings, check_identities, compute_identity_fingerprint, diff_field_names,
     MAX_IDENTITY_FINDINGS, MAX_RECORD_INDEXES_IN_EVIDENCE,
 };
+pub use model::finding::compute_finding_fingerprint;
 pub use ordering::check_ordering;
 pub use size::check_size_anomaly;
 pub use tool_pairing_1::{
@@ -179,8 +181,8 @@ mod tests {
             ["neutral", "claude-strict", "openai-strict"]
         );
         assert_eq!(
-            super::get_profile("neutral").unwrap_err().to_string(),
-            "sesslint.profiles.builtin is not available"
+            super::get_profile("neutral").expect("neutral profile").name,
+            "neutral"
         );
     }
 }
