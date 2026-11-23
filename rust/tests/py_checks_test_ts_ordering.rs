@@ -24,7 +24,7 @@ use sesslint_rust_workspace::PACKAGE_NAME;
 
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
 const PINNED_TEST_COUNT: usize = 12;
-const ORDERING_VECTOR_COUNT: usize = 9;
+const ORDERING_VECTOR_COUNT: usize = 11;
 const VECTORS_REL: &str = "parity/vectors/checks.ordering/vectors.json";
 
 /// `covered` names every vector id in `checks.ordering/vectors.json` that
@@ -62,6 +62,8 @@ const ORDERING_VECTORS: &[(&str, &str, bool)] = &[
     ("unparseable_ts_child_silent", "ordering_events", false),
     ("unparseable_ts_parent_silent", "ordering_events", false),
     ("negative_skew_error", "ordering_events", true),
+    ("single_violation_emits_sl008", "ordering_events", false),
+    ("two_violations_aggregate_sl008", "ordering_events", false),
 ];
 
 const ROWS: &[Row] = &[
@@ -291,13 +293,15 @@ fn covered_vector_ids_are_present_in_checks_ordering_vectors() {
         );
         if !fails {
             assert!(
-                slice.contains("\"check_findings_len\": 0"),
-                "{id} is missing a silent check_findings_len"
+                slice.contains("\"check_findings_len\": 0") || slice.contains("\"findings\": ["),
+                "{id} is missing check_findings_len or findings"
             );
-            assert!(
-                slice.contains("\"ordering_record_none\": true"),
-                "{id} is missing ordering_record_none"
-            );
+            if slice.contains("\"check_findings_len\": 0") {
+                assert!(
+                    slice.contains("\"ordering_record_none\": true"),
+                    "{id} is missing ordering_record_none"
+                );
+            }
         }
     }
 

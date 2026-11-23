@@ -518,6 +518,35 @@ pub fn ordering_record(
     }))
 }
 
+fn initial_evidence(record: &OrderingRecord) -> Result<PyValue, OrderingError> {
+    Ok(PyValue::map(vec![
+        (
+            PyValue::string("record_id"),
+            PyValue::string(record.record_id.clone()),
+        ),
+        (
+            PyValue::string("parent_id"),
+            PyValue::string(record.parent_id.clone()),
+        ),
+        (
+            PyValue::string("ts_delta_ms"),
+            PyValue::int(record.ts_delta_ms),
+        ),
+        (
+            PyValue::string("child_index"),
+            PyValue::int(usize_to_i64(record.child_index)?),
+        ),
+        (
+            PyValue::string("parent_index"),
+            PyValue::int(usize_to_i64(record.parent_index)?),
+        ),
+        (
+            PyValue::string("record_ordinal"),
+            PyValue::int(usize_to_i64(record.record_ordinal)?),
+        ),
+    ]))
+}
+
 fn record_evidence(record: &OrderingRecord) -> Result<PyValue, OrderingError> {
     Ok(PyValue::map(vec![
         (
@@ -559,8 +588,10 @@ fn record_evidence(record: &OrderingRecord) -> Result<PyValue, OrderingError> {
 /// Python: `check_ordering`.
 ///
 /// No violation returns an empty list and does not call [`make_finding`].
-/// A violation calls [`make_finding`] with the fingerprint omitted.
-/// [`make_finding`] fills the digest and the finding is kept. `max_findings`
+/// A violation calls [`make_finding`] on the first violating edge's evidence
+/// (before attaching aggregate `count`, `max_delta_ms`, and `timestamp_skew_ms`
+/// via `dataclasses.replace` in Python), so the fingerprint excludes `count`
+/// while the returned finding carries the full aggregate evidence. `max_findings`
 /// is ignored.
 pub fn check_ordering(
     events: &[EventValue],
@@ -593,6 +624,31 @@ pub fn check_ordering(
         line_num.map(SourceLine::Int),
         Some(record.record_id.as_str()),
     )?;
+    let related_ids = PyValue::tuple(vec![
+        PyValue::string(record.record_id.clone()),
+        PyValue::string(record.parent_id.clone()),
+    ]);
+    // Python calls make_finding on the first violating edge before attaching
+    // aggregate count/max_delta_ms/timestamp_skew_ms via dataclasses.replace,
+    // so the fingerprint preimage omits `count` even though `count` is in
+    // CANONICAL_EVIDENCE_KEYS.
+    let initial = make_finding(&MakeFindingInput {
+        code: PyValue::string(SL008),
+        severity: PyValue::severity(Severity::Warning),
+        repairability: PyValue::repairability(Repairability::Manual),
+        message_template: PyValue::string(MSG_SL008),
+        template_args: PyValue::None,
+        source: PyValue::source(source.clone()),
+        related_ids: related_ids.clone(),
+        evidence: initial_evidence(&record)?,
+        fingerprint: PyValue::None,
+        adapter_id: Some(ctx.adapter_id().to_owned()),
+        adapter_version: Some(ctx.adapter_version().to_owned()),
+        profile_id: Some(ctx.profile_id().to_owned()),
+        profile_version: Some(ctx.profile_version().to_owned()),
+        ordinal: None,
+        context: None,
+    })?;
     Ok(vec![make_finding(&MakeFindingInput {
         code: PyValue::string(SL008),
         severity: PyValue::severity(Severity::Warning),
@@ -600,12 +656,9 @@ pub fn check_ordering(
         message_template: PyValue::string(MSG_SL008),
         template_args: PyValue::None,
         source: PyValue::source(source),
-        related_ids: PyValue::tuple(vec![
-            PyValue::string(record.record_id.clone()),
-            PyValue::string(record.parent_id.clone()),
-        ]),
+        related_ids,
         evidence: record_evidence(&record)?,
-        fingerprint: PyValue::None,
+        fingerprint: PyValue::string(initial.fingerprint()),
         adapter_id: Some(ctx.adapter_id().to_owned()),
         adapter_version: Some(ctx.adapter_version().to_owned()),
         profile_id: Some(ctx.profile_id().to_owned()),
@@ -782,10 +835,15 @@ mod tests {
         assert_eq!(record.child_index, 1);
         assert_eq!(record.record_ordinal, 1);
         assert_eq!(record.parent_id, "evt-parent-synthetic");
+        let single_findings = check_ordering(&events[..2], None, None, None, Some(0)).unwrap();
         let findings = check_ordering(&events, None, None, None, Some(0)).unwrap();
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].code(), "SL008");
         assert!(is_lower_hex16(findings[0].fingerprint()));
+        // Aggregate `count`/`max_delta_ms`/`timestamp_skew_ms` are attached after
+        // fingerprinting in Python (`dataclasses.replace`), so a second violating
+        // child preserves the first anchor's fingerprint.
+        assert_eq!(findings[0].fingerprint(), single_findings[0].fingerprint());
     }
 
     #[test]

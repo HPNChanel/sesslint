@@ -15,19 +15,15 @@ from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
 PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+DOCUMENT_PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 ORDERING_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
 ORDERING_RS_SHA256 = (
-    "e2884c2cf0fb19eaa3c9fa94b155021ad6c78be5ff7a2d2d812aa0de4cb3d54f"
+    "d3a3753093066edba59a4d5b7e53d53643ffe1f7bcaf2018cafa5169419d7e21"
 )
 MODULE = "sesslint.checks.ordering"
 NEGATIVE_SKEW_MSG = "timestamp_skew_ms must be a nonnegative integer"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "A real violation calls make_finding with the fingerprint omitted. "
-    "Python emits one SL008 finding. "
-    "Do not require the two-second edge with skew 0 as a silent vector.",
-    "A second violating edge updates count and max_delta_ms on the aggregate finding; "
-    "that path is also a finding on the Python side.",
     "Python bool is not an int: type(True) is bool is rejected for timestamp_skew_ms. "
     "Rust uses Option<i64>, so a bool skew is not represented.",
     "No chrono: a timestamp form the hand parser cannot read is skipped, matching "
@@ -393,6 +389,88 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
         }
     )
 
+    def summarize_findings(findings: list[Any]) -> list[dict[str, Any]]:
+        return [
+            {
+                "code": f.code,
+                "severity": str(f.severity),
+                "repairability": str(f.repairability),
+                "fingerprint": f.fingerprint,
+                "message": f.message,
+                "source_path": f.source.path,
+                "source_line": f.source.line,
+                "record_id": f.source.record_id,
+            }
+            for f in findings
+        ]
+
+    # 9) Single violation with skew 0 emits one SL008 finding
+    ev_single_sl008 = [
+        session_event("evt-par-ord-p5", None, 0, "2024-01-01T00:00:02Z", "message"),
+        session_event(
+            "evt-par-ord-c5",
+            "evt-par-ord-p5",
+            1,
+            "2024-01-01T00:00:00Z",
+            "message",
+        ),
+    ]
+    single_findings = mod.check_ordering(
+        ev_single_sl008, source_path="synth.jsonl", timestamp_skew_ms=0
+    )
+    if len(single_findings) != 1 or single_findings[0].code != "SL008":
+        raise SystemExit("single_violation_emits_sl008: expected 1 SL008 finding")
+    out.append(
+        {
+            "id": "single_violation_emits_sl008",
+            "construct": {
+                **encode_construct_ordering_events(ev_single_sl008),
+                "source_path": "synth.jsonl",
+                "timestamp_skew_ms": 0,
+            },
+            "expected": {
+                "findings": summarize_findings(single_findings),
+            },
+        }
+    )
+
+    # 10) Two violating edges aggregate into one SL008 finding (count=2, max_delta_ms=3000)
+    ev_multi_sl008 = [
+        session_event("evt-par-ord-p6", None, 0, "2024-01-01T00:00:05Z", "message"),
+        session_event(
+            "evt-par-ord-c6a",
+            "evt-par-ord-p6",
+            1,
+            "2024-01-01T00:00:03Z",
+            "message",
+        ),
+        session_event(
+            "evt-par-ord-c6b",
+            "evt-par-ord-p6",
+            2,
+            "2024-01-01T00:00:02Z",
+            "message",
+        ),
+    ]
+    multi_findings = mod.check_ordering(
+        ev_multi_sl008, source_path="synth.jsonl", timestamp_skew_ms=0
+    )
+    if len(multi_findings) != 1 or multi_findings[0].evidence.get("count") != 2:
+        raise SystemExit("two_violations_aggregate_sl008: expected aggregate SL008 finding")
+    out.append(
+        {
+            "id": "two_violations_aggregate_sl008",
+            "construct": {
+                **encode_construct_ordering_events(ev_multi_sl008),
+                "source_path": "synth.jsonl",
+                "timestamp_skew_ms": 0,
+            },
+            "expected": {
+                "findings": summarize_findings(multi_findings),
+            },
+        }
+    )
+
     return out
 
 
@@ -412,7 +490,7 @@ def main() -> int:
             raise SystemExit(
                 f'vector {spec["id"]!r}: expected silent; check_findings_len={ec}'
             )
-        if "ordering_error" in spec["expected"]:
+        if "ordering_error" in spec["expected"] or "findings" in spec["expected"]:
             continue
         on = spec["expected"].get("ordering_record_none")
         if on is not None and not on:
@@ -421,7 +499,7 @@ def main() -> int:
     document = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": PYTHON_COMMIT,
+        "python_commit": DOCUMENT_PYTHON_COMMIT,
         "checks_ordering_rs_sha256": ORDERING_RS_SHA256,
         "python_all": expected_all,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
@@ -434,7 +512,7 @@ def main() -> int:
     manifest = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": PYTHON_COMMIT,
+        "python_commit": DOCUMENT_PYTHON_COMMIT,
         "checks_ordering_rs_sha256": ORDERING_RS_SHA256,
         "vector_count": len(vectors),
         "vectors_sha256": digest,
@@ -454,7 +532,7 @@ def main() -> int:
         ),
         "generator": "rust/parity/vectors/checks.ordering/generate",
         "origin": "synthetic",
-        "python_commit": PYTHON_COMMIT,
+        "python_commit": DOCUMENT_PYTHON_COMMIT,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
     }
     (out_dir / "PROVENANCE.json").write_text(

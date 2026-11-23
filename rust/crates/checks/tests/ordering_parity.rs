@@ -1,8 +1,7 @@
 //! Module-surface parity for `sesslint.checks.ordering` against pinned Python vectors.
 //!
-//! Exercises [`check_ordering`], [`ordering_record`], and [`ALL`] on cases that are
-//! silent on both sides (no findings from Python `check_ordering`) or only exercise
-//! the shared negative-skew error message.
+//! Exercises [`check_ordering`], [`ordering_record`], and [`ALL`] on silent,
+//! negative-skew error, and SL008 firing/aggregated cases.
 
 use checks::ordering::{check_ordering, ordering_record, ALL};
 use model::canonical::{Payload, SessionEvent};
@@ -12,15 +11,15 @@ use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/checks.ordering/vectors.json";
 const MANIFEST_REL: &str = "../../parity/vectors/checks.ordering/manifest.json";
-const EXPECTED_VECTOR_COUNT: usize = 9;
+const EXPECTED_VECTOR_COUNT: usize = 11;
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.checks.ordering";
 const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_CHECKS_ORDERING_RS_SHA256: &str =
-    "e2884c2cf0fb19eaa3c9fa94b155021ad6c78be5ff7a2d2d812aa0de4cb3d54f";
+    "d3a3753093066edba59a4d5b7e53d53643ffe1f7bcaf2018cafa5169419d7e21";
 const EXPECTED_VECTORS_SHA256: &str =
-    "9da36ac2ab9fc75b429c04e642bd184a255d1959bccae89109134a98098f267f";
+    "1541f5d860290f3daf117d45373bb3d0e9d81f6ad385018ecf591528f0afe2b0";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -107,17 +106,16 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
 
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
     assert!(
-        gaps.iter().all(
-            |item| matches!(item, JsonValue::Str(s) if !s.contains("FINGERPRINT_CODEC_UNAVAILABLE"))
-        ),
-        "ordering findings are kept; the codec gap must stay out"
+        gaps.iter().all(|item| matches!(
+            item,
+            JsonValue::Str(s)
+                if !s.contains("FINGERPRINT_CODEC_UNAVAILABLE")
+                    && !s.contains("skew 0")
+                    && !s.contains("max_delta_ms")
+        )),
+        "ordering SL008 findings are asserted; stale finding gaps must stay out"
     );
-    let gap_markers = [
-        "skew 0",
-        "max_delta_ms",
-        "Option<i64>",
-        "_parse_ts",
-    ];
+    let gap_markers = ["Option<i64>", "_parse_ts"];
     for marker in gap_markers {
         assert!(
             gaps.iter()
@@ -132,14 +130,77 @@ fn assert_case(case: &VectorCase) {
     match kind.as_str() {
         "ordering_events" => {
             let events = decode_event_value_list(&case.construct, "events").expect("events");
+            let source_path = string_field(&case.construct, "source_path").ok();
             let skew = optional_i64_field(&case.construct, "timestamp_skew_ms")
                 .expect("timestamp_skew_ms field");
 
             if let Ok(msg) = string_field(&case.expected, "ordering_error") {
                 let err = ordering_record(&events, None, skew).unwrap_err();
                 assert_eq!(err.to_string(), msg, "{}", case.id);
-                let err2 = check_ordering(&events, None, None, None, skew).unwrap_err();
+                let err2 =
+                    check_ordering(&events, source_path.as_deref(), None, None, skew).unwrap_err();
                 assert_eq!(err2.to_string(), msg, "{}", case.id);
+                return;
+            }
+
+            if let Ok(expected_findings) = array_field(&case.expected, "findings") {
+                let findings = check_ordering(&events, source_path.as_deref(), None, None, skew)
+                    .unwrap_or_else(|err| panic!("{}: check_ordering: {err}", case.id));
+                assert_eq!(findings.len(), expected_findings.len(), "{}", case.id);
+                for (idx, item) in expected_findings.iter().enumerate() {
+                    let obj = as_object(item, "finding").expect("finding object");
+                    let f = &findings[idx];
+                    assert_eq!(
+                        f.code(),
+                        string_field(obj, "code").expect("code"),
+                        "{}[{idx}]",
+                        case.id
+                    );
+                    assert_eq!(
+                        f.severity().as_str(),
+                        string_field(obj, "severity").expect("severity"),
+                        "{}[{idx}]",
+                        case.id
+                    );
+                    assert_eq!(
+                        f.repairability().as_str(),
+                        string_field(obj, "repairability").expect("repairability"),
+                        "{}[{idx}]",
+                        case.id
+                    );
+                    assert_eq!(
+                        f.fingerprint(),
+                        string_field(obj, "fingerprint").expect("fingerprint"),
+                        "{}[{idx}]",
+                        case.id
+                    );
+                    assert_eq!(
+                        f.message(),
+                        string_field(obj, "message").expect("message"),
+                        "{}[{idx}]",
+                        case.id
+                    );
+                    assert_eq!(
+                        f.source().path(),
+                        string_field(obj, "source_path").expect("source_path"),
+                        "{}[{idx}]",
+                        case.id
+                    );
+                    assert_eq!(
+                        f.source().line(),
+                        optional_nullable_i64_field(obj, "source_line").expect("source_line"),
+                        "{}[{idx}]",
+                        case.id
+                    );
+                    assert_eq!(
+                        f.source().record_id(),
+                        optional_nullable_string_field(obj, "record_id")
+                            .expect("record_id")
+                            .as_deref(),
+                        "{}[{idx}]",
+                        case.id
+                    );
+                }
                 return;
             }
 
@@ -151,11 +212,37 @@ fn assert_case(case: &VectorCase) {
 
             let check_findings_len =
                 usize_field(&case.expected, "check_findings_len").expect("check_findings_len");
-            let findings = check_ordering(&events, None, None, None, skew)
+            let findings = check_ordering(&events, source_path.as_deref(), None, None, skew)
                 .unwrap_or_else(|err| panic!("{}: check_ordering: {err}", case.id));
             assert_eq!(findings.len(), check_findings_len, "{}", case.id);
         }
         other => panic!("{}: unknown construct type {other}", case.id),
+    }
+}
+
+fn optional_nullable_i64_field(
+    obj: &[(String, JsonValue)],
+    key: &str,
+) -> Result<Option<i64>, ParseError> {
+    match obj.iter().find(|(k, _)| k == key) {
+        None | Some((_, JsonValue::Null)) => Ok(None),
+        Some((_, JsonValue::Number(n))) => Ok(Some(*n)),
+        _ => Err(ParseError {
+            message: format!("{key} must be number or null"),
+        }),
+    }
+}
+
+fn optional_nullable_string_field(
+    obj: &[(String, JsonValue)],
+    key: &str,
+) -> Result<Option<String>, ParseError> {
+    match obj.iter().find(|(k, _)| k == key) {
+        None | Some((_, JsonValue::Null)) => Ok(None),
+        Some((_, JsonValue::Str(s))) => Ok(Some(s.clone())),
+        _ => Err(ParseError {
+            message: format!("{key} must be string or null"),
+        }),
     }
 }
 

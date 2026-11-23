@@ -2,13 +2,11 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.ordering",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_ordering_rs_sha256": "e2884c2cf0fb19eaa3c9fa94b155021ad6c78be5ff7a2d2d812aa0de4cb3d54f",
+  "checks_ordering_rs_sha256": "d3a3753093066edba59a4d5b7e53d53643ffe1f7bcaf2018cafa5169419d7e21",
   "python_all": [
     "check_ordering"
   ],
   "known_parity_gaps": [
-    "A real violation calls make_finding with the fingerprint omitted. Python emits one SL008 finding. Do not require the two-second edge with skew 0 as a silent vector.",
-    "A second violating edge updates count and max_delta_ms on the aggregate finding; that path is also a finding on the Python side.",
     "Python bool is not an int: type(True) is bool is rejected for timestamp_skew_ms. Rust uses Option<i64>, so a bool skew is not represented.",
     "No chrono: a timestamp form the hand parser cannot read is skipped, matching Python ValueError inside _parse_ts."
   ],
@@ -1138,6 +1136,322 @@
       },
       "expected": {
         "ordering_error": "timestamp_skew_ms must be a nonnegative integer"
+      }
+    },
+    {
+      "id": "single_violation_emits_sl008",
+      "construct": {
+        "type": "ordering_events",
+        "events": [
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-ord-p5"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "ts",
+                {
+                  "t": "str",
+                  "v": "2024-01-01T00:00:02Z"
+                }
+              ],
+              [
+                "actor",
+                {
+                  "t": "str",
+                  "v": "assistant"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-ord-c5"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "evt-par-ord-p5"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "ts",
+                {
+                  "t": "str",
+                  "v": "2024-01-01T00:00:00Z"
+                }
+              ],
+              [
+                "actor",
+                {
+                  "t": "str",
+                  "v": "assistant"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          }
+        ],
+        "source_path": "synth.jsonl",
+        "timestamp_skew_ms": 0
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL008",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "10eed52f75ae0de9",
+            "message": "Non-monotonic timestamp for record evt-par-ord-c5",
+            "source_path": "synth.jsonl",
+            "source_line": null,
+            "record_id": "evt-par-ord-c5"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two_violations_aggregate_sl008",
+      "construct": {
+        "type": "ordering_events",
+        "events": [
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-ord-p6"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "ts",
+                {
+                  "t": "str",
+                  "v": "2024-01-01T00:00:05Z"
+                }
+              ],
+              [
+                "actor",
+                {
+                  "t": "str",
+                  "v": "assistant"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-ord-c6a"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "evt-par-ord-p6"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "ts",
+                {
+                  "t": "str",
+                  "v": "2024-01-01T00:00:03Z"
+                }
+              ],
+              [
+                "actor",
+                {
+                  "t": "str",
+                  "v": "assistant"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          },
+          {
+            "format": "session",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-par-ord-c6b"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "evt-par-ord-p6"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ],
+              [
+                "ts",
+                {
+                  "t": "str",
+                  "v": "2024-01-01T00:00:02Z"
+                }
+              ],
+              [
+                "actor",
+                {
+                  "t": "str",
+                  "v": "assistant"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "extra_fields",
+                {
+                  "t": "map",
+                  "entries": []
+                }
+              ]
+            ]
+          }
+        ],
+        "source_path": "synth.jsonl",
+        "timestamp_skew_ms": 0
+      },
+      "expected": {
+        "findings": [
+          {
+            "code": "SL008",
+            "severity": "warning",
+            "repairability": "manual",
+            "fingerprint": "9136b87704d86e91",
+            "message": "Non-monotonic timestamp for record evt-par-ord-c6a",
+            "source_path": "synth.jsonl",
+            "source_line": null,
+            "record_id": "evt-par-ord-c6a"
+          }
+        ]
       }
     }
   ]
