@@ -1009,7 +1009,7 @@ def census_crate(name: str, pin: str) -> int:
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="run", add_help=False)
     parser.add_argument("--strict", action="store_true")
-    parser.add_argument("--crate", default=None)
+    parser.add_argument("--crate", action="append", default=None)
     parser.add_argument("--rust-bin", default=None)
     parser.add_argument("--fixture", default=None)
     parser.add_argument("rest", nargs=argparse.REMAINDER)
@@ -1035,10 +1035,26 @@ def main(argv: list[str]) -> int:
     pin = load_pin()
     if pin is None:
         return refuse("pin_mismatch", pin="refused")
-    if args.crate is not None:
+    if args.crate:
         if args.fixture is not None or list(args.rest):
             return refuse("crate_and_fixture", pin=pin)
-        return census_crate(args.crate, pin)
+        if len(args.crate) == 1:
+            return census_crate(args.crate[0], pin)
+        seen: set[str] = set()
+        for name in args.crate:
+            if name not in CRATE_CORPORA:
+                sys.stderr.write("reason=unknown_crate\n")
+                return 2
+            if name in seen:
+                sys.stderr.write("reason=duplicate_crate\n")
+                return 2
+            seen.add(name)
+        worst = 0
+        for name in args.crate:
+            code = census_crate(name, pin)
+            if code > worst:
+                worst = code
+        return worst
     try:
         divergences = load_registry(HERE / "KNOWN_DIVERGENCES.md")
     except RegistryError as exc:

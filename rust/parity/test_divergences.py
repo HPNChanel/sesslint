@@ -386,6 +386,51 @@ class RunnerTests(unittest.TestCase):
     def test_real_corpora_are_assigned_once(self):
         self.assertEqual(self.runner.unmapped_corpora(), [])
 
+    def test_multiple_crate_flags_execute_all_and_fail_closed(self):
+        runner = self.runner
+        pin = "02694d537104659df66cdd084354739f3cccc440"
+        expected = {"text": "ok"}
+        self.write_corpus(
+            "vectors/alpha", pin, [{"id": "a", "expected": expected, "rust": expected}]
+        )
+        self.write_corpus(
+            "vectors/beta",
+            pin,
+            [{"id": "b", "expected": expected, "rust": expected}],
+            gaps=["GAP-beta"],
+        )
+        mapping = {
+            "alpha": ("vectors/alpha",),
+            "beta": ("vectors/beta",),
+        }
+        with (
+            patch.object(runner, "HERE", self.root),
+            patch.object(runner, "PIN_PATH", self.root / "PIN"),
+            patch.object(runner, "CRATE_CORPORA", mapping),
+        ):
+            (self.root / "PIN").write_text(f"{pin}\n", encoding="utf-8", newline="\n")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = runner.main(["--crate", "alpha", "--crate", "beta"])
+            self.assertEqual(code, 1)
+            self.assertIn("crate=alpha\n", out.getvalue())
+            self.assertIn("crate=beta\n", out.getvalue())
+            self.assertIn("gap=beta:GAP-beta\n", out.getvalue())
+
+            out2, err2 = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out2), contextlib.redirect_stderr(err2):
+                code2 = runner.main(["--crate", "alpha", "--crate", "not-a-crate"])
+            self.assertEqual(code2, 2)
+            self.assertIn("reason=unknown_crate", err2.getvalue())
+            self.assertEqual(out2.getvalue(), "")
+
+            out3, err3 = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out3), contextlib.redirect_stderr(err3):
+                code3 = runner.main(["--crate", "alpha", "--crate", "alpha"])
+            self.assertEqual(code3, 2)
+            self.assertIn("reason=duplicate_crate", err3.getvalue())
+            self.assertEqual(out3.getvalue(), "")
+
 
 if __name__ == "__main__":
     unittest.main()
