@@ -20,7 +20,7 @@ use sesslint_rust_workspace::PACKAGE_NAME;
 
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
 const PINNED_TEST_COUNT: usize = 24;
-const TOOL_PAIRING_1_VECTOR_COUNT: usize = 7;
+const TOOL_PAIRING_1_VECTOR_COUNT: usize = 9;
 const VECTORS_REL: &str = "parity/vectors/checks.tool_pairing_1/vectors.json";
 
 /// `covered` names a vector id in `checks.tool_pairing_1/vectors.json`.
@@ -43,8 +43,6 @@ struct Row {
 }
 
 /// Vector id, construct type, and whether the expected result is an error.
-/// These vectors record silent lengths, constants, or a fingerprint. None
-/// records an `"error"` field.
 const TOOL_PAIRING_1_VECTORS: &[(&str, &str, bool)] = &[
     ("empty_input_silent", "tool_pairing_events", false),
     (
@@ -61,6 +59,16 @@ const TOOL_PAIRING_1_VECTORS: &[(&str, &str, bool)] = &[
     ),
     ("constants_and_all", "tool_pairing_events", false),
     ("fingerprint_sl103_ab", "pairing_fingerprint", false),
+    (
+        "multi_results_mapping_identical_deterministic",
+        "tool_pairing_multi_results",
+        false,
+    ),
+    (
+        "multi_results_mapping_different_manual",
+        "tool_pairing_multi_results",
+        false,
+    ),
 ];
 
 const ROWS: &[Row] = &[

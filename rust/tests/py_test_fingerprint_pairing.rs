@@ -24,7 +24,7 @@ use sesslint_rust_workspace::PACKAGE_NAME;
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
 const PINNED_TEST_COUNT: usize = 8;
 const FINDING_VECTOR_COUNT: usize = 22;
-const PAIRING_1_VECTOR_COUNT: usize = 7;
+const PAIRING_1_VECTOR_COUNT: usize = 9;
 const PAIRING_2_VECTOR_COUNT: usize = 9;
 const CONTEXT_VECTOR_COUNT: usize = 15;
 
@@ -146,6 +146,14 @@ const PAIRING_1_VECTORS: &[(&str, &str)] = &[
     ),
     ("constants_and_all", "tool_pairing_events"),
     ("fingerprint_sl103_ab", "pairing_fingerprint"),
+    (
+        "multi_results_mapping_identical_deterministic",
+        "tool_pairing_multi_results",
+    ),
+    (
+        "multi_results_mapping_different_manual",
+        "tool_pairing_multi_results",
+    ),
 ];
 
 /// Vector id and construct type. Order matches `checks.tool_pairing_2/vectors.json`.
@@ -382,8 +390,8 @@ fn assert_pairing_catalog(json: &str, catalog: &[(&str, &str)], label: &str, rev
     let expected: Vec<&str> = catalog.iter().map(|(id, _)| *id).collect();
     assert_id_order(json, &expected, label);
     assert!(
-        json.contains("FINGERPRINT_CODEC_UNAVAILABLE"),
-        "{label} records the omitted-fingerprint gap"
+        !json.contains("FINGERPRINT_CODEC_UNAVAILABLE"),
+        "{label} dropped the stale omitted-fingerprint gap"
     );
     for &(id, construct) in catalog {
         let slice = vector_slice(json, id);

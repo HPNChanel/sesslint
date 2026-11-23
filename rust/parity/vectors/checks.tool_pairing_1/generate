@@ -15,16 +15,14 @@ from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
 PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+DOCUMENT_PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 TOOL_PAIRING_PY_PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
 TOOL_PAIRING_RS_SHA256 = (
-    "9fa6704624d65a08c688e8f3a9885af37b6832b10048cb5ed1d2f104fade3486"
+    "a3e6dc95fb6a5a6e7cdec80ea94303d5ff77e0bba53df0dca4ee729cc7facb11"
 )
 MODULE = "sesslint.checks.tool_pairing_1"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "A mapping tool_result payload calls compute_content_hash. Rust returns "
-    "sesslint._canonical_codec.payload_content_hash is not available and does not hash. "
-    "Python hashes the payload.",
     "Float and list ids or payloads are typed errors in Rust. Python uses str().",
     "Null tool_call correlation is still dangling on codex-rollout (SL102 finding). "
     "That case belongs in known_parity_gaps, not silent vectors.",
@@ -381,6 +379,62 @@ def vectors_from_module(mod: Any) -> list[dict[str, Any]]:
         }
     )
 
+    def summarize_findings(findings: list[Any]) -> list[dict[str, Any]]:
+        return [
+            {
+                "code": f.code,
+                "severity": str(f.severity),
+                "repairability": str(f.repairability),
+                "fingerprint": f.fingerprint,
+                "message": f.message,
+                "source_path": f.source.path,
+                "record_id": f.source.record_id,
+            }
+            for f in findings
+        ]
+
+    # 8) multi_results_mapping_identical_deterministic
+    identical_multi = [
+        session_event_tool("call-id-synth", 0, kind_call, "corr-id-synth"),
+        session_event_tool("res-id-1-synth", 1, kind_result, "corr-id-synth", {"ok": True, "n": 1}),
+        session_event_tool("res-id-2-synth", 2, kind_result, "corr-id-synth", {"n": 1, "ok": True}),
+    ]
+    identical_findings = mod.check_multi_results(identical_multi, source_path="synth.jsonl")
+    if len(identical_findings) != 1 or str(identical_findings[0].repairability) != "deterministic":
+        raise SystemExit("multi_results_mapping_identical_deterministic mismatch")
+    out.append(
+        {
+            "id": "multi_results_mapping_identical_deterministic",
+            "construct": {
+                "type": "tool_pairing_multi_results",
+                "source_path": "synth.jsonl",
+                "events": [encode_event_session(event_to_construct_dict(ev)) for ev in identical_multi],
+            },
+            "expected": {"findings": summarize_findings(identical_findings)},
+        }
+    )
+
+    # 9) multi_results_mapping_different_manual
+    diff_multi = [
+        session_event_tool("call-diff-synth", 0, kind_call, "corr-diff-synth"),
+        session_event_tool("res-diff-1-synth", 1, kind_result, "corr-diff-synth", {"k": 1}),
+        session_event_tool("res-diff-2-synth", 2, kind_result, "corr-diff-synth", {"k": 2}),
+    ]
+    diff_findings = mod.check_multi_results(diff_multi, source_path="synth.jsonl")
+    if len(diff_findings) != 1 or str(diff_findings[0].repairability) != "manual":
+        raise SystemExit("multi_results_mapping_different_manual mismatch")
+    out.append(
+        {
+            "id": "multi_results_mapping_different_manual",
+            "construct": {
+                "type": "tool_pairing_multi_results",
+                "source_path": "synth.jsonl",
+                "events": [encode_event_session(event_to_construct_dict(ev)) for ev in diff_multi],
+            },
+            "expected": {"findings": summarize_findings(diff_findings)},
+        }
+    )
+
     return out
 
 
@@ -411,7 +465,7 @@ def main() -> int:
     document = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": PYTHON_COMMIT,
+        "python_commit": DOCUMENT_PYTHON_COMMIT,
         "checks_tool_pairing_1_rs_sha256": TOOL_PAIRING_RS_SHA256,
         "python_all": expected_all,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
@@ -424,7 +478,7 @@ def main() -> int:
     manifest = {
         "schema": SCHEMA,
         "module": MODULE,
-        "python_commit": PYTHON_COMMIT,
+        "python_commit": DOCUMENT_PYTHON_COMMIT,
         "checks_tool_pairing_1_rs_sha256": TOOL_PAIRING_RS_SHA256,
         "vector_count": len(vectors),
         "vectors_sha256": digest,
@@ -444,7 +498,7 @@ def main() -> int:
         ),
         "generator": "rust/parity/vectors/checks.tool_pairing_1/generate",
         "origin": "synthetic",
-        "python_commit": PYTHON_COMMIT,
+        "python_commit": DOCUMENT_PYTHON_COMMIT,
         "known_parity_gaps": list(KNOWN_PARITY_GAPS),
     }
     (out_dir / "PROVENANCE.json").write_text(

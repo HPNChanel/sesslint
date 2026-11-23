@@ -2,12 +2,11 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.checks.tool_pairing_1",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "checks_tool_pairing_1_rs_sha256": "9fa6704624d65a08c688e8f3a9885af37b6832b10048cb5ed1d2f104fade3486",
-  "vector_count": 7,
-  "vectors_sha256": "433d2d1384bc6d9c34c8713befec2d19d54823fc1939e9bdaed51577129acdc0",
+  "checks_tool_pairing_1_rs_sha256": "a3e6dc95fb6a5a6e7cdec80ea94303d5ff77e0bba53df0dca4ee729cc7facb11",
+  "vector_count": 9,
+  "vectors_sha256": "468edb448b47c6f5966b8b1e216284155a5172c9eba7e0e4803bebc6f3646b46",
   "generator": "rust/parity/vectors/checks.tool_pairing_1/generate",
   "known_parity_gaps": [
-    "A mapping tool_result payload calls compute_content_hash. Rust returns sesslint._canonical_codec.payload_content_hash is not available and does not hash. Python hashes the payload.",
     "Float and list ids or payloads are typed errors in Rust. Python uses str().",
     "Null tool_call correlation is still dangling on codex-rollout (SL102 finding). That case belongs in known_parity_gaps, not silent vectors."
   ]

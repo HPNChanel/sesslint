@@ -8,7 +8,6 @@ use checks::tool_pairing_1::{
     check_tool_pairing_1, compute_pairing_fingerprint, ALL, CALL_KINDS, MAX_INDEX_SAMPLE_SIZE,
     MAX_PAIRING_FINDINGS, MAX_PAIRING_SAMPLE_SIZE, RESULT_KINDS,
 };
-use model::canonical::PAYLOAD_CONTENT_HASH_UNAVAILABLE;
 use model::canonical::{Payload, SessionEvent};
 use model::events::{EventField, EventMapping, EventValue};
 use serde_json::Value;
@@ -18,15 +17,15 @@ use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/checks.tool_pairing_1/vectors.json";
 const MANIFEST_REL: &str = "../../parity/vectors/checks.tool_pairing_1/manifest.json";
-const EXPECTED_VECTOR_COUNT: usize = 7;
+const EXPECTED_VECTOR_COUNT: usize = 9;
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.checks.tool_pairing_1";
 const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_CHECKS_TOOL_PAIRING_1_RS_SHA256: &str =
-    "9fa6704624d65a08c688e8f3a9885af37b6832b10048cb5ed1d2f104fade3486";
+    "a3e6dc95fb6a5a6e7cdec80ea94303d5ff77e0bba53df0dca4ee729cc7facb11";
 const EXPECTED_VECTORS_SHA256: &str =
-    "433d2d1384bc6d9c34c8713befec2d19d54823fc1939e9bdaed51577129acdc0";
+    "468edb448b47c6f5966b8b1e216284155a5172c9eba7e0e4803bebc6f3646b46";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -113,13 +112,12 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
     }
 
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
-    let gap_markers = [
-        PAYLOAD_CONTENT_HASH_UNAVAILABLE,
-        "sesslint._canonical_codec.payload_content_hash is not available",
-        "Float and list ids",
-        "Python uses str()",
-        "codex-rollout",
-    ];
+    assert!(
+        gaps.iter()
+            .all(|item| matches!(item, JsonValue::Str(s) if !s.contains("payload_content_hash"))),
+        "mapping tool_result payloads now hash; the payload_content_hash gap must stay out"
+    );
+    let gap_markers = ["Float and list ids", "Python uses str()", "codex-rollout"];
     for marker in gap_markers {
         assert!(
             gaps.iter()
@@ -242,6 +240,71 @@ fn assert_case(case: &VectorCase) {
             let fp = compute_pairing_fingerprint(&code, items);
             let expected_fp = string_field(&case.expected, "fingerprint").expect("fingerprint");
             assert_eq!(fp, expected_fp, "{}", case.id);
+        }
+        "tool_pairing_multi_results" => {
+            let source_path = string_field(&case.construct, "source_path").expect("source_path");
+            let events = decode_event_value_list(&case.construct, "events").expect("events");
+            let got = check_multi_results(&events, Some(source_path.as_str()), None, None)
+                .expect("check_multi_results");
+            let got_sl104 =
+                check_sl104(&events, Some(source_path.as_str()), None, None).expect("check_sl104");
+            assert_eq!(got, got_sl104, "{}: check_sl104 parity", case.id);
+            let expected_findings =
+                array_field(&case.expected, "findings").expect("expected findings");
+            assert_eq!(got.len(), expected_findings.len(), "{}: count", case.id);
+            for (idx, item) in expected_findings.iter().enumerate() {
+                let obj = as_object(item, "expected finding").expect("finding object");
+                let f = &got[idx];
+                assert_eq!(
+                    f.code(),
+                    string_field(obj, "code").expect("code"),
+                    "{}[{idx}].code",
+                    case.id
+                );
+                assert_eq!(
+                    f.severity().as_str(),
+                    string_field(obj, "severity").expect("severity"),
+                    "{}[{idx}].severity",
+                    case.id
+                );
+                assert_eq!(
+                    f.repairability().as_str(),
+                    string_field(obj, "repairability").expect("repairability"),
+                    "{}[{idx}].repairability",
+                    case.id
+                );
+                assert_eq!(
+                    f.fingerprint(),
+                    string_field(obj, "fingerprint").expect("fingerprint"),
+                    "{}[{idx}].fingerprint",
+                    case.id
+                );
+                assert_eq!(
+                    f.message(),
+                    string_field(obj, "message").expect("message"),
+                    "{}[{idx}].message",
+                    case.id
+                );
+                assert_eq!(
+                    f.source().path(),
+                    string_field(obj, "source_path").expect("source_path"),
+                    "{}[{idx}].source_path",
+                    case.id
+                );
+                let expected_rec_id = lookup_construct_value(obj, "record_id").and_then(|v| {
+                    if let JsonValue::Str(s) = v {
+                        Some(s.as_str())
+                    } else {
+                        None
+                    }
+                });
+                assert_eq!(
+                    f.source().record_id(),
+                    expected_rec_id,
+                    "{}[{idx}].record_id",
+                    case.id
+                );
+            }
         }
         other => panic!("{}: unknown construct type {other}", case.id),
     }

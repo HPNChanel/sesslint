@@ -60,12 +60,13 @@
 //! iterate the [`HashMap`]. This slice does not call
 //! [`crate::graph::cap_finding_sort_key`].
 //!
-//! A mapping result payload calls [`model::canonical::compute_content_hash`].
-//! That function always returns
-//! [`model::canonical::PAYLOAD_CONTENT_HASH_UNAVAILABLE`] and does not
-//! hash. The error is propagated immediately: later payloads are not
-//! scanned, repairability is not chosen, and [`make_finding`] is not
-//! called. Non-mapping payloads are stringified and are not hashed.
+//! A mapping result payload calls [`model::canonical::compute_content_hash`]
+//! and records the `sha256:<hex>` digest for identical-payload detection.
+//! Non-finite floats, cycles, or borrowed containers inside a mapping
+//! propagate [`model::canonical::PAYLOAD_CONTENT_HASH_UNAVAILABLE`] immediately:
+//! later payloads are not scanned, repairability is not chosen, and
+//! [`make_finding`] is not called. Non-mapping payloads are stringified and
+//! are not hashed.
 //!
 //! [`check_tool_pairing_1`] calls [`check_orphans`], [`check_dangling`],
 //! [`check_reused`], then [`check_multi_results`]. The first family error
@@ -85,10 +86,6 @@
 //!   finding.
 //! * Overflow [`make_finding`] appends a finding. `cap`, `total_count`, and
 //!   `truncated_count` are outside the fingerprint evidence allowlist.
-//! * A mapping result payload calls
-//!   [`model::canonical::compute_content_hash`]
-//!   ([`model::canonical::PAYLOAD_CONTENT_HASH_UNAVAILABLE`]). This slice
-//!   does not hash and does not invent a digest.
 //! * A float `source_location`, `correlation_id`, event `id`, or
 //!   non-mapping payload is
 //!   [`model::events::PYTHON_FLOAT_STR_UNREPRESENTABLE`]. Rust `Display`
@@ -379,7 +376,8 @@ pub fn cap_pairing_findings(
 /// Python `sorted_findings[:max_findings]`. A negative cap drops from the end.
 fn kept_prefix_len(len: usize, max_findings: i64) -> Result<usize, ToolPairing1Error> {
     if max_findings >= 0 {
-        let max = usize::try_from(max_findings).map_err(|_| ToolPairing1Error::PythonIntUnbounded)?;
+        let max =
+            usize::try_from(max_findings).map_err(|_| ToolPairing1Error::PythonIntUnbounded)?;
         return Ok(max.min(len));
     }
     let drop = max_findings
@@ -1180,7 +1178,8 @@ pub struct MultiResultRecord {
 /// One record per correlation id whose result list length is greater than 1.
 /// Keys are a sorted copy of the indexer result-key list. A single result
 /// is silent. The id sample is truncated to [`MAX_INDEX_SAMPLE_SIZE`].
-/// A mapping payload returns
+/// A mapping payload hashes via [`model::canonical::compute_content_hash`];
+/// non-finite floats, cycles, or borrowed maps return
 /// [`model::canonical::PAYLOAD_CONTENT_HASH_UNAVAILABLE`] immediately.
 pub fn record_multi_results(
     indexer: &ToolPairingIndexer<'_>,
@@ -1393,10 +1392,7 @@ fn field_payload_fingerprint(field: &EventField) -> Result<String, ToolPairing1E
 }
 
 fn mapping_payload_hash(payload: &Payload) -> Result<String, ToolPairing1Error> {
-    match compute_content_hash(payload) {
-        Ok(_digest) => Err(CanonicalUnavailable::payload_content_hash().into()),
-        Err(error) => Err(error.into()),
-    }
+    Ok(compute_content_hash(payload)?)
 }
 
 fn stringify_payload(payload: &Payload) -> Result<String, ToolPairing1Error> {
@@ -1496,15 +1492,13 @@ mod tests {
         MSG_OVERFLOW, MSG_SL101, MSG_SL102, MSG_SL103, MSG_SL104, RESULT_KINDS,
     };
     use crate::context::CheckContext;
-    use model::canonical::{SessionEvent, PAYLOAD_CONTENT_HASH_UNAVAILABLE};
+    use model::canonical::{Payload, SessionEvent, PAYLOAD_CONTENT_HASH_UNAVAILABLE};
     use model::codes::{Repairability, Severity, SL103};
     use model::events::{
         EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE,
         PYTHON_STR_UNREPRESENTABLE,
     };
-    use model::finding::{
-        Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION,
-    };
+    use model::finding::{Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION};
 
     fn is_lower_hex16(text: &str) -> bool {
         text.len() == 16 && text.chars().all(|ch| matches!(ch, '0'..='9' | 'a'..='f'))
@@ -1696,8 +1690,7 @@ mod tests {
         assert_eq!(out[0].code(), SL103);
         assert_eq!(out[0].message(), MSG_OVERFLOW);
         assert!(is_lower_hex16(out[0].fingerprint()));
-        let empty =
-            cap_pairing_findings(Vec::new(), SL103, Some(-1), Some("a\\b"), None).unwrap();
+        let empty = cap_pairing_findings(Vec::new(), SL103, Some(-1), Some("a\\b"), None).unwrap();
         assert_eq!(empty.len(), 1);
         assert_eq!(empty[0].code(), SL103);
         assert_eq!(empty[0].source().path(), "a/b");
@@ -1966,10 +1959,7 @@ mod tests {
     fn call_without_a_result_is_dangling() {
         let events = [session(KIND_TOOL_CALL, Some("corr-synth"))];
         assert!(check_orphans(&events, None, None, None).unwrap().is_empty());
-        assert_emitted(
-            &check_dangling(&events, None, None, None).unwrap(),
-            "SL102",
-        );
+        assert_emitted(&check_dangling(&events, None, None, None).unwrap(), "SL102");
         assert!(check_reused(&events, None, None, None).unwrap().is_empty());
     }
 
@@ -2309,8 +2299,8 @@ mod tests {
     }
 
     #[test]
-    fn two_results_one_call_and_a_mapping_payload_return_the_hash_error() {
-        let events = [
+    fn two_results_one_call_and_mapping_payloads_classify_repairability() {
+        let mixed = [
             call_map("call-a-synth", "corr-synth"),
             result_map_payload(
                 "res-a-synth",
@@ -2319,19 +2309,96 @@ mod tests {
             ),
             result_map_payload("res-b-synth", "corr-synth", EventField::Null),
         ];
-        assert_hash_unavailable(check_multi_results(&events, None, None, None).unwrap_err());
+        let mixed_indexer = ToolPairingIndexer::new(&mixed, None).unwrap();
+        let mixed_records = record_multi_results(&mixed_indexer, "<canonical>").unwrap();
+        assert_eq!(mixed_records.len(), 1);
+        assert_eq!(mixed_records[0].repairability, Repairability::Manual);
+        let mixed_findings = check_multi_results(&mixed, None, None, None).unwrap();
+        assert_emitted(&mixed_findings, "SL104");
+        assert_eq!(mixed_findings[0].repairability(), Repairability::Manual);
+        assert_emitted(
+            &check_tool_pairing_1(&mixed, None, None, None).unwrap(),
+            "SL104",
+        );
+
+        let identical = [
+            call_map("call-a-synth", "corr-synth"),
+            result_map_payload(
+                "res-a-synth",
+                "corr-synth",
+                EventField::Mapping(EventMapping::new(vec![(
+                    "ok".to_owned(),
+                    EventField::Bool(true),
+                )])),
+            ),
+            result_map_payload(
+                "res-b-synth",
+                "corr-synth",
+                EventField::Mapping(EventMapping::new(vec![(
+                    "ok".to_owned(),
+                    EventField::Bool(true),
+                )])),
+            ),
+        ];
+        let same_indexer = ToolPairingIndexer::new(&identical, None).unwrap();
+        let same_records = record_multi_results(&same_indexer, "<canonical>").unwrap();
+        assert_eq!(same_records.len(), 1);
+        assert_eq!(same_records[0].repairability, Repairability::Deterministic);
+        let same_findings = check_multi_results(&identical, None, None, None).unwrap();
+        assert_emitted(&same_findings, "SL104");
+        assert_eq!(
+            same_findings[0].repairability(),
+            Repairability::Deterministic
+        );
+
+        let different = [
+            call_map("call-a-synth", "corr-synth"),
+            result_map_payload(
+                "res-a-synth",
+                "corr-synth",
+                EventField::Mapping(EventMapping::new(vec![(
+                    "k".to_owned(),
+                    EventField::Int(1),
+                )])),
+            ),
+            result_map_payload(
+                "res-b-synth",
+                "corr-synth",
+                EventField::Mapping(EventMapping::new(vec![(
+                    "k".to_owned(),
+                    EventField::Int(2),
+                )])),
+            ),
+        ];
+        let diff_findings = check_multi_results(&different, None, None, None).unwrap();
+        assert_emitted(&diff_findings, "SL104");
+        assert_eq!(diff_findings[0].repairability(), Repairability::Manual);
+
+        let non_finite = [
+            call_map("call-a-synth", "corr-synth"),
+            result_map_payload(
+                "res-a-synth",
+                "corr-synth",
+                EventField::Mapping(EventMapping::new(vec![(
+                    "bad".to_owned(),
+                    EventField::Float(f64::NAN),
+                )])),
+            ),
+            result_map_payload("res-b-synth", "corr-synth", EventField::Null),
+        ];
+        assert_hash_unavailable(check_multi_results(&non_finite, None, None, None).unwrap_err());
         assert_hash_unavailable(
             record_multi_results(
-                &ToolPairingIndexer::new(&events, None).unwrap(),
+                &ToolPairingIndexer::new(&non_finite, None).unwrap(),
                 "<canonical>",
             )
             .unwrap_err(),
         );
-        assert_hash_unavailable(check_tool_pairing_1(&events, None, None, None).unwrap_err());
+        assert_hash_unavailable(check_tool_pairing_1(&non_finite, None, None, None).unwrap_err());
     }
 
     #[test]
-    fn a_result_with_no_call_returns_the_orphan_codec_error_not_the_hash_error() {
+    fn a_result_with_no_call_emits_orphan_and_two_results_with_no_call_emit_manual_sl104() {
         let one = [session(KIND_TOOL_RESULT, Some("corr-synth"))];
         assert_emitted(
             &check_tool_pairing_1(&one, None, None, None).unwrap(),
@@ -2342,8 +2409,15 @@ mod tests {
             session_named("res-a-synth", KIND_TOOL_RESULT, Some("corr-synth")),
             session_named("res-b-synth", KIND_TOOL_RESULT, Some("corr-synth")),
         ];
-        assert_hash_unavailable(check_multi_results(&two, None, None, None).unwrap_err());
-        assert_hash_unavailable(check_tool_pairing_1(&two, None, None, None).unwrap_err());
+        let multi = check_multi_results(&two, None, None, None).unwrap();
+        assert_emitted(&multi, "SL104");
+        assert_eq!(multi[0].repairability(), Repairability::Manual);
+        let agg = check_tool_pairing_1(&two, None, None, None).unwrap();
+        assert_eq!(agg.len(), 3);
+        assert_eq!(agg[0].code(), "SL101");
+        assert_eq!(agg[1].code(), "SL101");
+        assert_eq!(agg[2].code(), "SL104");
+        assert_eq!(agg[2].repairability(), Repairability::Manual);
     }
 
     #[test]
@@ -2526,5 +2600,37 @@ mod tests {
         let indexer = ToolPairingIndexer::new(&events, None).unwrap();
         let records = record_multi_results(&indexer, "<canonical>").unwrap();
         assert_eq!(records[0].repairability, Repairability::Deterministic);
+    }
+
+    #[test]
+    fn cyclic_mapping_payload_propagates_content_hash_unavailable_via_public_api() {
+        let cyclic = Payload::map(Vec::new());
+        assert!(cyclic.push_map_entry(Payload::string("self"), cyclic.clone()));
+        let mut res_a = SessionEvent::new(
+            "res-cyc-1-synth",
+            None,
+            1,
+            "2024-02-29T00:00:00Z",
+            "assistant",
+            KIND_TOOL_RESULT,
+        );
+        res_a.correlation_id = Some("corr-cyc-synth".to_owned());
+        res_a.payload = cyclic;
+        let mut res_b = SessionEvent::new(
+            "res-cyc-2-synth",
+            None,
+            2,
+            "2024-02-29T00:00:00Z",
+            "assistant",
+            KIND_TOOL_RESULT,
+        );
+        res_b.correlation_id = Some("corr-cyc-synth".to_owned());
+        let events = [
+            session_named("call-cyc-synth", KIND_TOOL_CALL, Some("corr-cyc-synth")),
+            EventValue::from_session(res_a),
+            EventValue::from_session(res_b),
+        ];
+        assert_hash_unavailable(check_multi_results(&events, None, None, None).unwrap_err());
+        assert_hash_unavailable(check_tool_pairing_1(&events, None, None, None).unwrap_err());
     }
 }
