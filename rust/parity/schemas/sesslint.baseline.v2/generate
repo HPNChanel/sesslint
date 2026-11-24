@@ -24,7 +24,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "schemas" / "sesslint.baseline.v2"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 SCHEMA_PATH = "schemas/sesslint.baseline.v2.json"
 EMITTER_PATH = "src/sesslint/baseline.py"
 TEST_FILE = "tests/test_baseline.py"

@@ -518,6 +518,60 @@ struct Parser<'a> {
     depth: u32,
 }
 
+pub(crate) fn load_json(text: &str) -> Result<LoadedJson, String> {
+    match parse_json(text) {
+        Ok(value) => json_to_loaded(value),
+        Err(error) => Err(error.message),
+    }
+}
+
+fn json_to_loaded(value: Json) -> Result<LoadedJson, String> {
+    match value {
+        Json::Null => Ok(LoadedJson::Null),
+        Json::Bool(flag) => Ok(LoadedJson::Bool(flag)),
+        Json::Int(number) => Ok(LoadedJson::Int(number)),
+        Json::Big(text) => Ok(LoadedJson::Big(text)),
+        Json::Float(text) => Ok(LoadedJson::Float(text)),
+        Json::String(text) => match text.as_str() {
+            Some(owned) => Ok(LoadedJson::String(owned.to_owned())),
+            None => Err("lone surrogate in JSON string".to_owned()),
+        },
+        Json::Array(items) => {
+            let mut loaded = Vec::with_capacity(items.len());
+            for item in items {
+                loaded.push(json_to_loaded(item)?);
+            }
+            Ok(LoadedJson::Array(loaded))
+        }
+        Json::Object(entries) => {
+            let mut loaded = Vec::with_capacity(entries.len());
+            for (key, child) in entries {
+                let Some(name) = key.as_str() else {
+                    return Err("lone surrogate in JSON object key".to_owned());
+                };
+                loaded.push((name.to_owned(), json_to_loaded(child)?));
+            }
+            Ok(LoadedJson::Object(loaded))
+        }
+    }
+}
+
+/// JSON value produced by the handwritten reader.
+///
+/// Object keys stay in input order. A later duplicate key replaces the value
+/// and keeps the first key position, matching the parser above.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LoadedJson {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Big(String),
+    Float(String),
+    String(String),
+    Array(Vec<LoadedJson>),
+    Object(Vec<(String, LoadedJson)>),
+}
+
 fn parse_json(text: &str) -> Result<Json, JsonError> {
     if text.starts_with('\u{feff}') {
         return Err(JsonError::at(

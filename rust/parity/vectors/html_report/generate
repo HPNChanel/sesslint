@@ -16,20 +16,16 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 HTML_REPORT_PY_SHA256 = (
     "bcbeebf86e1f1f62ccdcd2511508725dde5299c737158012a9598602be374abb"
 )
 HTML_REPORT_RS_SHA256 = (
-    "a81efa04e2d76f74157d308a996161bdf77fd0090dcb307e1a63853d8e6083fb"
+    "6295d1928baa9dd8a29ad49fe1af0a866e8c52e25ca6afd5c401bb6efc41b7fe"
 )
 MODULE = "sesslint.html_report"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "GAP-html-refusal-rationale: render_html with any finding calls "
-    "get_finding_remediation in Python. Rust stops with "
-    "sesslint.repair.refusals.refusal_rationale_for is not available and "
-    "does not return a page.",
     "GAP-html-scan-report: scan_report_html takes a sesslint.scan.ScanReport "
     "in Python. Rust stops with sesslint.scan.ScanReport is not available "
     "before any HTML is built.",
@@ -368,7 +364,8 @@ def vector_specs(html: Any, rep_mod: Any) -> list[dict[str, Any]]:
         }
     )
 
-    with_finding = html_report_rep(rep_mod, [html_finding()])
+    finding = html_finding()
+    with_finding = html_report_rep(rep_mod, [finding])
     pin_html = html.render_html(with_finding, adapter="canonical", profile="neutral")
     add(
         {
@@ -385,11 +382,10 @@ def vector_specs(html: Any, rep_mod: Any) -> list[dict[str, Any]]:
                 "profile": "neutral",
                 "coverage": coverage_wire(with_finding),
                 "finding_count": 1,
+                "finding_message": finding.message,
+                "finding_fingerprint": finding.fingerprint,
             },
-            "expected": {
-                "pin": {"banner_class": "warn", "html_bytes_len": len(pin_html.encode("utf-8"))},
-                "rust_assertion": {"mode": "gap_refusal_rationale"},
-            },
+            "expected": {"html": pin_html},
         }
     )
 
@@ -506,8 +502,8 @@ def main() -> int:
     provenance = {
         "contains_real_data": False,
         "description": (
-            "Synthetic sesslint.html_report parity: healthy render_html shape, "
-            "offline checks, escape sample, and documented refusal/scan-report gaps."
+            "Synthetic sesslint.html_report parity: healthy and finding pages, "
+            "offline checks, escape sample, and the scan-report boundary."
         ),
         "generator": "rust/parity/vectors/html_report/generate",
         "origin": "synthetic",

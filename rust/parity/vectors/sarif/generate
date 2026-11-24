@@ -16,12 +16,12 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 SARIF_PY_SHA256 = (
     "4d0486958ccdf9150141f8692c3949c24b7958f42488534d3f61c0be90975b50"
 )
 SARIF_RS_SHA256 = (
-    "bbc5ac3d9222cf573b5a29d6b58099b684e75d237abad815603cfea190df302b"
+    "ac973f31476def0e3d6304701d3dedbcb876967c4cbd713a826b571931d3fa05"
 )
 MODULE = "sesslint.sarif"
 
@@ -29,9 +29,6 @@ KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
     "GAP-sarif-scan-report: scan_report_sarif aggregates sesslint.scan.ScanReport "
     "file findings in Python. Rust scan_report_sarif stops with "
     "sesslint.scan.ScanReport is not available before JSON is built.",
-    "GAP-sarif-minimize-sha1: _artifact_uri calls minimize_path for absolute paths "
-    "(character index 1 is ':' or leading '/'); Python uses hashlib.sha1 for some "
-    "spellings. Rust returns hashlib.sha1 is not available and emits no URI.",
     "GAP-sarif-cli-check: tests/test_sarif.py CLI cases call sesslint.cli.main with "
     "--format sarif; parity vectors call build_sarif and render_sarif only.",
 )
@@ -369,6 +366,10 @@ def vector_specs(sarif: Any) -> list[dict[str, Any]]:
 
     abs_finding = synthetic_abs_colon_finding()
     abs_json = sarif.render_sarif([abs_finding], tool_version="pin-abs")
+    abs_twice = sarif.render_sarif([abs_finding], tool_version="pin-abs")
+    abs_uri = json.loads(abs_json)["runs"][0]["results"][0]["locations"][0][
+        "physicalLocation"
+    ]["artifactLocation"]["uri"]
     add(
         {
             "id": "render_sarif_absolute_char_colon_pin",
@@ -385,8 +386,9 @@ def vector_specs(sarif: Any) -> list[dict[str, Any]]:
                 "tool_version": "pin-abs",
             },
             "expected": {
-                "pin_json": abs_json,
-                "rust_assertion": {"mode": "gap_minimize_sha1"},
+                "artifact_uri": abs_uri,
+                "json": abs_json,
+                "deterministic": abs_json == abs_twice,
             },
         }
     )
@@ -481,7 +483,7 @@ def main() -> int:
         "contains_real_data": False,
         "description": (
             "Synthetic SARIF parity for module constants, build_sarif level map, "
-            "relative URI percent-encoding, and documented scan-report/minimize gaps."
+            "relative and absolute URI encoding, and the scan-report/CLI boundary."
         ),
         "generator": "rust/parity/vectors/sarif/generate",
         "origin": "synthetic",

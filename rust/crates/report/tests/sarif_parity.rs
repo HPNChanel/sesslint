@@ -4,7 +4,6 @@
 
 use model::codes::{Repairability, Severity, CODE_REGISTRY};
 use model::finding::{Finding, FindingInput, PyValue, SourceLine, SourceRef, SCHEMA_VERSION};
-use report::report::{MinimizePathError, HASHLIB_SHA1};
 use report::sarif::{
     build_sarif, render_sarif, scan_report_sarif, JsonValue, ScanReportUnavailable, SARIF_SCHEMA,
     SARIF_VERSION, SCAN_REPORT_UNAVAILABLE, TOOL_INFORMATION_URI,
@@ -16,7 +15,7 @@ use std::path::PathBuf;
 const VECTORS_REL: &str = "../../parity/vectors/sarif/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 6;
 const EXPECTED_VECTORS_SHA256: &str =
-    "ad1eab1b238b388f8214134352f2dd43829c6a793ad9c68a972d43575f9ad4fb";
+    "d3ba73a8b6e2dd6a234907dad922879247dcf53df7d50ee2ab6eae1ca314519f";
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.sarif";
@@ -24,7 +23,7 @@ const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_SARIF_PY_SHA256: &str =
     "4d0486958ccdf9150141f8692c3949c24b7958f42488534d3f61c0be90975b50";
 const EXPECTED_SARIF_RS_SHA256: &str =
-    "bbc5ac3d9222cf573b5a29d6b58099b684e75d237abad815603cfea190df302b";
+    "ac973f31476def0e3d6304701d3dedbcb876967c4cbd713a826b571931d3fa05";
 
 const BANNED_CHECKOUT_MARK: &str = "FOR_WORK";
 const BANNED_SUPABASE_SHAPE: &str = "sbp_";
@@ -95,7 +94,7 @@ fn assert_root_meta(meta: &[(String, ParseJsonValue)]) {
         EXPECTED_SARIF_RS_SHA256
     );
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
-    assert_eq!(gaps.len(), 3, "expected three known parity gaps");
+    assert_eq!(gaps.len(), 2, "scan-report and cli-check remain sarif gaps");
 }
 
 fn assert_case(case: &VectorCase) {
@@ -198,28 +197,6 @@ fn assert_build_sarif(case: &VectorCase) {
 }
 
 fn assert_render_sarif(case: &VectorCase) {
-    if let Ok(assertion) = object_field(&case.expected, "rust_assertion") {
-        let mode = string_field(assertion, "mode").expect("mode");
-        assert_eq!(mode, "gap_minimize_sha1", "{}", case.id);
-        let finding = single_finding_from_construct(&case.construct, &case.id);
-        let tool_version = string_field(&case.construct, "tool_version").expect("tool_version");
-        let findings = [finding];
-        match render_sarif(&findings, &tool_version) {
-            Ok(json) => panic!("expected minimize gap in {}, got {json}", case.id),
-            Err(err) => {
-                assert_eq!(err, MinimizePathError::Sha1, "{}", case.id);
-                assert_eq!(
-                    err.to_string(),
-                    format!("{HASHLIB_SHA1} is not available"),
-                    "{}",
-                    case.id
-                );
-            }
-        }
-        let _pin = string_field(&case.expected, "pin_json").expect("pin_json");
-        return;
-    }
-
     let finding = single_finding_from_construct(&case.construct, &case.id);
     let tool_version = string_field(&case.construct, "tool_version").expect("tool_version");
     let findings = [finding];

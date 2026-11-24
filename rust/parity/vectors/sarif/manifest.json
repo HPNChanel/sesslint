@@ -4,6 +4,6 @@
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "sarif_py_sha256": "4d0486958ccdf9150141f8692c3949c24b7958f42488534d3f61c0be90975b50",
   "vector_count": 6,
-  "vectors_sha256": "ad1eab1b238b388f8214134352f2dd43829c6a793ad9c68a972d43575f9ad4fb",
+  "vectors_sha256": "d3ba73a8b6e2dd6a234907dad922879247dcf53df7d50ee2ab6eae1ca314519f",
   "generator": "rust/parity/vectors/sarif/generate"
 }

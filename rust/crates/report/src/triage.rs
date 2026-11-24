@@ -2,9 +2,9 @@
 //!
 //! Port of `src/sesslint/triage.py` lines 1–443
 //! @ `e91d50b2ecea57ef4dd900e3b0b87b14946e847e`.
-//! [`triage`] stops because `sesslint.profiles.get_profile` is not in this
-//! crate. That is the first call. Display is [`GET_PROFILE_UNAVAILABLE`].
-//! No [`TriageReport`] is returned.
+//! [`triage`] calls [`checks::profile::get_profile`], then the policy and
+//! byte-limit checks. It stops at `assess_source`. Display of that stop is
+//! [`ASSESS_SOURCE_UNAVAILABLE`]. No [`TriageReport`] is returned.
 //!
 //! [`impact`] reads the event and finding fields `_impact` actually uses.
 //! It does not construct a `Report` or session events. [`preview`] cannot
@@ -30,8 +30,9 @@
 //!   count does not pass the hard-link guard and is not treated as `1`.
 //! * `json.dumps(..., ensure_ascii=True, indent=2, sort_keys=True)` is
 //!   hand-written. `serde_json` is not a dependency.
-//! * [`triage`] stops because `sesslint.profiles.get_profile` is absent.
-//!   The rest of the pin is not executed. No [`TriageReport`] is returned.
+//! * [`triage`] calls [`checks::profile::get_profile`], then the policy and
+//!   byte-limit checks. It stops at `assess_source`. No [`TriageReport`]
+//!   is returned.
 //! * No wall clock and no SQLite.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,6 +74,9 @@ pub const READ_CODEX_STATE_UNAVAILABLE: &str =
 
 /// `sesslint.profiles.get_profile` is not in this crate.
 pub const GET_PROFILE_UNAVAILABLE: &str = "sesslint.profiles.get_profile is not available";
+
+/// `assess_source` is the scan boundary. This crate does not call it.
+pub const ASSESS_SOURCE_UNAVAILABLE: &str = "sesslint.assessment.assess_source is not available";
 
 /// Python `ValueError` from `_file_digest` when the snapshot exceeds `limit`.
 pub const SNAPSHOT_LIMIT_EXCEEDED: &str = "Snapshot limit exceeded";
@@ -1563,18 +1567,40 @@ impl fmt::Display for GetProfileUnavailable {
 
 impl Error for GetProfileUnavailable {}
 
+/// Failure from [`triage`] before a [`TriageReport`].
+///
+/// [`Self::Profile`] is the [`checks::profile::get_profile`] message.
+/// [`Self::Value`] is the policy or `max_file_bytes` check.
+/// [`Self::AssessSource`] is the scan boundary. No report is invented.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TriageError {
+    Profile(String),
+    Value(String),
+    AssessSource,
+}
+
+impl fmt::Display for TriageError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Profile(message) | Self::Value(message) => formatter.write_str(message),
+            Self::AssessSource => formatter.write_str(ASSESS_SOURCE_UNAVAILABLE),
+        }
+    }
+}
+
+impl Error for TriageError {}
+
 /// Python `triage`.
 ///
-/// The first call is `get_profile(profile)`. That function is absent, so
-/// the arguments are not read and the rest of the pin is not executed.
-/// `policy` and `max_file_bytes` are not checked. `assess_source` is not
-/// called. [`preview`], [`impact`], and [`native_state`] are not called.
-/// `refusal_rationale_for` is not called. No [`TriageReport`] is constructed.
-/// Membership statuses are not returned. SQLite is not opened.
+/// Calls [`checks::profile::get_profile`], then checks `policy` and
+/// `max_file_bytes`. The next pin call is `assess_source`. That function is
+/// not linked. [`preview`], [`impact`], and [`native_state`] are not called.
+/// No [`TriageReport`] is constructed. Membership statuses are not returned.
+/// SQLite is not opened.
 ///
 /// # Errors
 ///
-/// [`GetProfileUnavailable`]. Success is [`std::convert::Infallible`].
+/// [`TriageError`]. Success is [`std::convert::Infallible`].
 pub fn triage(
     path: &Path,
     format: Option<&str>,
@@ -1582,9 +1608,22 @@ pub fn triage(
     policy: &str,
     state_copy: Option<&Path>,
     max_file_bytes: PyInt,
-) -> Result<std::convert::Infallible, GetProfileUnavailable> {
-    let _ = (path, format, profile, policy, state_copy, max_file_bytes);
-    Err(GetProfileUnavailable)
+) -> Result<std::convert::Infallible, TriageError> {
+    let _ = (path, format, state_copy);
+    if let Err(error) = checks::profile::get_profile(profile) {
+        return Err(TriageError::Profile(error.to_string()));
+    }
+    if policy != "conservative" && policy != "salvage" {
+        return Err(TriageError::Value(
+            "policy must be conservative or salvage".to_owned(),
+        ));
+    }
+    match max_file_bytes {
+        PyInt::Int(value) if value > 0 => Err(TriageError::AssessSource),
+        PyInt::Int(_) | PyInt::Bool(_) => Err(TriageError::Value(
+            "max_file_bytes must be a positive integer".to_owned(),
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -1597,12 +1636,12 @@ mod tests {
         codex_root_from_value, conclude_file_guard, dumps_indent2, file_blocked, file_digest,
         impact, native_state, native_state_prepared, native_state_with_roots, preview, python_repr,
         resolve_loose, sidecar_path, sidecar_present, triage, BoolNotInt, CodexRoot, DigestError,
-        EnvValue, EvidenceNote, GetProfileUnavailable, Impact, ImpactFinding, ImpactRecord,
-        ImpactSource, JsonValue, NativeStateError, NativeStatus, NextAction, PyInt, TriageReport,
-        TriageReportParts, ADAPTER_DETAIL, BOOL_NOT_INT, BOUNDED_DETAIL, CLI_VERSION,
-        CLOSED_COPY_DETAIL, GET_PROFILE_UNAVAILABLE, HOME_UNAVAILABLE, IMPACT_LIMITATION,
-        INSPECTED_DETAIL, LIMITATION, MAX_STATE_DB_BYTES, NOT_PROVIDED_DETAIL,
-        READ_CODEX_STATE_UNAVAILABLE, SNAPSHOT_LIMIT_EXCEEDED, SOURCE_ASSESSMENT_UNAVAILABLE,
+        EnvValue, EvidenceNote, Impact, ImpactFinding, ImpactRecord, ImpactSource, JsonValue,
+        NativeStateError, NativeStatus, NextAction, PyInt, TriageError, TriageReport,
+        TriageReportParts, ADAPTER_DETAIL, ASSESS_SOURCE_UNAVAILABLE, BOOL_NOT_INT, BOUNDED_DETAIL,
+        CLI_VERSION, CLOSED_COPY_DETAIL, HOME_UNAVAILABLE, IMPACT_LIMITATION, INSPECTED_DETAIL,
+        LIMITATION, MAX_STATE_DB_BYTES, NOT_PROVIDED_DETAIL, READ_CODEX_STATE_UNAVAILABLE,
+        SNAPSHOT_LIMIT_EXCEEDED, SOURCE_ASSESSMENT_UNAVAILABLE,
     };
     use model::codes::Severity;
 
@@ -2590,13 +2629,22 @@ mod tests {
             None,
             PyInt::Int(0),
         ));
-        assert_eq!(invalid, salvage);
-        assert_eq!(invalid, GetProfileUnavailable);
         assert_eq!(
-            invalid.to_string(),
-            "sesslint.profiles.get_profile is not available"
+            invalid,
+            TriageError::Value("policy must be conservative or salvage".to_owned())
         );
-        assert_eq!(invalid.to_string(), GET_PROFILE_UNAVAILABLE);
+        assert!(matches!(salvage, TriageError::Profile(_)));
+        assert!(salvage.to_string().contains("Unknown profile"));
+        let stopped = take(triage(
+            path,
+            None,
+            "neutral",
+            "conservative",
+            None,
+            PyInt::Int(1),
+        ));
+        assert_eq!(stopped, TriageError::AssessSource);
+        assert_eq!(stopped.to_string(), ASSESS_SOURCE_UNAVAILABLE);
         assert_ne!(invalid.to_string(), "membership-matches");
         assert_ne!(invalid.to_string(), "membership-mismatch");
         assert!(!invalid.to_string().contains("membership-matches"));
@@ -2605,11 +2653,8 @@ mod tests {
         assert!(std::error::Error::source(&invalid).is_none());
     }
 
-    fn take(
-        result: Result<std::convert::Infallible, GetProfileUnavailable>,
-    ) -> GetProfileUnavailable {
+    fn take(result: Result<std::convert::Infallible, TriageError>) -> TriageError {
         match result {
-            // Uninhabited. `triage` does not return a `TriageReport`.
             Ok(report) => match report {},
             Err(err) => err,
         }

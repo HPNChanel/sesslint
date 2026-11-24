@@ -6,10 +6,9 @@ use model::finding::{Finding, FindingInput, PyValue, SourceLine, SourceRef, SCHE
 use report::report::{
     build_report, compute_assurance, dump_report, minimize_path, parse_report, render_human,
     BuildCoverage, BuildReportParts, CountKey, CountValue, Counts, CountsInput, Coverage,
-    CoverageInput, DumpReportInput, FindingElem, FindingsInput, InputKey, InputValue,
-    JsonLoadsUnavailable, ParseReportError, PathInput, RefusalRationaleUnavailable,
-    RenderHumanError, Report, ReportParts, SkipSeq, REPORT_MODULE_ALL, REPORT_SCHEMA_VERSION,
-    REQUIRED_SEVERITIES, VALID_ASSURANCE_LEVELS,
+    CoverageInput, DumpReportInput, FindingElem, FindingsInput, InputKey, InputValue, PathInput,
+    Report, ReportParts, SkipSeq, REPORT_MODULE_ALL, REPORT_SCHEMA_VERSION, REQUIRED_SEVERITIES,
+    VALID_ASSURANCE_LEVELS,
 };
 use std::collections::BTreeSet;
 use std::fmt;
@@ -18,7 +17,7 @@ use std::path::PathBuf;
 const VECTORS_REL: &str = "../../parity/vectors/report/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 17;
 const EXPECTED_VECTORS_SHA256: &str =
-    "9afcca56db3592a3d0d4cbcf75de7d06541021a8d3f749822daa4e7203ac7e2f";
+    "379e8c04689b1f667a8172974ffc41bc6b84f5c9924211a9e809985fb205a386";
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.report";
@@ -26,13 +25,7 @@ const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_REPORT_PY_SHA256: &str =
     "ac5cfc7f9d3f177faf3d9bc0f0cdc6c988b5d3c9fa5b354c81bf36469b97bac0";
 const EXPECTED_REPORT_RS_SHA256: &str =
-    "2b3f9f40a3e9817ade5939972e4611ecc32460a41205347833681a9f1699ecb4";
-
-const REFUSAL_SEAM: &str = "sesslint.repair.refusals.refusal_rationale_for is not available";
-const JSON_LOADS_SEAM: &str = "json.loads is not available";
-const SHA1_SEAM: &str = "hashlib.sha1 is not available";
-const ALL_RULES_SEAM: &str = "sesslint.profiles.builtin.ALL_RULES is not available";
-const CANONICAL_JSON_SEAM: &str = "sesslint._canonical_codec.canonical_json_bytes is not available";
+    "1d97f692127cb1afc4fd1597c144ad0ab79732a27494a7a8b17ab94d7c9d4308";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -90,7 +83,7 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
         EXPECTED_REPORT_RS_SHA256
     );
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
-    assert_eq!(gaps.len(), 5, "expected five known parity gaps");
+    assert_eq!(gaps.len(), 0, "report internal seams are closed");
 }
 
 fn assert_case(case: &VectorCase) {
@@ -183,20 +176,39 @@ fn assert_compute_assurance(case: &VectorCase) {
 }
 
 fn assert_dump_report_gap(case: &VectorCase) {
-    let _pin = object_field(&case.expected, "pin").expect("pin");
-    let assertion = object_field(&case.expected, "rust_assertion").expect("rust_assertion");
-    assert_eq!(
-        string_field(assertion, "mode").expect("mode"),
-        "gap_json_dumps",
-        "mode {}",
+    let want = string_field(&case.expected, "json").expect("json");
+    let session =
+        InputValue::str_value(string_field(&case.construct, "session_id").expect("session_id"));
+    let fingerprint = InputValue::str_value(
+        string_field(&case.construct, "source_fingerprint").expect("source_fingerprint"),
+    );
+    let tool =
+        InputValue::str_value(string_field(&case.construct, "tool_version").expect("tool_version"));
+    let assurance =
+        InputValue::str_value(string_field(&case.construct, "assurance").expect("assurance"));
+    let limitation =
+        InputValue::str_value(string_field(&case.construct, "limitation").expect("limitation"));
+    let report = build_report(BuildReportParts {
+        session_id: &session,
+        source_fingerprint: &fingerprint,
+        tool_version: &tool,
+        findings: &[],
+        assurance: &assurance,
+        limitation: &limitation,
+        coverage: BuildCoverage::Omitted,
+    })
+    .unwrap_or_else(|err| panic!("build_report {}: {err}", case.id));
+    let json = dump_report(DumpReportInput::Report(&report))
+        .unwrap_or_else(|err| panic!("dump_report {}: {err}", case.id));
+    assert_eq!(json, want, "dump_report {}", case.id);
+    assert!(
+        !json.contains('\n'),
+        "canonical dump is compact {}",
         case.id
     );
-    let report = build_report_from_construct(&case.construct, &[]);
-    let err = dump_report(DumpReportInput::Report(&report)).expect_err("dump seam");
-    let text = err.to_string();
     assert!(
-        text.contains(CANONICAL_JSON_SEAM),
-        "dump seam {}: {text}",
+        !json.contains('\r'),
+        "canonical dump is LF-free {}",
         case.id
     );
 }
@@ -205,26 +217,22 @@ fn assert_parse_report(case: &VectorCase) {
     let kind = string_field(&case.construct, "input_kind").expect("input_kind");
     match kind.as_str() {
         "json_string" => {
-            let _pin = object_field(&case.expected, "pin").expect("pin");
-            let assertion = object_field(&case.expected, "rust_assertion").expect("rust_assertion");
-            assert_eq!(
-                string_field(assertion, "mode").expect("mode"),
-                "gap_json_loads"
-            );
             let json = string_field(&case.construct, "json").expect("json");
             let input = InputValue::str_value(json);
-            let err = parse_report(&input).expect_err("json.loads seam");
-            match err {
-                ParseReportError::Json(JsonLoadsUnavailable) => {
-                    assert_eq!(
-                        JsonLoadsUnavailable::MESSAGE,
-                        JSON_LOADS_SEAM,
-                        "{}",
-                        case.id
-                    );
-                }
-                other => panic!("expected json.loads seam in {}: {other}", case.id),
-            }
+            let report = parse_report(&input)
+                .unwrap_or_else(|err| panic!("parse_report {}: {err}", case.id));
+            assert_eq!(
+                report.session_id(),
+                string_field(&case.expected, "session_id").expect("session_id"),
+                "{}",
+                case.id
+            );
+            assert_eq!(
+                report.counts().total(),
+                i64_field(&case.expected, "counts_total"),
+                "{}",
+                case.id
+            );
         }
         "mapping_bool_total" => {
             let want = string_field(&case.expected, "display").expect("display");
@@ -236,28 +244,57 @@ fn assert_parse_report(case: &VectorCase) {
 }
 
 fn assert_build_report_gap(case: &VectorCase) {
-    let _pin = object_field(&case.expected, "pin").expect("pin");
-    let assertion = object_field(&case.expected, "rust_assertion").expect("rust_assertion");
-    assert_eq!(
-        string_field(assertion, "mode").expect("mode"),
-        "gap_all_rules"
+    let session =
+        InputValue::str_value(string_field(&case.expected, "session_id").expect("session_id"));
+    let fingerprint = InputValue::str_value(
+        string_field(&case.expected, "source_fingerprint").expect("source_fingerprint"),
     );
-    let session = InputValue::str_value("sess_healthy");
-    let fp = InputValue::str_value("fp_clean_123");
-    let tool = InputValue::str_value("0.1.0");
-    let assurance = InputValue::str_value("A2");
-    let limitation = InputValue::str_value("Graph invariants validated.");
-    let err = build_report(BuildReportParts {
+    let tool =
+        InputValue::str_value(string_field(&case.expected, "tool_version").expect("tool_version"));
+    let assurance =
+        InputValue::str_value(string_field(&case.expected, "assurance").expect("assurance"));
+    let limitation =
+        InputValue::str_value(string_field(&case.expected, "limitation").expect("limitation"));
+    let report = build_report(BuildReportParts {
         session_id: &session,
-        source_fingerprint: &fp,
+        source_fingerprint: &fingerprint,
         tool_version: &tool,
         findings: &[],
         assurance: &assurance,
         limitation: &limitation,
         coverage: BuildCoverage::Omitted,
     })
-    .expect_err("all_rules seam");
-    assert_eq!(err.to_string(), ALL_RULES_SEAM, "{}", case.id);
+    .unwrap_or_else(|err| panic!("build_report {}: {err}", case.id));
+    assert_eq!(
+        report.session_id(),
+        string_field(&case.expected, "session_id").expect("session_id"),
+        "{}",
+        case.id
+    );
+    assert_eq!(
+        report.counts().total(),
+        i64_field(&case.expected, "counts_total"),
+        "{}",
+        case.id
+    );
+    let performed = array_field(&case.expected, "performed").expect("performed");
+    assert_eq!(
+        report.coverage().performed().len(),
+        performed.len(),
+        "{}",
+        case.id
+    );
+    for (index, item) in performed.iter().enumerate() {
+        let JsonValue::Str(name) = item else {
+            panic!("performed[{index}] must be string");
+        };
+        assert_eq!(
+            report.coverage().performed()[index],
+            name.as_str(),
+            "performed[{index}] {}",
+            case.id
+        );
+    }
 }
 
 fn assert_render_human(case: &VectorCase) {
@@ -270,52 +307,26 @@ fn assert_render_human(case: &VectorCase) {
             string_field(&case.construct, "finding_path")
                 .unwrap_or_else(|_| "synthetic/bad.jsonl".to_owned())
                 .as_str(),
+            string_field(&case.construct, "finding_fingerprint")
+                .expect("finding_fingerprint")
+                .as_str(),
+            string_field(&case.construct, "finding_message")
+                .expect("finding_message")
+                .as_str(),
         )]
     } else {
         Vec::new()
     };
     let report = build_report_from_construct(&case.construct, &findings);
-    if let Ok(text) = string_field(&case.expected, "text") {
-        let got = render_human(&report, color, &adapter, &profile, None, None)
-            .unwrap_or_else(|err| panic!("render_human {}: {err}", case.id));
-        assert_eq!(got, text, "render_human text {}", case.id);
-        return;
-    }
-    let _pin = object_field(&case.expected, "pin").expect("pin");
-    let assertion = object_field(&case.expected, "rust_assertion").expect("rust_assertion");
-    assert_eq!(
-        string_field(assertion, "mode").expect("mode"),
-        "gap_refusal_rationale"
-    );
-    let err =
-        render_human(&report, color, &adapter, &profile, None, None).expect_err("refusal seam");
-    match err {
-        RenderHumanError::Refusal(RefusalRationaleUnavailable) => {
-            assert_eq!(
-                RefusalRationaleUnavailable.to_string(),
-                REFUSAL_SEAM,
-                "{}",
-                case.id
-            );
-        }
-        other => panic!("expected refusal seam in {}: {other}", case.id),
-    }
+    let want = string_field(&case.expected, "text").expect("text");
+    let got = render_human(&report, color, &adapter, &profile, None, None)
+        .unwrap_or_else(|err| panic!("render_human {}: {err}", case.id));
+    assert_eq!(got, want, "render_human text {}", case.id);
 }
 
 fn assert_minimize_path(case: &VectorCase) {
     let path = string_field(&case.construct, "path").expect("path");
     let home = optional_string_field(&case.construct, "home").expect("home");
-    if lookup(&case.expected, "rust_assertion").is_some() {
-        let _pin = object_field(&case.expected, "pin").expect("pin");
-        let assertion = object_field(&case.expected, "rust_assertion").expect("rust_assertion");
-        assert_eq!(
-            string_field(assertion, "mode").expect("mode"),
-            "gap_hashlib_sha1"
-        );
-        let err = minimize_path(PathInput::Text(&path), home.as_deref()).expect_err("sha1 seam");
-        assert_eq!(err.to_string(), SHA1_SEAM, "{}", case.id);
-        return;
-    }
     let want = string_field(&case.expected, "path").expect("path");
     let got = minimize_path(PathInput::Text(&path), home.as_deref())
         .unwrap_or_else(|err| panic!("minimize_path {}: {err}", case.id));
@@ -410,17 +421,17 @@ fn counts_for(findings: &[Finding]) -> Counts {
         .unwrap_or_else(|err| panic!("counts: {err}"))
 }
 
-fn synthetic_error_finding(path: &str) -> Finding {
+fn synthetic_error_finding(path: &str, fingerprint: &str, message: &str) -> Finding {
     let source = SourceRef::try_new(path, Some(SourceLine::Int(1)), None)
         .unwrap_or_else(|err| panic!("source: {err}"));
     Finding::try_new(FindingInput {
         code: PyValue::string(SL001),
         severity: PyValue::severity(Severity::Error),
         repairability: PyValue::repairability(Repairability::Manual),
-        message: PyValue::string("Synthetic marker at line 1"),
+        message: PyValue::string(message),
         source: PyValue::source(source),
         related_ids: PyValue::tuple(Vec::new()),
-        fingerprint: PyValue::string("0123456789abcdef"),
+        fingerprint: PyValue::string(fingerprint),
         schema_version: PyValue::string(SCHEMA_VERSION),
         message_template: PyValue::string("Synthetic marker at line {line}"),
         evidence: PyValue::None,
@@ -648,6 +659,13 @@ fn string_field(obj: &[(String, JsonValue)], key: &str) -> Result<String, ParseE
         _ => Err(ParseError {
             message: format!("{key} must be string"),
         }),
+    }
+}
+
+fn i64_field(obj: &[(String, JsonValue)], key: &str) -> i64 {
+    match lookup(obj, key) {
+        Some(JsonValue::Number(text)) => text.parse().unwrap_or_else(|_| panic!("bad {key}")),
+        other => panic!("{key} must be a number, got {other:?}"),
     }
 }
 

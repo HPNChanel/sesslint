@@ -22,7 +22,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[4]
 OUT = Path(__file__).resolve().parent
 RS_PATH = ROOT / "rust" / "crates" / "report" / "src" / "schema" / "sesslint.triage.v1.rs"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 SCHEMA_GIT = f"{PYTHON_COMMIT}:schemas/sesslint.triage.v1.json"
 TRIAGE_GIT = f"{PYTHON_COMMIT}:src/sesslint/triage.py"
 TEST_GIT = f"{PYTHON_COMMIT}:tests/test_triage.py"

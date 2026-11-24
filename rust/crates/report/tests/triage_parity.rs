@@ -3,10 +3,10 @@
 
 use model::codes::Severity;
 use report::triage::{
-    file_digest, impact, native_state, preview, triage, DigestError, EvidenceNote,
-    GetProfileUnavailable, ImpactFinding, ImpactRecord, ImpactSource, JsonValue as TriageJson,
-    NativeStateError, NextAction, PyInt, TriageReport, TriageReportParts, GET_PROFILE_UNAVAILABLE,
-    LIMITATION, MAX_FINDINGS, MAX_IMPACT_LINES, MAX_STATE_DB_BYTES, READ_CODEX_STATE_UNAVAILABLE,
+    file_digest, impact, native_state, preview, triage, DigestError, EvidenceNote, ImpactFinding,
+    ImpactRecord, ImpactSource, JsonValue as TriageJson, NativeStateError, NextAction, PyInt,
+    TriageError, TriageReport, TriageReportParts, ASSESS_SOURCE_UNAVAILABLE, LIMITATION,
+    MAX_FINDINGS, MAX_IMPACT_LINES, MAX_STATE_DB_BYTES, READ_CODEX_STATE_UNAVAILABLE,
     SNAPSHOT_LIMIT_EXCEEDED, SOURCE_ASSESSMENT_UNAVAILABLE, TRIAGE_SCHEMA_VERSION,
 };
 use std::fmt;
@@ -16,7 +16,7 @@ const VECTORS_REL: &str = "../../parity/vectors/triage/vectors.json";
 const FIXTURES_REL: &str = "../../parity/vectors/triage/fixtures";
 const EXPECTED_VECTOR_COUNT: usize = 17;
 const EXPECTED_VECTORS_SHA256: &str =
-    "07132b54b5fe918a00b9e87015b5ac7d8d121ffeb8a5ad4351a97903013db036";
+    "0b56f55dad49f3e0a111911e1f859fccb445e0b87154a908fc01333339d1ac7d";
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.triage";
@@ -24,7 +24,7 @@ const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_TRIAGE_PY_SHA256: &str =
     "a1b695b89ac9fc3142f098d51c9ffba01d2f1a20e9cebe202f6a41e26669029d";
 const EXPECTED_TRIAGE_RS_SHA256: &str =
-    "2f452ff34e6ddad32957000629ff9512fe783b20e515b7ca25e822916b9ce9a0";
+    "3702569feeaa9ac199706c66d68b27e18006a8b33da5bee31254d248a384d564";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -533,7 +533,7 @@ fn assert_triage_gap(case: &VectorCase) {
     let assertion = object_field(&case.expected, "rust_assertion").expect("rust_assertion");
     assert_eq!(
         string_field(assertion, "mode").expect("mode"),
-        "gap_get_profile",
+        "gap_assess_source",
         "{}",
         case.id
     );
@@ -548,8 +548,8 @@ fn assert_triage_gap(case: &VectorCase) {
         PyInt::Int(100 * 1024 * 1024),
     )
     .expect_err("triage seam");
-    assert_eq!(err.to_string(), GET_PROFILE_UNAVAILABLE, "{}", case.id);
-    let _: GetProfileUnavailable = err;
+    assert_eq!(err.to_string(), ASSESS_SOURCE_UNAVAILABLE, "{}", case.id);
+    assert!(matches!(err, TriageError::AssessSource), "{}", case.id);
 }
 
 fn i64_list(obj: &[(String, VectorJson)], key: &str) -> Result<Vec<i64>, ParseError> {

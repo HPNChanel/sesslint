@@ -7,8 +7,8 @@
 //! Lines 58–91: [`_esc`], [`_page`], and [`_span`].
 //! Lines 94–177: [`render_html`]. Findings are ordered with
 //! [`finding_report_sort_key`]. Each shown row reads [`CODE_REGISTRY`], then
-//! [`minimize_path`], then [`get_finding_remediation`]. Remediation stops at
-//! `sesslint.repair.refusals.refusal_rationale_for`. That page is not returned.
+//! [`minimize_path`], then [`get_finding_remediation`]. Remediation text is
+//! passed through [`_esc`] (`html.escape`, `quote=True`) before it is written.
 //! Lines 180–293: [`scan_report_html`] stops before `totals`. `sesslint.scan.ScanReport`
 //! is not in this crate. Display is [`SCAN_REPORT_UNAVAILABLE`]. No HTML is built.
 //!
@@ -296,7 +296,15 @@ fn finding_rows(ordered: &[&Finding], home: Option<&str>) -> Result<Vec<String>,
     for finding in ordered.iter().copied().take(MAX_ROWS) {
         let title = code_title(finding.code());
         let span_text = _span(finding, home)?;
-        let remediation = get_finding_remediation(finding, home, false)?;
+        let remediation = match get_finding_remediation(finding, home, false) {
+            Ok(text) => text,
+            Err(crate::report::FormatFindingError::Minimize(error)) => {
+                return Err(RenderHtmlError::Path(error));
+            }
+            Err(crate::report::FormatFindingError::Refusal(error)) => {
+                return Err(RenderHtmlError::Remediation(error));
+            }
+        };
         rows.push(finding_row(FindingCells {
             code: finding.code(),
             severity: finding.severity().as_str(),
@@ -462,8 +470,7 @@ mod tests {
     use crate::report::{
         CountKey, CountValue, Counts, CountsInput, Coverage, CoverageInput, CoverageSkip,
         FindingElem, FindingsInput, HomeDirectoryError, InputKey, InputValue, MinimizePathError,
-        Report, ReportParts, SkipElem, SkipSeq, HASHLIB_SHA1, REFUSAL_RATIONALE_FOR,
-        REPORT_SCHEMA_VERSION,
+        Report, ReportParts, SkipElem, SkipSeq, REPORT_SCHEMA_VERSION,
     };
 
     const HOME: &str = "C:/SyntheticHome";
@@ -746,12 +753,10 @@ mod tests {
             FP_A,
             PyValue::None,
         );
-        let outside_error = _span(&outside, Some(HOME)).expect_err("sha1");
         assert_eq!(
-            outside_error.to_string(),
-            format!("{HASHLIB_SHA1} is not available")
+            _span(&outside, Some(HOME)).expect("hashed outside"),
+            ".._ffd14c0a/file.jsonl:1"
         );
-        assert!(!outside_error.to_string().contains(".._"));
         let kept = make_finding(
             "~/kept.jsonl",
             Some(4),
@@ -775,10 +780,10 @@ mod tests {
             ".._abcd1234/x.jsonl:1"
         );
         let relative = make_finding("dir/z.jsonl", Some(1), Severity::Error, FP_A, PyValue::None);
-        assert!(matches!(
-            _span(&relative, Some(HOME)),
-            Err(MinimizePathError::Sha1)
-        ));
+        assert_eq!(
+            _span(&relative, Some(HOME)).expect("hashed relative"),
+            ".._7ee737c8/z.jsonl:1"
+        );
         let bool_start = make_finding(
             "file.jsonl",
             Some(1),
@@ -1048,18 +1053,12 @@ mod tests {
         ] {
             let finding = make_finding("file.jsonl", Some(1), severity, FP_A, PyValue::None);
             let report = marker_report(&[finding]);
-            match render_html(&report, "canonical", "neutral", Some(HOME)) {
-                Ok(html) => panic!("emitted HTML {html}"),
-                Err(RenderHtmlError::Remediation(error)) => {
-                    let text = error.to_string();
-                    assert_eq!(text, format!("{REFUSAL_RATIONALE_FOR} is not available"));
-                    assert_eq!(RenderHtmlError::Remediation(error).to_string(), text);
-                    assert_no_document(&text);
-                    assert!(!text.contains("synthetic"));
-                    assert!(!text.contains("file.jsonl"));
-                }
-                Err(RenderHtmlError::Path(error)) => panic!("path error: {error}"),
-            }
+            let html = render_html(&report, "canonical", "neutral", Some(HOME))
+                .unwrap_or_else(|error| panic!("html rejected: {error}"));
+            assert!(html.contains("<html"), "{html}");
+            assert!(html.contains("file.jsonl"), "{html}");
+            assert!(html.contains("automated repair refused"), "{html}");
+            assert!(!html.contains("<script"), "{html}");
         }
     }
 
@@ -1068,11 +1067,11 @@ mod tests {
         let later = make_finding("dir/z.jsonl", Some(1), Severity::Error, FP_A, PyValue::None);
         let earlier = make_finding("a.jsonl", Some(1), Severity::Warning, FP_B, PyValue::None);
         let report = marker_report(&[later, earlier]);
-        match render_html(&report, "canonical", "neutral", Some(HOME)) {
-            Ok(html) => panic!("emitted HTML {html}"),
-            Err(RenderHtmlError::Remediation(_)) => {}
-            Err(RenderHtmlError::Path(error)) => panic!("unsorted path won: {error}"),
-        }
+        let html = render_html(&report, "canonical", "neutral", Some(HOME))
+            .unwrap_or_else(|error| panic!("sorted html rejected: {error}"));
+        let earlier = html.find("a.jsonl").expect("earlier path");
+        let later = html.find(".._7ee737c8/z.jsonl").expect("later path");
+        assert!(earlier < later, "{html}");
         let only = marker_report(&[make_finding(
             "dir/z.jsonl",
             Some(1),
@@ -1080,21 +1079,10 @@ mod tests {
             FP_A,
             PyValue::None,
         )]);
-        match render_html(&only, "canonical", "neutral", Some(HOME)) {
-            Ok(html) => panic!("emitted HTML {html}"),
-            Err(RenderHtmlError::Path(error)) => {
-                assert_eq!(
-                    error.to_string(),
-                    format!("{HASHLIB_SHA1} is not available")
-                );
-                assert_no_document(&error.to_string());
-                assert!(!error.to_string().contains("dir"));
-                assert!(!error.to_string().contains(".._"));
-            }
-            Err(RenderHtmlError::Remediation(error)) => {
-                panic!("skipped minimize_path: {error}")
-            }
-        }
+        let only_html = render_html(&only, "canonical", "neutral", Some(HOME))
+            .unwrap_or_else(|error| panic!("hashed html rejected: {error}"));
+        assert!(only_html.contains(".._7ee737c8/z.jsonl"), "{only_html}");
+        assert!(!only_html.contains("dir/z.jsonl"), "{only_html}");
         let home = RenderHtmlError::from(MinimizePathError::Home(HomeDirectoryError));
         assert_eq!(home.to_string(), "Could not determine home directory.");
         assert!(Error::source(&home).is_some());

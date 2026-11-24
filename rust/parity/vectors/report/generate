@@ -14,30 +14,16 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 REPORT_PY_SHA256 = (
     "ac5cfc7f9d3f177faf3d9bc0f0cdc6c988b5d3c9fa5b354c81bf36469b97bac0"
 )
 REPORT_RS_SHA256 = (
-    "56d9593175f4d0a4932fa2364d882fd52aff23ba13648491f5e2cd84333c503a"
+    "1d97f692127cb1afc4fd1597c144ad0ab79732a27494a7a8b17ab94d7c9d4308"
 )
 MODULE = "sesslint.report"
 
-KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "GAP-report-refusal-rationale: render_human with findings calls "
-    "sesslint.repair.refusals.refusal_rationale_for in Python; Rust returns "
-    "sesslint.repair.refusals.refusal_rationale_for is not available before "
-    "emitting finding detail lines.",
-    "GAP-report-json-dumps: dump_report and render_json call json.dumps in "
-    "Python; Rust returns json.dumps is not available and does not emit JSON.",
-    "GAP-report-json-loads: parse_report and parse_manifest on JSON strings "
-    "call json.loads in Python; Rust returns json.loads is not available.",
-    "GAP-report-hashlib-sha1: minimize_path outside home hashes the parent "
-    "with hashlib.sha1 in Python; Rust returns hashlib.sha1 is not available.",
-    "GAP-report-default-coverage: build_report with omitted coverage calls "
-    "sesslint.profiles.builtin.ALL_RULES in Python; Rust returns "
-    "sesslint.profiles.builtin.ALL_RULES is not available.",
-)
+KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = ()
 
 _BANNED_LIVE_TEST = re.compile(
     rb"(?:^|[^A-Za-z])(sk|rk)_(?:live|test)_[A-Za-z0-9]{16}"
@@ -296,12 +282,9 @@ def vector_specs(rep: Any) -> list[dict[str, Any]]:
                 "tool_version": clean.tool_version,
                 "assurance": clean.assurance,
                 "limitation": clean.limitation,
-                "performed": sorted(clean.coverage.performed),
+                "performed": list(clean.coverage.performed),
             },
-            "expected": {
-                "pin": {"json_prefix": dumped[:48]},
-                "rust_assertion": {"mode": "gap_json_dumps"},
-            },
+            "expected": {"json": dumped},
         }
     )
 
@@ -315,11 +298,8 @@ def vector_specs(rep: Any) -> list[dict[str, Any]]:
                 "json": dumped,
             },
             "expected": {
-                "pin": {
-                    "session_id": pin_parse.session_id,
-                    "counts_total": pin_parse.counts.total,
-                },
-                "rust_assertion": {"mode": "gap_json_loads"},
+                "session_id": pin_parse.session_id,
+                "counts_total": pin_parse.counts.total,
             },
         }
     )
@@ -359,8 +339,13 @@ def vector_specs(rep: Any) -> list[dict[str, Any]]:
             "id": "build_report_empty_gap",
             "construct": {"type": "build_report", "findings_count": 0},
             "expected": {
-                "pin": {"session_id": clean.session_id, "counts_total": clean.counts.total},
-                "rust_assertion": {"mode": "gap_all_rules"},
+                "session_id": clean.session_id,
+                "source_fingerprint": clean.source_fingerprint,
+                "tool_version": clean.tool_version,
+                "assurance": clean.assurance,
+                "limitation": clean.limitation,
+                "counts_total": clean.counts.total,
+                "performed": list(clean.coverage.performed),
             },
         }
     )
@@ -385,7 +370,7 @@ def vector_specs(rep: Any) -> list[dict[str, Any]]:
                 "tool_version": clean.tool_version,
                 "assurance": clean.assurance,
                 "limitation": clean.limitation,
-                "performed": sorted(clean.coverage.performed),
+                "performed": list(clean.coverage.performed),
             },
             "expected": {"text": rendered},
         }
@@ -420,13 +405,12 @@ def vector_specs(rep: Any) -> list[dict[str, Any]]:
                 "tool_version": err_rep.tool_version,
                 "assurance": err_rep.assurance,
                 "limitation": err_rep.limitation,
-                "performed": sorted(err_rep.coverage.performed),
+                "performed": list(err_rep.coverage.performed),
                 "finding_path": "synthetic/bad.jsonl",
+                "finding_fingerprint": err_finding.fingerprint,
+                "finding_message": err_finding.message,
             },
-            "expected": {
-                "pin": {"text_prefix": pin_human.splitlines()[0]},
-                "rust_assertion": {"mode": "gap_refusal_rationale"},
-            },
+            "expected": {"text": pin_human},
         }
     )
 
@@ -472,10 +456,7 @@ def vector_specs(rep: Any) -> list[dict[str, Any]]:
         )
 
     outside_home = Path("C:/SyntheticOutside/agent.jsonl")
-    outside_parent = Path("C:/SyntheticOutside")
     pin_out = rep.minimize_path(outside_home, home=fake_home)
-    parent_key = str(outside_parent).replace("\\", "/")
-    expected_hash = hashlib.sha1(parent_key.encode("utf-8")).hexdigest()[:8]
     add(
         {
             "id": "minimize_path_outside_gap",
@@ -484,10 +465,7 @@ def vector_specs(rep: Any) -> list[dict[str, Any]]:
                 "path": str(outside_home).replace("\\", "/"),
                 "home": str(fake_home).replace("\\", "/"),
             },
-            "expected": {
-                "pin": {"path": pin_out, "parent_hash_prefix": expected_hash},
-                "rust_assertion": {"mode": "gap_hashlib_sha1"},
-            },
+            "expected": {"path": pin_out},
         }
     )
 
@@ -586,8 +564,8 @@ def main() -> int:
     provenance = {
         "contains_real_data": False,
         "description": (
-            "Synthetic sesslint.report parity: early gates, path minimization, "
-            "and documented json/refusal/sha1/all_rules seams."
+            "Synthetic sesslint.report parity: canonical JSON, path minimization, "
+            "default coverage, and refusal rationale."
         ),
         "generator": "rust/parity/vectors/report/generate",
         "origin": "synthetic",

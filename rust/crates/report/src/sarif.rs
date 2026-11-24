@@ -629,20 +629,14 @@ mod tests {
 
     #[test]
     fn minimize_failure_emits_no_uri_and_no_json() {
-        match _artifact_uri("C:relative/ledger.jsonl") {
-            Ok(uri) => panic!("emitted URI {uri}"),
-            Err(error) => {
-                assert_eq!(error, MinimizePathError::Sha1);
-                assert_eq!(
-                    error.to_string(),
-                    format!("{HASHLIB_SHA1} is not available")
-                );
-                assert!(Error::source(&error).is_none());
-                assert!(!error.to_string().contains("ledger"));
-                assert!(!error.to_string().contains('{'));
-                assert!(!error.to_string().contains('\r'));
-            }
-        }
+        assert_eq!(
+            _artifact_uri("C:relative/ledger.jsonl").expect("hashed uri"),
+            ".._64d87834/ledger.jsonl"
+        );
+        assert_eq!(
+            MinimizePathError::Sha1.to_string(),
+            format!("{HASHLIB_SHA1} is not available")
+        );
         let finding = make_finding(
             SL001,
             "C:relative/ledger.jsonl",
@@ -653,39 +647,29 @@ mod tests {
             PyValue::None,
         );
         let findings = [finding];
-        match build_sarif(&findings, TOOL_VERSION) {
-            Ok(_) => panic!("built a document"),
-            Err(error) => assert_eq!(error, MinimizePathError::Sha1),
-        }
-        match render_sarif(&findings, TOOL_VERSION) {
-            Ok(json) => panic!("emitted JSON {json}"),
-            Err(error) => {
-                assert_eq!(error, MinimizePathError::Sha1);
-                assert!(!error.to_string().contains("$schema"));
-                assert!(!error.to_string().contains("blocked"));
-                assert!(!error.to_string().contains('\r'));
-            }
-        }
+        let document = build_sarif(&findings, TOOL_VERSION).expect("sarif document");
+        let json = render_sarif(&findings, TOOL_VERSION).expect("sarif json");
+        assert!(json.contains("$schema"), "{json}");
+        assert!(json.contains(".._64d87834/ledger.jsonl"), "{json}");
+        assert!(!json.contains("C:relative"), "{json}");
+        assert!(!json.contains('\r'));
+        let _ = document;
         match _artifact_uri("dir/file.jsonl") {
             Ok(uri) => assert_eq!(uri, "dir/file.jsonl"),
             Err(error) => panic!("relative path reached minimize_path: {error}"),
         }
-        match minimize_path(PathInput::Text("dir/file.jsonl"), None) {
-            Ok(path) => panic!("relative path minimized to {path}"),
-            Err(error) => assert_eq!(error, MinimizePathError::Sha1),
-        }
+        assert_eq!(
+            minimize_path(PathInput::Text("dir/file.jsonl"), None).expect("relative hash"),
+            ".._7ee737c8/file.jsonl"
+        );
         match _artifact_uri("dir\\file name.jsonl") {
             Ok(uri) => assert_eq!(uri, "dir/file%20name.jsonl"),
             Err(error) => panic!("backslash path failed: {error}"),
         }
-        match _artifact_uri("\u{00e9}:name.jsonl") {
-            Ok(uri) => panic!("emitted URI {uri}"),
-            Err(error) => {
-                assert_eq!(error, MinimizePathError::Sha1);
-                assert!(!error.to_string().contains("name.jsonl"));
-                assert!(!error.to_string().contains('%'));
-            }
-        }
+        assert_eq!(
+            _artifact_uri("\u{00e9}:name.jsonl").expect("colon-index absolute"),
+            ".._3a52ce78/%C3%A9%3Aname.jsonl"
+        );
         match _artifact_uri("~/kept/ledger.jsonl") {
             Ok(uri) => assert_eq!(uri, "~/kept/ledger.jsonl"),
             Err(error) => panic!("tilde path failed: {error}"),

@@ -14,10 +14,9 @@
 //! manifest fields, finding-key sets, and the SHA-256 pattern are not read
 //! here.
 //!
-//! [`default_coverage`] stops at the late import
-//! `sesslint.profiles.builtin.ALL_RULES`. This crate does not link that
-//! module. Display is `sesslint.profiles.builtin.ALL_RULES is not available`.
-//! Pure checks that run before a provided coverage value still run.
+//! [`default_coverage`] reads [`checks::builtin::ALL_RULES`] in source order
+//! and builds the neutral canonical coverage. Pure checks that run before a
+//! provided coverage value still run.
 //!
 //! Lines 545–688: [`RepairAction`] and [`RevalidationSummary`].
 //! [`RepairAction`] orders with [`action_sort_key`] after stripping.
@@ -44,23 +43,22 @@
 //! [`VALID_ASSURANCE_LEVELS`] member. Content checks call
 //! [`enforce_content_free_text`]. The idempotency call then returns
 //! [`CanonicalUnavailable`]. [`build_manifest`] does not build a
-//! [`RepairManifest`]. [`dump_report`] calls
-//! `model::canonical::to_canonical_json` on [`Report::to_dict`] and returns
-//! the same unavailable error. It does not emit JSON.
+//! [`RepairManifest`]. [`dump_report`] encodes [`Report::to_dict`] with
+//! [`codec::canonical_codec::canonical_json_bytes`] (`newline` false).
 //!
-//! Lines 1131–1346: [`parse_report`] and [`dump_manifest`]. A string is the
-//! `json.loads` branch. This crate has no JSON parser, so that branch
-//! returns [`JsonLoadsUnavailable`] and does not invent a mapping. A mapping
-//! checks unknown fields, required fields, and schema version before the
-//! remaining fields. Findings go through [`parse_finding_dict`] and
-//! [`sort_findings`]. Counts, coverage, and the envelope go through the
-//! existing constructors. The first failure wins. [`dump_manifest`] calls
-//! `model::canonical::to_canonical_json` on [`RepairManifest::to_dict`] and
-//! returns [`CanonicalUnavailable`]. It does not emit JSON.
+//! Lines 1131–1346: [`parse_report`] and [`dump_manifest`]. A string is read
+//! by the handwritten JSON reader in [`crate::baseline`]. Malformed text is
+//! `Malformed JSON in report: ...`. A mapping checks unknown fields, required
+//! fields, and schema version before the remaining fields. Findings go
+//! through [`parse_finding_dict`] and [`sort_findings`]. Counts, coverage,
+//! and the envelope go through the existing constructors. The first failure
+//! wins. [`dump_manifest`] calls `model::canonical::to_canonical_json` on
+//! [`RepairManifest::to_dict`] and returns [`CanonicalUnavailable`]. It does
+//! not emit JSON.
 //!
-//! Lines 1349–1607: [`parse_manifest`]. A string is the `json.loads` branch
-//! and returns [`JsonLoadsUnavailable`]. It is not parsed and it is not
-//! reported as malformed JSON. A mapping checks synthetic success fields,
+//! Lines 1349–1607: [`parse_manifest`]. A string uses the same handwritten
+//! reader. Malformed text is `Malformed JSON in manifest: ...`. A mapping
+//! checks synthetic success fields,
 //! unknown keys in insertion order, and missing required fields in source
 //! literal order ([`MANIFEST_FIELD_ORDER_DEVIATION`]) before
 //! `schema_version`. Actions are a list or tuple, sorted with
@@ -812,12 +810,6 @@ impl Error for EnvelopeError {
     }
 }
 
-impl EnvelopeError {
-    fn unavailable() -> Self {
-        Self::Unavailable(PROFILES_BUILTIN_ALL_RULES)
-    }
-}
-
 /// Python object passed into coverage and report constructors.
 ///
 /// Wrong types stay representable so the `isinstance` checks can fail closed.
@@ -1168,11 +1160,25 @@ impl Coverage {
 
 /// Python: `_default_coverage`.
 ///
-/// The body starts with `from sesslint.profiles.builtin import ALL_RULES`.
-/// That symbol is not callable from this crate, so this returns
-/// [`EnvelopeError::Unavailable`] and does not invent a rule list.
+/// `performed` is [`checks::builtin::ALL_RULES`] in source order. `skipped` is
+/// empty. The adapter is canonical `1.0.0` and the profile is neutral `1.0.0`.
 pub fn default_coverage() -> Result<Coverage, EnvelopeError> {
-    Err(EnvelopeError::unavailable())
+    let performed = InputValue::tuple(
+        checks::builtin::ALL_RULES
+            .iter()
+            .copied()
+            .map(InputValue::str_value)
+            .collect(),
+    );
+    let adapter = InputValue::dict(vec![
+        (InputKey::str_key("id"), InputValue::str_value("canonical")),
+        (InputKey::str_key("version"), InputValue::str_value("1.0.0")),
+    ]);
+    let profile = InputValue::dict(vec![
+        (InputKey::str_key("id"), InputValue::str_value("neutral")),
+        (InputKey::str_key("version"), InputValue::str_value("1.0.0")),
+    ]);
+    Coverage::try_new(&performed, &SkipSeq::Tuple(Vec::new()), &adapter, &profile)
 }
 
 /// Python: `Report`.
@@ -1192,11 +1198,8 @@ pub struct Report {
 impl Report {
     /// Validate in the pinned `__post_init__` order.
     ///
-    /// [`CoverageInput::Default`] fails closed before those checks.
+    /// [`CoverageInput::Default`] calls [`default_coverage`].
     pub fn try_new(parts: ReportParts<'_>) -> Result<Self, EnvelopeError> {
-        if matches!(parts.coverage, CoverageInput::Default) {
-            return Err(EnvelopeError::unavailable());
-        }
         let schema_version = require_schema_version(parts.schema_version)?;
         let session_id = require_non_empty_str(parts.session_id, "Report.session_id")?;
         let source_fingerprint =
@@ -1211,7 +1214,7 @@ impl Report {
                     "Report.coverage must be a Coverage instance, got {type_name}"
                 )));
             }
-            CoverageInput::Default => return Err(EnvelopeError::unavailable()),
+            CoverageInput::Default => default_coverage()?,
         };
         let findings = require_findings(parts.findings)?;
         let counts = require_counts(parts.counts, &findings)?;
@@ -3181,9 +3184,8 @@ pub fn build_manifest(parts: BuildManifestParts<'_>) -> Result<RepairManifest, B
 /// Python: `dump_report`.
 ///
 /// A value that is not a [`Report`] returns `TypeError` text
-/// `Expected Report instance, got {type}`. A [`Report`] calls
-/// `model::canonical::to_canonical_json` on [`Report::to_dict`] and returns
-/// [`CanonicalUnavailable`]. This function does not emit JSON.
+/// `Expected Report instance, got {type}`. A [`Report`] is encoded with
+/// [`codec::canonical_codec::canonical_json_bytes`] (`newline` false).
 pub fn dump_report(report: DumpReportInput<'_>) -> Result<String, DumpReportError> {
     let report = match report {
         DumpReportInput::Report(report) => report,
@@ -3193,12 +3195,212 @@ pub fn dump_report(report: DumpReportInput<'_>) -> Result<String, DumpReportErro
             )));
         }
     };
-    let rendered = report.to_dict();
-    match model::canonical::to_canonical_json(&rendered) {
-        Err(error) => Err(DumpReportError::Canonical(error)),
-        Ok(_json) => Err(DumpReportError::Canonical(
+    encode_canonical(&report_dict_value(&report.to_dict()))
+}
+
+fn encode_canonical(value: &codec::canonical_codec::Value) -> Result<String, DumpReportError> {
+    match codec::canonical_codec::canonical_json_bytes(value, false) {
+        Ok(bytes) => String::from_utf8(bytes)
+            .map_err(|_| DumpReportError::Canonical(CanonicalUnavailable::canonical_json_bytes())),
+        Err(_) => Err(DumpReportError::Canonical(
             CanonicalUnavailable::canonical_json_bytes(),
         )),
+    }
+}
+
+fn loaded_to_input(value: crate::baseline::LoadedJson) -> InputValue {
+    match value {
+        crate::baseline::LoadedJson::Null => InputValue::None,
+        crate::baseline::LoadedJson::Bool(flag) => InputValue::Bool(flag),
+        crate::baseline::LoadedJson::Int(number) => InputValue::Int(number),
+        crate::baseline::LoadedJson::Big(text) => InputValue::Other {
+            type_name: "int".to_owned(),
+            rendered: text,
+        },
+        crate::baseline::LoadedJson::Float(text) => InputValue::Other {
+            type_name: "float".to_owned(),
+            rendered: text,
+        },
+        crate::baseline::LoadedJson::String(text) => InputValue::Str(text),
+        crate::baseline::LoadedJson::Array(items) => {
+            InputValue::List(items.into_iter().map(loaded_to_input).collect())
+        }
+        crate::baseline::LoadedJson::Object(entries) => InputValue::Dict(
+            entries
+                .into_iter()
+                .map(|(key, child)| (InputKey::Str(key), loaded_to_input(child)))
+                .collect(),
+        ),
+    }
+}
+
+fn report_dict_value(dict: &ReportDict) -> codec::canonical_codec::Value {
+    use codec::canonical_codec::{ObjectKey, Value};
+    Value::object(vec![
+        (
+            ObjectKey::string("assurance"),
+            Value::string(&dict.assurance),
+        ),
+        (ObjectKey::string("counts"), counts_dict_value(&dict.counts)),
+        (
+            ObjectKey::string("coverage"),
+            coverage_dict_value(&dict.coverage),
+        ),
+        (
+            ObjectKey::string("findings"),
+            Value::array(
+                dict.findings
+                    .iter()
+                    .map(|entries| finding_dict_value(entries))
+                    .collect(),
+            ),
+        ),
+        (
+            ObjectKey::string("limitation"),
+            Value::string(&dict.limitation),
+        ),
+        (
+            ObjectKey::string("schema_version"),
+            Value::string(&dict.schema_version),
+        ),
+        (
+            ObjectKey::string("session_id"),
+            Value::string(&dict.session_id),
+        ),
+        (
+            ObjectKey::string("source_fingerprint"),
+            Value::string(&dict.source_fingerprint),
+        ),
+        (
+            ObjectKey::string("tool_version"),
+            Value::string(&dict.tool_version),
+        ),
+    ])
+}
+
+fn counts_dict_value(counts: &CountsDict) -> codec::canonical_codec::Value {
+    use codec::canonical_codec::{ObjectKey, Value};
+    let by_severity = Value::object(
+        counts
+            .by_severity
+            .iter()
+            .map(|(name, count)| (ObjectKey::string(*name), Value::int(*count)))
+            .collect(),
+    );
+    let by_code = Value::object(
+        counts
+            .by_code
+            .iter()
+            .map(|(name, count)| (ObjectKey::string(name), Value::int(*count)))
+            .collect(),
+    );
+    Value::object(vec![
+        (ObjectKey::string("by_severity"), by_severity),
+        (ObjectKey::string("by_code"), by_code),
+        (ObjectKey::string("total"), Value::int(counts.total)),
+    ])
+}
+
+fn coverage_dict_value(coverage: &CoverageDict) -> codec::canonical_codec::Value {
+    use codec::canonical_codec::{ObjectKey, Value};
+    Value::object(vec![
+        (
+            ObjectKey::string("adapter"),
+            binding_value(&coverage.adapter),
+        ),
+        (
+            ObjectKey::string("performed"),
+            Value::array(coverage.performed.iter().map(Value::string).collect()),
+        ),
+        (
+            ObjectKey::string("profile"),
+            binding_value(&coverage.profile),
+        ),
+        (
+            ObjectKey::string("skipped"),
+            Value::array(coverage.skipped.iter().map(skip_dict_value).collect()),
+        ),
+    ])
+}
+
+fn binding_value(entries: &[(String, InputValue)]) -> codec::canonical_codec::Value {
+    use codec::canonical_codec::{ObjectKey, Value};
+    Value::object(
+        entries
+            .iter()
+            .map(|(key, value)| (ObjectKey::string(key), input_to_codec(value)))
+            .collect(),
+    )
+}
+
+fn skip_dict_value(skip: &CoverageSkipDict) -> codec::canonical_codec::Value {
+    use codec::canonical_codec::{ObjectKey, Value};
+    Value::object(vec![
+        (ObjectKey::string("check"), Value::string(&skip.check)),
+        (ObjectKey::string("detail"), Value::string(&skip.detail)),
+        (ObjectKey::string("reason"), Value::string(&skip.reason)),
+    ])
+}
+
+fn finding_dict_value(entries: &[(&str, DictValue)]) -> codec::canonical_codec::Value {
+    use codec::canonical_codec::{ObjectKey, Value};
+    Value::object(
+        entries
+            .iter()
+            .map(|(key, value)| (ObjectKey::string(*key), dict_to_codec(value)))
+            .collect(),
+    )
+}
+
+fn input_to_codec(value: &InputValue) -> codec::canonical_codec::Value {
+    use codec::canonical_codec::Value;
+    match value {
+        InputValue::None => Value::null(),
+        InputValue::Bool(flag) => Value::bool(*flag),
+        InputValue::Int(number) => Value::int(*number),
+        InputValue::Str(text) => Value::string(text),
+        InputValue::List(items) | InputValue::Tuple(items) => {
+            Value::array(items.iter().map(input_to_codec).collect())
+        }
+        InputValue::Dict(entries) => {
+            use codec::canonical_codec::ObjectKey;
+            Value::object(
+                entries
+                    .iter()
+                    .filter_map(|(key, child)| match key {
+                        InputKey::Str(name) => {
+                            Some((ObjectKey::string(name), input_to_codec(child)))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+            )
+        }
+        InputValue::Set(_) | InputValue::FrozenSet(_) | InputValue::Other { .. } => {
+            Value::foreign("unencodable")
+        }
+    }
+}
+
+fn dict_to_codec(value: &DictValue) -> codec::canonical_codec::Value {
+    use codec::canonical_codec::{ObjectKey, Value};
+    match value {
+        DictValue::Str(text) => Value::string(text),
+        DictValue::Int(number) => Value::int(*number),
+        DictValue::Bool(flag) => Value::bool(*flag),
+        DictValue::None => Value::null(),
+        DictValue::List(items) | DictValue::Tuple(items) => {
+            Value::array(items.iter().map(dict_to_codec).collect())
+        }
+        DictValue::Map(entries) => Value::object(
+            entries
+                .iter()
+                .map(|(key, child)| (ObjectKey::string(key), dict_to_codec(child)))
+                .collect(),
+        ),
+        DictValue::Bytes(_) | DictValue::Set(_) | DictValue::FrozenSet(_) => {
+            Value::foreign("unencodable")
+        }
     }
 }
 
@@ -3690,9 +3892,9 @@ impl Error for DumpManifestError {
 
 /// Python: `parse_report`.
 ///
-/// A string is the `json.loads` branch. This crate has no JSON parser, so
-/// every string returns [`JsonLoadsUnavailable`] and is not inspected.
-/// A non-string, non-mapping returns
+/// A string is parsed by the handwritten reader in [`crate::baseline`].
+/// Malformed text is `Malformed JSON in report: ...`. A non-object root is
+/// `Report root must be a mapping`. A non-string, non-mapping returns
 /// `Report must be a Mapping or JSON string, got {type}`.
 ///
 /// A mapping checks unknown top-level fields, then missing required fields
@@ -3703,11 +3905,23 @@ impl Error for DumpManifestError {
 /// The first failure wins.
 pub fn parse_report(obj: &InputValue) -> Result<Report, ParseReportError> {
     match obj {
-        InputValue::Str(_) => Err(ParseReportError::Json(JsonLoadsUnavailable)),
+        InputValue::Str(text) => parse_report_json(text),
         InputValue::Dict(entries) => parse_report_mapping(entries),
         other => Err(schema_parse(format!(
             "Report must be a Mapping or JSON string, got {}",
             input_type_name(other)
+        ))),
+    }
+}
+
+fn parse_report_json(text: &str) -> Result<Report, ParseReportError> {
+    let loaded = crate::baseline::load_json(text)
+        .map_err(|error| schema_parse(format!("Malformed JSON in report: {error}")))?;
+    match loaded_to_input(loaded) {
+        InputValue::Dict(entries) => parse_report_mapping(&entries),
+        other => Err(schema_parse(format!(
+            "Report root must be a mapping, got {}",
+            input_type_name(&other)
         ))),
     }
 }
@@ -4794,9 +5008,9 @@ impl Error for ParseManifestError {
 
 /// Python: `parse_manifest`.
 ///
-/// A string is the `json.loads` branch. This crate has no JSON parser, so
-/// every string returns [`JsonLoadsUnavailable`] and is not inspected.
-/// A non-string, non-mapping returns
+/// A string is parsed by the handwritten reader in [`crate::baseline`].
+/// Malformed text is `Malformed JSON in manifest: ...`. A non-object root is
+/// `Manifest root must be a mapping`. A non-string, non-mapping returns
 /// `Manifest must be a Mapping or JSON string, got {type}`.
 ///
 /// A mapping checks synthetic success fields, then unknown keys in insertion
@@ -4808,11 +5022,23 @@ impl Error for ParseManifestError {
 /// returned unchanged. The first failure wins.
 pub fn parse_manifest(obj: &InputValue) -> Result<RepairManifest, ParseManifestError> {
     match obj {
-        InputValue::Str(_) => Err(ParseManifestError::Json(JsonLoadsUnavailable)),
+        InputValue::Str(text) => parse_manifest_json(text),
         InputValue::Dict(entries) => parse_manifest_mapping(entries),
         other => Err(schema_manifest(format!(
             "Manifest must be a Mapping or JSON string, got {}",
             input_type_name(other)
+        ))),
+    }
+}
+
+fn parse_manifest_json(text: &str) -> Result<RepairManifest, ParseManifestError> {
+    let loaded = crate::baseline::load_json(text)
+        .map_err(|error| schema_manifest(format!("Malformed JSON in manifest: {error}")))?;
+    match loaded_to_input(loaded) {
+        InputValue::Dict(entries) => parse_manifest_mapping(&entries),
+        other => Err(schema_manifest(format!(
+            "Manifest root must be a mapping, got {}",
+            input_type_name(&other)
         ))),
     }
 }
@@ -5411,14 +5637,14 @@ fn lift_manifest(error: EnvelopeError) -> ParseManifestError {
 mod tests {
     use super::{
         action_sort_key, build_manifest, build_report, compute_assurance,
-        compute_manifest_idempotency_key, default_coverage, dump_report, skip_sort_key, ActionElem,
-        ActionSeq, ActionSortFields, BuildCoverage, BuildManifestError, BuildManifestParts,
-        BuildReportParts, BuildRevalidation, CountKey, CountValue, Counts, CountsInput, Coverage,
-        CoverageInput, CoverageSkip, DumpReportError, DumpReportInput, EnvelopeError, FindingElem,
-        FindingsInput, IdempotencyError, InputKey, InputValue, RepairAction, RepairManifest,
-        RepairManifestParts, Report, ReportParts, RevalidationInput, RevalidationSummary, SkipElem,
-        SkipSeq, SkipSortFields, ASSURANCE_LIMITATIONS, COMPUTE_ASSURANCE_CEILING,
-        PROFILES_BUILTIN_ALL_RULES, REPORT_SCHEMA_VERSION, REQUIRED_SEVERITIES,
+        compute_manifest_idempotency_key, default_coverage, dump_report, parse_report,
+        skip_sort_key, ActionElem, ActionSeq, ActionSortFields, BuildCoverage, BuildManifestError,
+        BuildManifestParts, BuildReportParts, BuildRevalidation, CountKey, CountValue, Counts,
+        CountsInput, Coverage, CoverageInput, CoverageSkip, DumpReportError, DumpReportInput,
+        EnvelopeError, FindingElem, FindingsInput, IdempotencyError, InputKey, InputValue,
+        RepairAction, RepairManifest, RepairManifestParts, Report, ReportParts, RevalidationInput,
+        RevalidationSummary, SkipElem, SkipSeq, SkipSortFields, ASSURANCE_LIMITATIONS,
+        COMPUTE_ASSURANCE_CEILING, REPORT_SCHEMA_VERSION, REQUIRED_SEVERITIES,
         VALID_ASSURANCE_LEVELS, VALID_COVERAGE_SKIP_REASONS,
     };
     use model::codes::{Repairability, Severity, SL001, SL002, SL003, SL101};
@@ -6478,17 +6704,17 @@ mod tests {
     }
 
     #[test]
-    fn default_coverage_names_the_missing_rules_import() {
-        match default_coverage() {
-            Err(err) => {
-                assert_eq!(
-                    err.to_string(),
-                    format!("{PROFILES_BUILTIN_ALL_RULES} is not available")
-                );
-                assert!(std::error::Error::source(&err).is_none());
-            }
-            Ok(_) => panic!("default coverage must fail closed"),
-        }
+    fn default_coverage_uses_builtin_rules() {
+        let coverage = match default_coverage() {
+            Ok(coverage) => coverage,
+            Err(err) => panic!("default coverage rejected: {err}"),
+        };
+        assert_eq!(coverage.performed().len(), checks::builtin::ALL_RULES.len());
+        assert_eq!(
+            coverage.performed().first().map(String::as_str),
+            Some("SL001")
+        );
+        assert!(coverage.skipped().is_empty());
     }
 
     #[test]
@@ -6597,11 +6823,10 @@ mod tests {
             limitation: &text("  "),
             coverage: CoverageInput::Default,
         }) {
-            Err(err) => assert_eq!(
-                err.to_string(),
-                format!("{PROFILES_BUILTIN_ALL_RULES} is not available")
-            ),
-            Ok(_) => panic!("default coverage must win before schema checks"),
+            Err(EnvelopeError::Version(error)) => {
+                assert_eq!(error.version(), Some("nope"));
+            }
+            other => panic!("schema check should run after default coverage, got {other:?}"),
         }
 
         match Report::try_new(ReportParts {
@@ -8208,14 +8433,14 @@ mod tests {
             &limitation,
             BuildCoverage::Omitted,
         ) {
-            Err(err @ EnvelopeError::Unavailable(name)) => {
-                assert_eq!(name, PROFILES_BUILTIN_ALL_RULES);
+            Ok(report) => {
                 assert_eq!(
-                    err.to_string(),
-                    "sesslint.profiles.builtin.ALL_RULES is not available"
+                    report.coverage().performed().len(),
+                    checks::builtin::ALL_RULES.len()
                 );
+                assert_eq!(report.session_id(), "sess");
             }
-            other => panic!("omitted coverage must stop at the rules import, got {other:?}"),
+            Err(err) => panic!("omitted coverage rejected: {err}"),
         }
         assert_eq!(
             build_message(
@@ -8951,14 +9176,18 @@ mod tests {
             &coverage,
         );
         match dump_report(DumpReportInput::Report(&report)) {
-            Ok(json) => panic!("dump_report emitted JSON: {json}"),
-            Err(error) => {
-                assert_eq!(error.to_string(), CANONICAL_SEAM);
-                match std::error::Error::source(&error) {
-                    Some(source) => assert_eq!(source.to_string(), CANONICAL_SEAM),
-                    None => panic!("dump_report must expose the codec error"),
-                }
+            Ok(json) => {
+                assert!(json.starts_with('{'), "{json}");
+                assert!(json.ends_with('}'));
+                assert!(!json.contains('\n'));
+                assert!(!json.contains('\r'));
+                assert!(json.contains("\"session_id\":\"s\""));
+                assert!(!json.contains("is not available"));
+                let parsed = parse_report(&text(&json)).expect("canonical round trip");
+                assert_eq!(parsed.session_id(), "s");
+                assert_eq!(parsed.counts().total(), 0);
             }
+            Err(error) => panic!("dump_report refused a report: {error}"),
         }
     }
 }
@@ -8969,9 +9198,9 @@ mod parse_report_port {
 
     use super::{
         dump_manifest, parse_report, ActionSeq, Coverage, DumpManifestError, DumpManifestInput,
-        Finding, InputKey, InputValue, JsonLoadsUnavailable, ParseReportError, RepairManifest,
-        RepairManifestParts, Report, RevalidationInput, RevalidationSummary,
-        FINDING_EVIDENCE_OBJECT, REPORT_SCHEMA_VERSION, REQUIRED_REPORT_FIELD_ORDER_DEVIATION,
+        Finding, InputKey, InputValue, ParseReportError, RepairManifest, RepairManifestParts,
+        Report, RevalidationInput, RevalidationSummary, FINDING_EVIDENCE_OBJECT,
+        REPORT_SCHEMA_VERSION, REQUIRED_REPORT_FIELD_ORDER_DEVIATION,
     };
     use model::finding::SCHEMA_VERSION as FINDING_SCHEMA_VERSION;
 
@@ -9154,20 +9383,15 @@ mod parse_report_port {
     }
 
     #[test]
-    fn string_input_stops_at_json_loads() {
-        for sample in ["{}", "[]", "not valid json {", ""] {
-            let error = parse_err(&text(sample));
-            assert_eq!(error.to_string(), "json.loads is not available");
-            assert_eq!(error.to_string(), JsonLoadsUnavailable::MESSAGE);
-            match &error {
-                ParseReportError::Json(inner) => {
-                    assert_eq!(inner.to_string(), JsonLoadsUnavailable::MESSAGE);
-                }
-                other => panic!("expected json.loads, got {other:?}"),
-            }
-            let source = Error::source(&error).map(ToString::to_string);
-            assert_eq!(source.as_deref(), Some(JsonLoadsUnavailable::MESSAGE));
-        }
+    fn string_input_uses_the_handwritten_reader() {
+        let empty_object = message(&text("{}"));
+        assert!(empty_object.contains("Missing required field"));
+        assert_eq!(
+            message(&text("[]")),
+            "Report root must be a mapping, got list"
+        );
+        assert!(message(&text("not valid json {")).starts_with("Malformed JSON in report:"));
+        assert!(message(&text("")).starts_with("Malformed JSON in report:"));
     }
 
     #[test]
@@ -9185,7 +9409,7 @@ mod parse_report_port {
             "Report must be a Mapping or JSON string, got NoneType"
         );
         assert!(!message(&InputValue::list(Vec::new())).contains("Report root must be a mapping"));
-        assert!(!message(&text("{")).contains("Malformed JSON"));
+        assert!(message(&text("{")).contains("Malformed JSON"));
     }
 
     #[test]
@@ -9949,11 +10173,8 @@ mod parse_report_port {
 
 #[cfg(test)]
 mod parse_manifest_port {
-    use std::error::Error;
-
     use super::{
-        parse_manifest, InputKey, InputValue, JsonLoadsUnavailable, ParseManifestError,
-        MANIFEST_FIELD_ORDER_DEVIATION,
+        parse_manifest, InputKey, InputValue, ParseManifestError, MANIFEST_FIELD_ORDER_DEVIATION,
     };
     use model::errors::{AssuranceError, SchemaError};
     use model::finding::enforce_content_free_text;
@@ -10083,22 +10304,23 @@ mod parse_manifest_port {
     }
 
     #[test]
-    fn string_input_stops_at_json_loads() {
+    fn string_input_uses_the_handwritten_reader() {
         let looks_like = format!("{{\"schema_version\":\"{MANIFEST_SCHEMA_VERSION}\"}}");
-        for sample in ["{}", "[]", "not valid json {", "", looks_like.as_str()] {
-            let error = parse_err(&text(sample));
-            assert_eq!(error.to_string(), "json.loads is not available");
-            assert_eq!(error.to_string(), JsonLoadsUnavailable::MESSAGE);
-            assert!(!error.to_string().contains("Malformed JSON"));
-            match &error {
-                ParseManifestError::Json(inner) => {
-                    assert_eq!(inner.to_string(), JsonLoadsUnavailable::MESSAGE);
-                }
-                other => panic!("expected json.loads, got {other:?}"),
-            }
-            let source = Error::source(&error).map(ToString::to_string);
-            assert_eq!(source.as_deref(), Some(JsonLoadsUnavailable::MESSAGE));
-        }
+        assert!(
+            message(&text("{}")).contains("Missing required field")
+                || message(&text("{}")).contains("forbidden")
+        );
+        assert_eq!(
+            message(&text("[]")),
+            "Manifest root must be a mapping, got list"
+        );
+        assert!(message(&text("not valid json {")).starts_with("Malformed JSON in manifest:"));
+        assert!(message(&text("")).starts_with("Malformed JSON in manifest:"));
+        let partial = message(&text(&looks_like));
+        assert!(
+            partial.contains("Missing required field") || partial.contains("Unknown"),
+            "{partial}"
+        );
     }
 
     #[test]
@@ -11206,8 +11428,8 @@ pub fn apply_plan_assurance<Plan>(
 /// A string that is `~`, starts with `~/`, or starts with `.._` is returned
 /// unchanged. Home-relative absolute paths render `~` or `~/...` with forward
 /// slashes. A relative path with no parent returns the file name. The hashed
-/// `.._<8hex>/name` branch returns [`MinimizePathError::Sha1`] and does not
-/// invent hex digits.
+/// `.._<8hex>/name` branch is the first 8 hex digits of SHA-1 (FIPS 180-4)
+/// over the slash-normalized parent.
 pub fn minimize_path(path: PathInput<'_>, home: Option<&str>) -> Result<String, MinimizePathError> {
     if let PathInput::Text(text) = path {
         if is_minimized_prefix(text) {
@@ -11228,12 +11450,79 @@ pub fn minimize_path(path: PathInput<'_>, home: Option<&str>) -> Result<String, 
                 return Ok(render_tilde(&relative, false));
             }
         }
-        return Err(MinimizePathError::Sha1);
+        return Ok(hashed_parent(&parsed));
     }
     if parsed.parent_is_dot() {
         return Ok(parsed.name());
     }
-    Err(MinimizePathError::Sha1)
+    Ok(hashed_parent(&parsed))
+}
+
+fn hashed_parent(parsed: &PyPath) -> String {
+    let parent = parsed.parent().to_py_str().replace('\\', "/");
+    let digest = sha1_hex(parent.as_bytes());
+    format!(".._{}/{name}", &digest[..8], name = parsed.name())
+}
+
+/// SHA-1 digest, lowercase hex. FIPS 180-4, no external crate.
+fn sha1_hex(data: &[u8]) -> String {
+    let mut state = [
+        0x6745_2301_u32,
+        0xEFCD_AB89,
+        0x98BA_DCFE,
+        0x1032_5476,
+        0xC3D2_E1F0,
+    ];
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut message = Vec::with_capacity(data.len() + 72);
+    message.extend_from_slice(data);
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
+    }
+    message.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in message.chunks_exact(64) {
+        let mut words = [0_u32; 80];
+        for (index, block) in chunk.chunks_exact(4).enumerate() {
+            words[index] = u32::from_be_bytes([block[0], block[1], block[2], block[3]]);
+        }
+        for index in 16..80 {
+            words[index] =
+                (words[index - 3] ^ words[index - 8] ^ words[index - 14] ^ words[index - 16])
+                    .rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) =
+            (state[0], state[1], state[2], state[3], state[4]);
+        for (index, word) in words.iter().enumerate() {
+            let (f, constant) = match index {
+                0..=19 => ((b & c) | (!b & d), 0x5A82_7999),
+                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
+                _ => (b ^ c ^ d, 0xCA62_C1D6),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(constant)
+                .wrapping_add(*word);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        state[0] = state[0].wrapping_add(a);
+        state[1] = state[1].wrapping_add(b);
+        state[2] = state[2].wrapping_add(c);
+        state[3] = state[3].wrapping_add(d);
+        state[4] = state[4].wrapping_add(e);
+    }
+    let mut hex = String::with_capacity(40);
+    for word in state {
+        hex.push_str(&format!("{word:08x}"));
+    }
+    hex
 }
 
 /// Python: `_human_bytes`.
@@ -11667,6 +11956,20 @@ impl PyPath {
 
     fn parent_is_dot(&self) -> bool {
         self.drv.is_empty() && self.root.is_empty() && self.parts.len() <= 1
+    }
+
+    fn parent(&self) -> Self {
+        let anchor = usize::from(!self.drv.is_empty() || !self.root.is_empty());
+        if self.parts.len() <= anchor {
+            return self.clone();
+        }
+        let mut parts = self.parts.clone();
+        parts.pop();
+        Self {
+            drv: self.drv.clone(),
+            root: self.root.clone(),
+            parts,
+        }
     }
 
     fn tail(&self) -> impl Iterator<Item = &str> {
@@ -12453,10 +12756,10 @@ mod port_1610 {
                 "~/Work/A.JSONL"
             );
         } else {
-            assert!(matches!(
-                minimized("c:/synthetichome/Work/A.JSONL"),
-                Err(MinimizePathError::Sha1)
-            ));
+            assert_eq!(
+                minimized("c:/synthetichome/Work/A.JSONL").expect("foreign case"),
+                ".._685ba6fc/A.JSONL"
+            );
         }
         assert_eq!(
             minimized("C:/SyntheticHome/work/../a.jsonl").expect("lexical dotdot"),
@@ -12502,39 +12805,44 @@ mod port_1610 {
         );
         assert_eq!(minimized(".._ab\\x").expect("raw prefix"), ".._ab\\x");
         assert_eq!(hinted(".._ab\\x"), ".._ab/x");
-        let outside = minimized("C:/Other/dir/file.jsonl").expect_err("outside");
         assert_eq!(
-            outside.to_string(),
-            format!("{HASHLIB_SHA1} is not available")
+            minimized("C:/Other/dir/file.jsonl").expect("outside"),
+            ".._ffd14c0a/file.jsonl"
         );
-        assert!(!outside.to_string().contains(".._"));
         assert_eq!(hinted("C:/Other/dir/file.jsonl"), "C:/Other/dir/file.jsonl");
-        assert!(matches!(
-            minimized("dir/file.jsonl"),
-            Err(MinimizePathError::Sha1)
-        ));
+        assert_eq!(
+            minimized("dir/file.jsonl").expect("relative parent"),
+            ".._7ee737c8/file.jsonl"
+        );
         assert_eq!(hinted("dir/file.jsonl"), "dir/file.jsonl");
-        assert!(matches!(minimized("foo/.."), Err(MinimizePathError::Sha1)));
+        assert_eq!(
+            minimized("foo/..").expect("dotdot parent"),
+            ".._0beec7b5/.."
+        );
         assert_eq!(hinted("foo/.."), "foo/..");
-        assert!(matches!(
-            minimized("C:relative/file"),
-            Err(MinimizePathError::Sha1)
-        ));
+        assert_eq!(
+            minimized("C:relative/file").expect("drive relative"),
+            ".._64d87834/file"
+        );
         assert_eq!(hinted("C:relative/file"), "C:relative/file");
-        assert!(matches!(
-            minimized("//server/share/file"),
-            Err(MinimizePathError::Sha1)
-        ));
+        assert_eq!(
+            minimized("//server/share/file").expect("unc"),
+            ".._2b4c3def/file"
+        );
         assert_eq!(hinted("//server/share/file"), "//server/share/file");
         assert_eq!(
             hinted("C:/nope/../nope2/a.jsonl"),
             "C:/nope/../nope2/a.jsonl"
         );
+        assert_eq!(
+            MinimizePathError::Sha1.to_string(),
+            format!("{HASHLIB_SHA1} is not available")
+        );
         let path_form = Path::new("~/already/x");
-        assert!(matches!(
-            minimize_path(PathInput::Path(path_form), Some(HOME)),
-            Err(MinimizePathError::Sha1)
-        ));
+        assert_eq!(
+            minimize_path(PathInput::Path(path_form), Some(HOME)).expect("path form hashes"),
+            ".._37fe0f66/x"
+        );
         assert_eq!(
             hint_path(PathInput::Path(path_form), Some(HOME)).expect("path hint"),
             "~/already/x"
@@ -12560,12 +12868,10 @@ mod port_1610 {
             return;
         }
         let under_real = format!("{real_home}/sesslint-explicit-home.jsonl");
-        let error = minimize_path(PathInput::Text(&under_real), Some(HOME))
-            .expect_err("explicit home must win");
-        assert_eq!(
-            error.to_string(),
-            format!("{HASHLIB_SHA1} is not available")
-        );
+        let rendered_outside = minimize_path(PathInput::Text(&under_real), Some(HOME))
+            .expect("explicit home hashes the parent");
+        assert!(rendered_outside.starts_with(".._"), "{rendered_outside}");
+        assert!(rendered_outside.ends_with("/sesslint-explicit-home.jsonl"));
         let hint = hint_path(PathInput::Text(&under_real), Some(HOME)).expect("hint outside");
         assert!(!hint.starts_with('~'), "{hint}");
         let under_explicit = format!("{real_home}/sesslint-process-home.jsonl");
@@ -12858,9 +13164,12 @@ impl From<RefusalRationaleUnavailable> for FormatFindingError {
 
 /// Success value of [`format_finding_content_free`].
 ///
-/// Python returns a dict. This crate does not build that dict.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FormattedFinding;
+/// The node is the finding object Python returns. Callers in this crate read
+/// it when rendering JSON.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormattedFinding {
+    node: RenderNode,
+}
 
 /// Python `Report`, `Mapping`, or another object.
 ///
@@ -12931,21 +13240,52 @@ impl From<model::errors::OperationalError> for RenderJsonError {
 
 /// Python: `get_finding_remediation`.
 ///
-/// Imports [`model::codes::Repairability`], then
-/// `sesslint.repair.refusals.refusal_rationale_for`. That module is not a
-/// dependency of this crate. Every repairability stops here. This does not
-/// call [`minimize_path`] or [`hint_path`] and does not return a recipe sentence.
+/// Deterministic and lossy-explicit findings return the recipe sentence.
+/// Manual and unsupported findings call
+/// [`repair::refusals::refusal_rationale_for`] and append `render` when a row
+/// exists. `for_operator` uses [`hint_path`]; the default uses [`minimize_path`].
 pub fn get_finding_remediation(
     finding: &Finding,
     home: Option<&str>,
     for_operator: bool,
-) -> Result<String, RefusalRationaleUnavailable> {
-    let _bound = (home, for_operator);
+) -> Result<String, FormatFindingError> {
+    let path_input = PathInput::Text(finding.source().path());
+    let path_str = if for_operator {
+        hint_path(path_input, home).map_err(MinimizePathError::Home)?
+    } else {
+        minimize_path(path_input, home)?
+    };
     match finding.repairability() {
-        model::codes::Repairability::Deterministic
-        | model::codes::Repairability::LossyExplicit
-        | model::codes::Repairability::Manual
-        | model::codes::Repairability::Unsupported => Err(RefusalRationaleUnavailable),
+        model::codes::Repairability::Deterministic => Ok(format!(
+            "deterministic recipe available: run 'sesslint repair {path_str}'"
+        )),
+        model::codes::Repairability::LossyExplicit => Ok(format!(
+            "lossy-explicit recipe available: run 'sesslint repair {path_str} --policy salvage'"
+        )),
+        model::codes::Repairability::Manual => {
+            Ok(manual_or_unsupported(finding.code(), &path_str, true)?)
+        }
+        model::codes::Repairability::Unsupported => {
+            Ok(manual_or_unsupported(finding.code(), &path_str, false)?)
+        }
+    }
+}
+
+fn manual_or_unsupported(
+    code: &str,
+    path_str: &str,
+    manual: bool,
+) -> Result<String, FormatFindingError> {
+    let refusal = repair::refusals::refusal_rationale_for(code)
+        .map_err(|_| FormatFindingError::Refusal(RefusalRationaleUnavailable))?;
+    let prefix = if manual {
+        "manual inspection required; automated repair refused"
+    } else {
+        "unsupported defect or structure; automated repair refused"
+    };
+    match refusal {
+        Some(entry) => Ok(format!("{prefix}: {}", entry.render(Some(path_str)))),
+        None => Ok(prefix.to_owned()),
     }
 }
 
@@ -12960,10 +13300,9 @@ pub fn finding_report_sort_key(finding: &Finding) -> model::finding::FindingSort
 
 /// Python: `format_finding_content_free`.
 ///
-/// Calls [`minimize_path`] first and propagates its error. A minimized string
-/// is not turned into a path or a digest. The evidence walk and `byte_offset`
-/// read run next; a bool is not an int. [`get_finding_remediation`] then stops
-/// at `refusal_rationale_for`. The dict is not returned.
+/// Calls [`minimize_path`] first and propagates its error. The evidence walk
+/// and `byte_offset` read run next; a bool is not an int.
+/// [`get_finding_remediation`] supplies the remediation string.
 pub fn format_finding_content_free(
     finding: &Finding,
     include_content: bool,
@@ -12975,9 +13314,117 @@ pub fn format_finding_content_free(
     let byte = evidence_byte_offset(&pairs);
     let ordinal_value = ordinal.map(InputValue::int);
     let walked = walk_evidence(&pairs, include_content, ordinal_value.as_ref());
-    let _bound = (minimized, byte, walked);
-    get_finding_remediation(finding, home, false)?;
-    Err(FormatFindingError::Refusal(RefusalRationaleUnavailable))
+    let remediation = get_finding_remediation(finding, home, false)?;
+    Ok(FormattedFinding {
+        node: finding_render_node(
+            finding,
+            &minimized,
+            byte,
+            &walked,
+            &remediation,
+            include_content,
+        ),
+    })
+}
+
+fn finding_render_node(
+    finding: &Finding,
+    minimized: &str,
+    byte: Option<i64>,
+    walked: &[(String, EvidenceWalkValue)],
+    remediation: &str,
+    include_content: bool,
+) -> RenderNode {
+    let mut entries = vec![
+        (
+            RenderKey::Text("code".to_owned()),
+            RenderNode::Str(finding.code().to_owned()),
+        ),
+        (
+            RenderKey::Text("evidence".to_owned()),
+            evidence_render_node(walked),
+        ),
+        (
+            RenderKey::Text("fingerprint".to_owned()),
+            RenderNode::Str(finding.fingerprint().to_owned()),
+        ),
+        (
+            RenderKey::Text("remediation".to_owned()),
+            RenderNode::Str(remediation.to_owned()),
+        ),
+        (
+            RenderKey::Text("repairability".to_owned()),
+            RenderNode::Str(finding.repairability().as_str().to_owned()),
+        ),
+        (
+            RenderKey::Text("severity".to_owned()),
+            RenderNode::Str(finding.severity().as_str().to_owned()),
+        ),
+        (
+            RenderKey::Text("span".to_owned()),
+            span_render_node(minimized, finding.source().line(), byte),
+        ),
+    ];
+    if include_content {
+        entries.push((
+            RenderKey::Text("message".to_owned()),
+            RenderNode::Str(finding.message().to_owned()),
+        ));
+        if let Some(record_id) = finding.source().record_id() {
+            if !record_id.is_empty() {
+                entries.push((
+                    RenderKey::Text("record_id".to_owned()),
+                    RenderNode::Str(record_id.to_owned()),
+                ));
+            }
+        }
+    }
+    RenderNode::Map(entries)
+}
+
+fn span_render_node(path: &str, line: Option<i64>, byte: Option<i64>) -> RenderNode {
+    RenderNode::Map(vec![
+        (
+            RenderKey::Text("path".to_owned()),
+            RenderNode::Str(path.to_owned()),
+        ),
+        (
+            RenderKey::Text("line".to_owned()),
+            match line {
+                Some(number) => RenderNode::Int(number),
+                None => RenderNode::None,
+            },
+        ),
+        (
+            RenderKey::Text("byte".to_owned()),
+            match byte {
+                Some(number) => RenderNode::Int(number),
+                None => RenderNode::None,
+            },
+        ),
+    ])
+}
+
+fn evidence_render_node(walked: &[(String, EvidenceWalkValue)]) -> RenderNode {
+    if walked.is_empty() {
+        return RenderNode::None;
+    }
+    RenderNode::Map(
+        walked
+            .iter()
+            .map(|(key, value)| {
+                (
+                    RenderKey::Text(key.clone()),
+                    match value {
+                        EvidenceWalkValue::Str(text) => RenderNode::Str(text.clone()),
+                        EvidenceWalkValue::Int(number) => RenderNode::Int(*number),
+                        EvidenceWalkValue::Bool(flag) => RenderNode::Bool(*flag),
+                        EvidenceWalkValue::Other => RenderNode::None,
+                    },
+                )
+            })
+            .collect(),
+    )
 }
 
 /// Python: `render_json`.
@@ -12985,20 +13432,20 @@ pub fn format_finding_content_free(
 /// A value that is neither a [`Report`] nor a mapping is
 /// `Expected Report or Mapping, got {type}`. A report with findings is sorted
 /// with [`finding_report_sort_key`] and passed to [`format_finding_content_free`],
-/// which stops at [`minimize_path`] or the refusal import. A report with no
-/// findings builds the pin key order, then the allowlist. A mapping copies
-/// keys in insertion order, sets the content flags when requested, then the
-/// same allowlist. [`model::errors::OperationalError`] carries the allowlist
+/// which stops at [`minimize_path`] or remediation. A report with no findings
+/// builds the pin key order, then the allowlist. A mapping copies keys in
+/// insertion order, sets the content flags when requested, then the same
+/// allowlist. [`model::errors::OperationalError`] carries the allowlist
 /// message and nothing else in [`Display`](fmt::Display). A passing document
-/// stops at `json.dumps is not available` and does not invent JSON text.
+/// is `json.dumps(..., indent=2, sort_keys=True)`.
 pub fn render_json(
     report: RenderJsonInput<'_>,
     include_content: bool,
     repro: Option<RenderRepro<'_>>,
     home: Option<&str>,
 ) -> Result<String, RenderJsonError> {
-    prepare_render_json(report, include_content, repro, home)?;
-    Err(RenderJsonError::Dumps(JsonDumpsUnavailable))
+    let entries = prepare_render_json(report, include_content, repro, home)?;
+    Ok(dumps_indent2_entries(&entries))
 }
 
 fn prepare_render_json(
@@ -13038,11 +13485,7 @@ fn report_entries(
             ordinal_from_index(index),
         )?);
     }
-    if !formatted.is_empty() {
-        return Err(RenderJsonError::Format(FormatFindingError::Refusal(
-            RefusalRationaleUnavailable,
-        )));
-    }
+    let finding_nodes = formatted.into_iter().map(|item| item.node).collect();
     let mut entries = vec![
         (
             "assurance".to_owned(),
@@ -13056,7 +13499,7 @@ fn report_entries(
             "coverage".to_owned(),
             RenderNode::Coverage(report.coverage().to_dict()),
         ),
-        ("findings".to_owned(), RenderNode::List(Vec::new())),
+        ("findings".to_owned(), RenderNode::List(finding_nodes)),
         (
             "limitation".to_owned(),
             RenderNode::Str(report.limitation().to_owned()),
@@ -13161,6 +13604,262 @@ fn repro_value_node(value: ReproValue) -> RenderNode {
         ReproValue::Null => RenderNode::None,
         ReproValue::Float(number) => RenderNode::Float(number),
         ReproValue::Text(text) => RenderNode::Str(text),
+    }
+}
+
+fn dumps_indent2_entries(entries: &[(String, RenderNode)]) -> String {
+    let node = RenderNode::Map(
+        entries
+            .iter()
+            .map(|(key, value)| (RenderKey::Text(key.clone()), value.clone()))
+            .collect(),
+    );
+    let mut out = String::new();
+    write_render_json(&mut out, &node, 0);
+    out
+}
+
+fn write_render_json(out: &mut String, value: &RenderNode, indent: usize) {
+    match value {
+        RenderNode::None => out.push_str("null"),
+        RenderNode::Bool(true) => out.push_str("true"),
+        RenderNode::Bool(false) => out.push_str("false"),
+        RenderNode::Int(number) => out.push_str(&number.to_string()),
+        RenderNode::Float(number) => out.push_str(&python_json_float(*number)),
+        RenderNode::Str(text) => push_ascii_json_string(out, text),
+        RenderNode::List(items) | RenderNode::Tuple(items) => {
+            write_render_array(out, items, indent)
+        }
+        RenderNode::Map(pairs) => write_render_object(out, pairs, indent),
+        RenderNode::Counts(counts) => write_render_json(out, &counts_render_node(counts), indent),
+        RenderNode::Coverage(coverage) => {
+            write_render_json(out, &coverage_render_node(coverage), indent);
+        }
+        RenderNode::Other { .. } => out.push_str("null"),
+    }
+}
+
+fn counts_render_node(counts: &CountsDict) -> RenderNode {
+    let severities = counts
+        .by_severity
+        .iter()
+        .map(|(name, count)| (RenderKey::Text((*name).to_owned()), RenderNode::Int(*count)))
+        .collect();
+    let codes = counts
+        .by_code
+        .iter()
+        .map(|(name, count)| (RenderKey::Text(name.clone()), RenderNode::Int(*count)))
+        .collect();
+    RenderNode::Map(vec![
+        (
+            RenderKey::Text("by_severity".to_owned()),
+            RenderNode::Map(severities),
+        ),
+        (
+            RenderKey::Text("by_code".to_owned()),
+            RenderNode::Map(codes),
+        ),
+        (
+            RenderKey::Text("total".to_owned()),
+            RenderNode::Int(counts.total),
+        ),
+    ])
+}
+
+fn coverage_render_node(coverage: &CoverageDict) -> RenderNode {
+    RenderNode::Map(vec![
+        (
+            RenderKey::Text("adapter".to_owned()),
+            binding_render_node(&coverage.adapter),
+        ),
+        (
+            RenderKey::Text("performed".to_owned()),
+            RenderNode::List(
+                coverage
+                    .performed
+                    .iter()
+                    .map(|item| RenderNode::Str(item.clone()))
+                    .collect(),
+            ),
+        ),
+        (
+            RenderKey::Text("profile".to_owned()),
+            binding_render_node(&coverage.profile),
+        ),
+        (
+            RenderKey::Text("skipped".to_owned()),
+            RenderNode::List(
+                coverage
+                    .skipped
+                    .iter()
+                    .map(|skip| {
+                        RenderNode::Map(vec![
+                            (
+                                RenderKey::Text("check".to_owned()),
+                                RenderNode::Str(skip.check.clone()),
+                            ),
+                            (
+                                RenderKey::Text("detail".to_owned()),
+                                RenderNode::Str(skip.detail.clone()),
+                            ),
+                            (
+                                RenderKey::Text("reason".to_owned()),
+                                RenderNode::Str(skip.reason.clone()),
+                            ),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
+fn binding_render_node(entries: &[(String, InputValue)]) -> RenderNode {
+    RenderNode::Map(
+        entries
+            .iter()
+            .map(|(key, value)| (RenderKey::Text(key.clone()), input_render_node(value)))
+            .collect(),
+    )
+}
+
+fn input_render_node(value: &InputValue) -> RenderNode {
+    match value {
+        InputValue::None => RenderNode::None,
+        InputValue::Bool(flag) => RenderNode::Bool(*flag),
+        InputValue::Int(number) => RenderNode::Int(*number),
+        InputValue::Str(text) => RenderNode::Str(text.clone()),
+        InputValue::List(items) | InputValue::Tuple(items) => {
+            RenderNode::List(items.iter().map(input_render_node).collect())
+        }
+        InputValue::Dict(entries) => RenderNode::Map(
+            entries
+                .iter()
+                .filter_map(|(key, child)| match key {
+                    InputKey::Str(name) => {
+                        Some((RenderKey::Text(name.clone()), input_render_node(child)))
+                    }
+                    _ => None,
+                })
+                .collect(),
+        ),
+        InputValue::Set(_) | InputValue::FrozenSet(_) | InputValue::Other { .. } => {
+            RenderNode::None
+        }
+    }
+}
+
+fn write_render_array(out: &mut String, items: &[RenderNode], indent: usize) {
+    if items.is_empty() {
+        out.push_str("[]");
+        return;
+    }
+    out.push('[');
+    let inner = indent.saturating_add(2);
+    for (index, item) in items.iter().enumerate() {
+        out.push('\n');
+        push_indent(out, inner);
+        write_render_json(out, item, inner);
+        if index + 1 != items.len() {
+            out.push(',');
+        }
+    }
+    out.push('\n');
+    push_indent(out, indent);
+    out.push(']');
+}
+
+fn write_render_object(out: &mut String, pairs: &[(RenderKey, RenderNode)], indent: usize) {
+    if pairs.is_empty() {
+        out.push_str("{}");
+        return;
+    }
+    let mut order: Vec<usize> = (0..pairs.len()).collect();
+    order.sort_by(|&left, &right| {
+        render_sort_key(&pairs[left].0).cmp(&render_sort_key(&pairs[right].0))
+    });
+    out.push('{');
+    let inner = indent.saturating_add(2);
+    for (index, pair_index) in order.iter().enumerate() {
+        let (key, nested) = &pairs[*pair_index];
+        out.push('\n');
+        push_indent(out, inner);
+        match key {
+            RenderKey::Text(text) => push_ascii_json_string(out, text),
+            other => push_ascii_json_string(out, &render_key_repr(other)),
+        }
+        out.push_str(": ");
+        write_render_json(out, nested, inner);
+        if index + 1 != order.len() {
+            out.push(',');
+        }
+    }
+    out.push('\n');
+    push_indent(out, indent);
+    out.push('}');
+}
+
+fn render_sort_key(key: &RenderKey) -> String {
+    match key {
+        RenderKey::Text(text) => text.clone(),
+        other => render_key_repr(other),
+    }
+}
+
+fn push_indent(out: &mut String, count: usize) {
+    for _ in 0..count {
+        out.push(' ');
+    }
+}
+
+fn push_ascii_json_string(out: &mut String, value: &str) {
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => {
+                let code = u32::from(other);
+                if code < 0x20 || code == 0x7f || code > 0x7f {
+                    push_json_unicode(out, code);
+                } else {
+                    out.push(other);
+                }
+            }
+        }
+    }
+    out.push('"');
+}
+
+fn push_json_unicode(out: &mut String, code: u32) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    if code <= 0xFFFF {
+        out.push_str("\\u");
+        out.push(char::from(HEX[((code >> 12) & 0xF) as usize]));
+        out.push(char::from(HEX[((code >> 8) & 0xF) as usize]));
+        out.push(char::from(HEX[((code >> 4) & 0xF) as usize]));
+        out.push(char::from(HEX[(code & 0xF) as usize]));
+        return;
+    }
+    let payload = code - 0x1_0000;
+    push_json_unicode(out, 0xD800 + (payload >> 10));
+    push_json_unicode(out, 0xDC00 + (payload & 0x3FF));
+}
+
+fn python_json_float(number: f64) -> String {
+    if number.is_nan() || number.is_infinite() {
+        return "null".to_owned();
+    }
+    let text = format!("{number}");
+    if text.contains(['e', 'E', '.']) {
+        text
+    } else {
+        format!("{text}.0")
     }
 }
 
@@ -13691,9 +14390,16 @@ mod port_1924 {
         repro: Option<RenderRepro<'_>>,
     ) -> String {
         match render_json(report, include_content, repro, Some(HOME)) {
-            Ok(json) => panic!("invented JSON: {json}"),
+            Ok(json) => json,
             Err(error) => error.to_string(),
         }
+    }
+
+    fn assert_pretty_object(json: &str) {
+        assert!(json.starts_with("{\n"), "{json}");
+        assert!(json.ends_with('}'));
+        assert!(!json.contains('\r'));
+        assert!(!json.contains("is not available"));
     }
 
     fn root_keys(entries: &[(String, RenderNode)]) -> Vec<&str> {
@@ -13766,19 +14472,25 @@ mod port_1924 {
     }
 
     #[test]
-    fn remediation_stops_at_the_refusal_import() {
+    fn remediation_uses_the_refusal_registry() {
         assert_eq!(RefusalRationaleUnavailable.to_string(), REFUSAL);
         assert_eq!(format!("{REFUSAL_RATIONALE_FOR} is not available"), REFUSAL);
         for repairability in Repairability::ALL {
             let finding = make_finding("file.jsonl", repairability, PyValue::None);
             for for_operator in [false, true] {
-                match get_finding_remediation(&finding, Some(HOME), for_operator) {
-                    Ok(text) => panic!("recipe returned: {text}"),
-                    Err(error) => {
-                        assert_eq!(error.to_string(), REFUSAL);
-                        assert!(!error.to_string().contains("recipe"));
-                        assert!(!error.to_string().contains("sesslint repair"));
-                        assert!(!error.to_string().contains("file.jsonl"));
+                let text = get_finding_remediation(&finding, Some(HOME), for_operator)
+                    .unwrap_or_else(|error| panic!("remediation rejected: {error}"));
+                assert!(text.contains("file.jsonl"), "{text}");
+                match repairability {
+                    Repairability::Deterministic => {
+                        assert!(text.starts_with("deterministic recipe available"), "{text}");
+                    }
+                    Repairability::LossyExplicit => {
+                        assert!(text.contains("--policy salvage"), "{text}");
+                    }
+                    Repairability::Manual | Repairability::Unsupported => {
+                        assert!(text.contains("automated repair refused"), "{text}");
+                        assert!(text.contains("AC-004"), "{text}");
                     }
                 }
             }
@@ -13786,31 +14498,22 @@ mod port_1924 {
     }
 
     #[test]
-    fn format_propagates_minimize_and_then_stops() {
+    fn format_minimizes_then_renders_remediation() {
         let nested = plain_finding("sub/a-early.jsonl");
-        match format_finding_content_free(&nested, false, Some(HOME), Some(1)) {
-            Ok(formatted) => panic!("returned a finding dict: {formatted:?}"),
-            Err(FormatFindingError::Minimize(error)) => {
-                assert_eq!(error.to_string(), SHA1);
-                assert!(!error.to_string().contains(".._"));
-            }
-            Err(FormatFindingError::Refusal(error)) => {
-                panic!("skipped minimize_path: {error}");
-            }
-        }
+        let formatted = format_finding_content_free(&nested, false, Some(HOME), Some(1))
+            .unwrap_or_else(|error| panic!("nested finding rejected: {error}"));
+        let rendered = format!("{formatted:?}");
+        assert!(rendered.contains(".._5d85613a/a-early.jsonl"), "{rendered}");
         let simple = plain_finding("file.jsonl");
-        match format_finding_content_free(&simple, true, Some(HOME), None) {
-            Ok(formatted) => panic!("returned a finding dict: {formatted:?}"),
-            Err(error) => {
-                assert_eq!(error.to_string(), REFUSAL);
-                assert!(!error.to_string().contains("file.jsonl"));
-            }
-        }
+        let simple_rendered = format_finding_content_free(&simple, true, Some(HOME), None)
+            .unwrap_or_else(|error| panic!("simple finding rejected: {error}"));
+        let simple_debug = format!("{simple_rendered:?}");
+        assert!(simple_debug.contains("file.jsonl"), "{simple_debug}");
+        assert!(simple_debug.contains("synthetic marker"), "{simple_debug}");
         let outside = plain_finding("C:/Other/dir/file.jsonl");
-        match format_finding_content_free(&outside, false, Some(HOME), None) {
-            Err(FormatFindingError::Minimize(error)) => assert_eq!(error.to_string(), SHA1),
-            other => panic!("expected sha1, got {other:?}"),
-        }
+        let outside_rendered = format_finding_content_free(&outside, false, Some(HOME), None)
+            .unwrap_or_else(|error| panic!("outside finding rejected: {error}"));
+        assert!(format!("{outside_rendered:?}").contains(".._ffd14c0a/file.jsonl"));
         let home_error = FormatFindingError::Minimize(MinimizePathError::Home(HomeDirectoryError));
         assert_eq!(
             home_error.to_string(),
@@ -13829,10 +14532,9 @@ mod port_1924 {
             evidence_byte_offset(&finding_evidence_pairs(&flagged)),
             None
         );
-        match format_finding_content_free(&flagged, false, Some(HOME), Some(2)) {
-            Err(error) => assert_eq!(error.to_string(), REFUSAL),
-            Ok(formatted) => panic!("returned a finding dict: {formatted:?}"),
-        }
+        let flagged_rendered = format_finding_content_free(&flagged, false, Some(HOME), Some(2))
+            .unwrap_or_else(|error| panic!("flagged finding rejected: {error}"));
+        assert!(format!("{flagged_rendered:?}").contains("deterministic recipe available"));
     }
 
     #[test]
@@ -13993,26 +14695,30 @@ mod port_1924 {
     }
 
     #[test]
-    fn render_sorts_findings_and_stops_before_json() {
+    fn render_sorts_findings_and_emits_pretty_json() {
         assert_eq!(JsonDumpsUnavailable.to_string(), DUMPS);
         assert_eq!(format!("{JSON_DUMPS} is not available"), DUMPS);
+        assert_eq!(MinimizePathError::Sha1.to_string(), SHA1);
         let later = plain_finding("z-later.jsonl");
         let earlier = plain_finding("sub/a-early.jsonl");
         let report = make_report(&[later, earlier]);
         let message = render_message(RenderJsonInput::Report(&report), false, None);
-        assert_eq!(message, SHA1);
-        assert!(!message.contains('{'));
-        assert!(!message.contains("sess-marker"));
+        assert_pretty_object(&message);
+        let hashed = message
+            .find(".._5d85613a/a-early.jsonl")
+            .expect("hashed path");
+        let later_at = message.find("z-later.jsonl").expect("later path");
+        assert!(hashed < later_at, "{message}");
+        assert!(message.contains("sess-marker"));
         let first_ok = plain_finding("a-ok.jsonl");
         let second_bad = plain_finding("sub/b.jsonl");
         let reversed = make_report(&[second_bad, first_ok]);
-        assert_eq!(
-            render_message(RenderJsonInput::Report(&reversed), true, None),
-            REFUSAL
-        );
+        let with_message = render_message(RenderJsonInput::Report(&reversed), true, None);
+        assert!(with_message.contains("synthetic marker"), "{with_message}");
         let only = make_report(&[plain_finding("file.jsonl")]);
         let refusal = render_message(RenderJsonInput::Report(&only), false, None);
-        assert_eq!(refusal, REFUSAL);
+        assert_pretty_object(&refusal);
+        assert!(refusal.contains("manual inspection required"), "{refusal}");
         assert_ne!(refusal, DUMPS);
         match render_json(
             RenderJsonInput::Other { type_name: "int" },
@@ -14064,9 +14770,8 @@ mod port_1924 {
             key != "content_warning" && key != "included_content" && key != "repro"
         }));
         let message = render_message(RenderJsonInput::Report(&report), false, None);
-        assert_eq!(message, DUMPS);
-        assert!(!message.contains("sess-marker"));
-        assert!(!message.contains('{'));
+        assert_pretty_object(&message);
+        assert!(message.contains("sess-marker"), "{message}");
         let flagged =
             match prepare_render_json(RenderJsonInput::Report(&report), true, None, Some(HOME)) {
                 Ok(entries) => entries,
@@ -14077,10 +14782,11 @@ mod port_1924 {
         assert_eq!(root_keys(&flagged), expected);
         assert_eq!(flagged[9].1, RenderNode::Bool(true));
         assert_eq!(flagged[10].1, RenderNode::Bool(true));
-        assert_eq!(
-            render_message(RenderJsonInput::Report(&report), true, None),
-            DUMPS
-        );
+        assert_pretty_object(&render_message(
+            RenderJsonInput::Report(&report),
+            true,
+            None,
+        ));
     }
 
     #[test]
@@ -14185,14 +14891,11 @@ mod port_1924 {
             .map(|(_, value)| value)
             .expect("mapping repro");
         assert_eq!(map_keys(node), ["profile", "adapter"]);
-        assert_eq!(
-            render_message(
-                RenderJsonInput::Report(&report),
-                false,
-                Some(RenderRepro::Mapping(&pairs)),
-            ),
-            DUMPS
-        );
+        assert_pretty_object(&render_message(
+            RenderJsonInput::Report(&report),
+            false,
+            Some(RenderRepro::Mapping(&pairs)),
+        ));
     }
 
     #[test]
@@ -14215,10 +14918,11 @@ mod port_1924 {
             ["tool_version", "assurance", "findings"]
         );
         assert_eq!(text_at(&prepared, "tool_version"), "tool-marker");
-        assert_eq!(
-            render_message(RenderJsonInput::Mapping(&pairs), false, None),
-            DUMPS
-        );
+        assert_pretty_object(&render_message(
+            RenderJsonInput::Mapping(&pairs),
+            false,
+            None,
+        ));
         let flagged =
             match prepare_render_json(RenderJsonInput::Mapping(&pairs), true, None, Some(HOME)) {
                 Ok(entries) => entries,
@@ -14303,10 +15007,10 @@ mod port_1924 {
             Err(error) => panic!("empty mapping rejected: {error}"),
         };
         assert_eq!(root_keys(&empty), ["content_warning", "included_content"]);
-        assert_eq!(
-            render_message(RenderJsonInput::Mapping(&[]), false, None),
-            DUMPS
-        );
+        let empty_json = render_message(RenderJsonInput::Mapping(&[]), false, None);
+        assert_eq!(empty_json, "{}");
+        assert!(!empty_json.contains('\r'));
+        assert!(!empty_json.contains("is not available"));
     }
 
     #[test]
@@ -14373,10 +15077,11 @@ mod port_1924 {
         ]);
         let allowed_findings = InputValue::list(vec![allowed]);
         let allowed_pairs = [("findings", &allowed_findings)];
-        assert_eq!(
-            render_message(RenderJsonInput::Mapping(&allowed_pairs), true, None),
-            DUMPS
-        );
+        assert_pretty_object(&render_message(
+            RenderJsonInput::Mapping(&allowed_pairs),
+            true,
+            None,
+        ));
         let notes = InputValue::dict(vec![(InputKey::str_key("notes"), InputValue::int(1))]);
         let notes_findings = InputValue::list(vec![notes]);
         let notes_pairs = [("findings", &notes_findings)];
@@ -14398,10 +15103,11 @@ mod port_1924 {
         )]);
         let tuple_findings = InputValue::tuple(vec![tuple_row]);
         let tuple_pairs = [("findings", &tuple_findings)];
-        assert_eq!(
-            render_message(RenderJsonInput::Mapping(&tuple_pairs), false, None),
-            DUMPS
-        );
+        assert_pretty_object(&render_message(
+            RenderJsonInput::Mapping(&tuple_pairs),
+            false,
+            None,
+        ));
         let flag = InputValue::int(1);
         let bool_row = InputValue::dict(vec![(InputKey::bool_value(true), flag)]);
         let bool_findings = InputValue::list(vec![bool_row]);
@@ -14439,8 +15145,8 @@ mod render_human_port {
 
     use super::{
         finding_report_sort_key, get_finding_remediation, hint_path, human_bytes, minimize_path,
-        Counts, HomeDirectoryError, MinimizePathError, PathInput, RefusalRationaleUnavailable,
-        Report,
+        Counts, FormatFindingError, HomeDirectoryError, MinimizePathError, PathInput,
+        RefusalRationaleUnavailable, Report,
     };
 
     /// Python: module `__all__`, lines 2318–2370, source order.
@@ -14746,7 +15452,7 @@ mod render_human_port {
         salvage: bool,
     ) -> Result<String, RenderHumanError> {
         let Some(finding) = report.findings().first() else {
-            return refusal_stop(MANUAL_NEXT_ACTION);
+            return Ok(MANUAL_NEXT_ACTION.to_owned());
         };
         let path = hint_path(PathInput::Text(finding.source().path()), home)?;
         if salvage {
@@ -14758,9 +15464,25 @@ mod render_human_port {
         }
     }
 
-    fn refusal_stop(next_action: &str) -> Result<String, RenderHumanError> {
-        let _ = next_action;
-        Err(RenderHumanError::Refusal(RefusalRationaleUnavailable))
+    fn salvage_suffix(report: &Report, home: Option<&str>) -> Result<String, RenderHumanError> {
+        let mut sorted = report.findings().to_vec();
+        sorted.sort_by_key(finding_report_sort_key);
+        for finding in &sorted {
+            let entry = repair::refusals::refusal_rationale_for(finding.code())
+                .map_err(|_| RenderHumanError::Refusal(RefusalRationaleUnavailable))?;
+            let Some(entry) = entry else {
+                continue;
+            };
+            let Some(salvage) = entry.salvage_path() else {
+                continue;
+            };
+            let path = hint_path(PathInput::Text(finding.source().path()), home)?;
+            return Ok(format!(
+                " Possible path: {}.",
+                salvage.replace("{path}", &path)
+            ));
+        }
+        Ok(String::new())
     }
 
     fn choose_next_action(
@@ -14794,7 +15516,9 @@ mod render_human_port {
             if lossy {
                 return repair_command(report, home, true);
             }
-            return refusal_stop(MANUAL_NEXT_ACTION);
+            let mut action = MANUAL_NEXT_ACTION.to_owned();
+            action.push_str(&salvage_suffix(report, home)?);
+            return Ok(action);
         }
         if report
             .findings()
@@ -14869,14 +15593,12 @@ mod render_human_port {
     /// When `next_action` is `None` and the verdict has errors, a deterministic
     /// finding uses the repair command and a lossy-explicit finding uses the
     /// salvage command. Any other repairability sets the manual sentence and
-    /// stops at `sesslint.repair.refusals.refusal_rationale_for` before the
-    /// salvage loop and before the summary.
-    ///
-    /// A report with no findings returns the header joined by `\n`. A report
-    /// with findings is sorted with [`finding_report_sort_key`]. [`minimize_path`]
-    /// runs before [`get_finding_remediation`]. A bool is not an int. The
-    /// remediation error propagates. The Fix line, the fingerprint line, and
-    /// the SL009 rollup are not emitted.
+    /// appends the first [`repair::refusals::refusal_rationale_for`] salvage
+    /// path. A report with no findings returns the header joined by `\n`. A
+    /// report with findings is sorted with [`finding_report_sort_key`].
+    /// [`minimize_path`] runs before [`get_finding_remediation`]. A bool is
+    /// not an int. The Fix line, the fingerprint line, and the SL009 rollup
+    /// are emitted.
     ///
     /// Python defaults, which Rust does not infer: `color` is false, `adapter`
     /// is `canonical`, `profile` is `neutral`, and `next_action` and `home`
@@ -14899,21 +15621,98 @@ mod render_human_port {
         if report.findings().is_empty() {
             return Ok(header);
         }
-        let _ = header.len();
+        let mut lines = vec![header, String::new(), "Findings:".to_owned()];
         let mut sorted = report.findings().to_vec();
         sorted.sort_by_key(finding_report_sort_key);
-        let mut prefixes = Vec::new();
         for finding in &sorted {
             let title = registry_name(finding.code());
             let min_path = minimize_path(PathInput::Text(finding.source().path()), home)?;
             let loc_str = byte_span(finding, &min_path);
             let sev_color = severity_color(finding.severity(), colors.red, colors.yellow);
             let why_str = why_with_sl001_tail(finding);
-            prefixes.push((title.to_owned(), loc_str, sev_color.to_owned(), why_str));
-            get_finding_remediation(finding, home, true)?;
+            let fix_str = match get_finding_remediation(finding, home, true) {
+                Ok(text) => text,
+                Err(FormatFindingError::Minimize(error)) => {
+                    return Err(RenderHumanError::Minimize(error));
+                }
+                Err(FormatFindingError::Refusal(error)) => {
+                    return Err(RenderHumanError::Refusal(error));
+                }
+            };
+            let sev_rep = format!(
+                "({}, {})",
+                finding.severity().as_str().to_uppercase(),
+                finding.repairability().as_str()
+            );
+            lines.push(format!(
+                "  [{code}] {sev_color}{title}{reset} {sev_rep}",
+                code = finding.code(),
+                reset = colors.reset
+            ));
+            lines.push(format!("    Span:        {loc_str}"));
+            lines.push(format!("    Why:         {why_str}"));
+            lines.push(format!("    Fix:         {fix_str}"));
+            lines.push(format!("    Fingerprint: {}", finding.fingerprint()));
         }
-        let _ = prefixes.len();
-        Err(RenderHumanError::Refusal(RefusalRationaleUnavailable))
+        if let Some(rollup) = sl009_rollup(&sorted) {
+            lines.push(rollup);
+        }
+        Ok(lines.join("\n"))
+    }
+
+    fn sl009_rollup(findings: &[Finding]) -> Option<String> {
+        let secrets: Vec<&Finding> = findings
+            .iter()
+            .filter(|finding| finding.code() == "SL009")
+            .collect();
+        if secrets.is_empty() {
+            return None;
+        }
+        let mut records: Vec<(Option<i64>, Option<i64>)> = Vec::new();
+        let mut families: Vec<(String, i64)> = Vec::new();
+        for finding in &secrets {
+            let line = finding.source().line();
+            let ordinal = finding
+                .evidence()
+                .and_then(|evidence| mapped_int(evidence, "record_ordinal"));
+            let record = (line, ordinal);
+            if !records.contains(&record) {
+                records.push(record);
+            }
+            let family = finding
+                .evidence()
+                .and_then(|evidence| mapped_text(evidence, "secret_family"))
+                .unwrap_or_else(|| "unknown".to_owned());
+            let count = finding
+                .evidence()
+                .and_then(|evidence| mapped_int(evidence, "occurrence_count"))
+                .unwrap_or(1);
+            if let Some((_, stored)) = families.iter_mut().find(|(name, _)| name == &family) {
+                *stored += count;
+            } else {
+                families.push((family, count));
+            }
+        }
+        families.sort_by(|left, right| left.0.cmp(&right.0));
+        let families_str = families
+            .iter()
+            .map(|(name, count)| format!("{name} x{count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(format!(
+            "  SL009 warning - {} record(s) contain secret-shaped material (families: {families_str}) - see --json for coordinates/hashes",
+            records.len()
+        ))
+    }
+
+    fn mapped_text(evidence: &Evidence, key: &str) -> Option<String> {
+        let value = match evidence.map_string(key) {
+            EvidenceLookup::Present(value) => value,
+            EvidenceLookup::NotAMap | EvidenceLookup::Borrowed | EvidenceLookup::Absent => {
+                return None;
+            }
+        };
+        value.as_str().map(str::to_owned)
     }
 
     #[cfg(test)]
@@ -14935,7 +15734,6 @@ mod render_human_port {
 
         const HOME: &str = "C:/SyntheticHome";
         const REFUSAL: &str = "sesslint.repair.refusals.refusal_rationale_for is not available";
-        const SHA1: &str = "hashlib.sha1 is not available";
         const HEALTHY: &str = "\
 [read-only] Session is healthy (verdict: healthy / errors: 0 / warnings: 0 / files: H=1 I=0 U=0 R=0 S=0 / profile: neutral / adapter: canonical)\n\
 Next Action: No repair needed.\n\
@@ -15109,18 +15907,16 @@ Coverage: 0 checks performed (none)";
             render_human(report, color, "canonical", "neutral", next_action, home)
         }
 
-        fn refusal_text(result: Result<String, RenderHumanError>) -> String {
+        fn human_page(result: Result<String, RenderHumanError>) -> String {
             match result {
-                Ok(text) => panic!("returned a header: {text}"),
-                Err(RenderHumanError::Refusal(error)) => {
-                    assert_eq!(error.to_string(), REFUSAL);
-                    assert!(!error.to_string().contains("Fix:"));
-                    assert!(!error.to_string().contains("Fingerprint:"));
-                    assert!(!error.to_string().contains("Possible path"));
-                    assert!(!error.to_string().contains("0123456789abcdef"));
-                    error.to_string()
+                Ok(text) => {
+                    assert!(text.contains("Findings:"), "{text}");
+                    assert!(text.contains("Fix:"), "{text}");
+                    assert!(text.contains("Fingerprint:"), "{text}");
+                    assert!(!text.contains('\r'));
+                    text
                 }
-                Err(error) => panic!("expected refusal, got {error}"),
+                Err(error) => panic!("expected human text, got {error}"),
             }
         }
 
@@ -15265,13 +16061,14 @@ Coverage: 0 checks performed (none)"
                     "lim-marker",
                     &coverage,
                 );
-                let text = refusal_text(render(&report, false, None, Some(HOME)));
-                assert_eq!(text, REFUSAL);
-                assert_ne!(text, SHA1);
-                assert!(!text.contains("Manual inspection"));
-                assert!(!text.contains("salvage"));
-                assert!(!text.contains("sesslint repair"));
-                assert!(!text.contains("Source fingerprint"));
+                let text = human_page(render(&report, false, None, Some(HOME)));
+                assert!(text.contains(".._7ee737c8/manual.jsonl"), "{text}");
+                assert!(text.contains("Source fingerprint"), "{text}");
+                assert!(text.contains("automated repair refused"), "{text}");
+                if code == SL001 {
+                    assert!(text.contains("Possible path:"), "{text}");
+                    assert!(text.contains("torn-record-excision"), "{text}");
+                }
             }
             let manual: RenderHumanError = RefusalRationaleUnavailable.into();
             assert!(matches!(manual, RenderHumanError::Refusal(_)));
@@ -15446,7 +16243,8 @@ Coverage: 0 checks performed (none)"
             );
             assert_eq!(why_with_sl001_tail(&other), "synthetic marker");
             let report = make_report(&[flagged], "lim-marker", &make_coverage(&[], &[]));
-            let stopped = refusal_text(render(&report, false, Some("kept"), Some(HOME)));
+            let stopped = human_page(render(&report, false, Some("kept"), Some(HOME)));
+            assert!(stopped.contains("Next Action: kept"), "{stopped}");
             assert!(!stopped.contains("(bytes"));
             assert!(!stopped.contains("KiB"));
             assert!(!stopped.contains("further record"));
@@ -15465,23 +16263,19 @@ Coverage: 0 checks performed (none)"
                 "lim-marker",
                 &coverage,
             );
-            match render(&only, false, Some("kept"), Some(HOME)) {
-                Err(RenderHumanError::Minimize(error)) => {
-                    assert_eq!(error.to_string(), SHA1);
-                    assert!(matches!(error, MinimizePathError::Sha1));
-                    assert!(!error.to_string().contains("dir/only.jsonl"));
-                    assert!(!error.to_string().contains("Fix:"));
-                }
-                other => panic!("expected sha1, got {other:?}"),
-            }
+            let only_text = human_page(render(&only, false, Some("kept"), Some(HOME)));
+            assert!(only_text.contains(".._7ee737c8/only.jsonl"), "{only_text}");
+            assert!(only_text.contains("Next Action: kept"), "{only_text}");
             let nested = plain("dir/z.jsonl", SL001, Severity::Error, Repairability::Manual);
             let plain_file = plain("a.jsonl", SL001, Severity::Error, Repairability::Manual);
             let mut sorted = [nested.clone(), plain_file.clone()];
             sorted.sort_by_key(super::super::finding_report_sort_key);
             assert_eq!(sorted[0].source().path(), "a.jsonl");
             let ordered = make_report(&[nested, plain_file], "lim-marker", &coverage);
-            let stopped = refusal_text(render(&ordered, false, Some("kept"), Some(HOME)));
-            assert_ne!(stopped, SHA1);
+            let stopped = human_page(render(&ordered, false, Some("kept"), Some(HOME)));
+            let first = stopped.find("a.jsonl").expect("sorted name");
+            let second = stopped.find(".._7ee737c8/z.jsonl").expect("hashed later");
+            assert!(first < second, "{stopped}");
             let deterministic = make_report(
                 &[plain(
                     "dir/det.jsonl",
@@ -15501,10 +16295,15 @@ Coverage: 0 checks performed (none)"
                 Err(error) => panic!("deterministic action rejected: {error}"),
             };
             assert_eq!(action, "Run 'sesslint repair dir/det.jsonl --output <out>'");
-            match render(&deterministic, false, None, Some(HOME)) {
-                Err(RenderHumanError::Minimize(error)) => assert_eq!(error.to_string(), SHA1),
-                other => panic!("expected sha1 after hint, got {other:?}"),
-            }
+            let deterministic_text = human_page(render(&deterministic, false, None, Some(HOME)));
+            assert!(
+                deterministic_text.contains(".._7ee737c8/det.jsonl"),
+                "{deterministic_text}"
+            );
+            assert!(
+                deterministic_text.contains("dir/det.jsonl"),
+                "{deterministic_text}"
+            );
             let warning = make_report(
                 &[plain(
                     "dir/warn.jsonl",
@@ -15527,10 +16326,11 @@ Coverage: 0 checks performed (none)"
                 warning_action,
                 "Review warnings and the reported assurance limits before resuming."
             );
-            match render(&warning, false, None, Some(HOME)) {
-                Err(RenderHumanError::Minimize(error)) => assert_eq!(error.to_string(), SHA1),
-                other => panic!("expected sha1 for warning, got {other:?}"),
-            }
+            let warning_text = human_page(render(&warning, false, None, Some(HOME)));
+            assert!(
+                warning_text.contains(".._7ee737c8/warn.jsonl"),
+                "{warning_text}"
+            );
             let secret = make_report(
                 &[plain(
                     "dir/secret.jsonl",
@@ -15550,10 +16350,12 @@ Coverage: 0 checks performed (none)"
                 secret_action,
                 "Review secret warning; rotate or revoke exposed credentials."
             );
-            match render(&secret, false, None, Some(HOME)) {
-                Err(RenderHumanError::Minimize(error)) => assert_eq!(error.to_string(), SHA1),
-                other => panic!("expected sha1 for sl009, got {other:?}"),
-            }
+            let secret_text = human_page(render(&secret, false, None, Some(HOME)));
+            assert!(secret_text.contains("SL009 warning"), "{secret_text}");
+            assert!(
+                secret_text.contains(".._7ee737c8/secret.jsonl"),
+                "{secret_text}"
+            );
             let info = make_report(
                 &[plain(
                     "note.jsonl",
@@ -15573,7 +16375,8 @@ Coverage: 0 checks performed (none)"
                 Err(error) => panic!("info action rejected: {error}"),
             };
             assert_eq!(info_action, "No repair needed.");
-            refusal_text(render(&info, false, None, Some(HOME)));
+            let info_text = human_page(render(&info, false, None, Some(HOME)));
+            assert!(info_text.contains("note.jsonl"), "{info_text}");
             for limitation in ["Unsupported: format-undetected", "Skipped: file-too-large"] {
                 let prefixed = make_report(
                     &[plain(
@@ -15594,10 +16397,12 @@ Coverage: 0 checks performed (none)"
                         Err(error) => panic!("prefix action rejected: {error}"),
                     };
                 assert!(!prefixed_action.contains("Manual inspection"));
-                match render(&prefixed, false, None, Some(HOME)) {
-                    Err(RenderHumanError::Minimize(error)) => assert_eq!(error.to_string(), SHA1),
-                    other => panic!("expected sha1 for {limitation}, got {other:?}"),
-                }
+                let prefixed_text = human_page(render(&prefixed, false, None, Some(HOME)));
+                assert!(prefixed_text.contains(limitation), "{prefixed_text}");
+                assert!(
+                    prefixed_text.contains(".._7ee737c8/bad.jsonl"),
+                    "{prefixed_text}"
+                );
             }
             let lossy = plain(
                 "C:/SyntheticHome/loss.jsonl",
@@ -15634,7 +16439,8 @@ Coverage: 0 checks performed (none)"
                 }
                 Err(error) => panic!("unexpected hint error: {error}"),
             }
-            refusal_text(render(&mixed, false, None, Some(HOME)));
+            let mixed_text = human_page(render(&mixed, false, None, Some(HOME)));
+            assert!(mixed_text.contains("~/loss.jsonl"), "{mixed_text}");
             let salvage = make_report(
                 &[plain(
                     "C:/SyntheticHome/loss.jsonl",
@@ -15654,7 +16460,8 @@ Coverage: 0 checks performed (none)"
                 salvage_action,
                 "Run 'sesslint repair ~/loss.jsonl --output <out> --policy salvage'"
             );
-            refusal_text(render(&salvage, false, None, Some(HOME)));
+            let salvage_text = human_page(render(&salvage, false, None, Some(HOME)));
+            assert!(salvage_text.contains("--policy salvage"), "{salvage_text}");
             let sha_into: RenderHumanError = MinimizePathError::Sha1.into();
             assert!(matches!(
                 sha_into,

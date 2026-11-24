@@ -19,15 +19,17 @@ from types import SimpleNamespace
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 TRIAGE_PY_SHA256 = "a1b695b89ac9fc3142f098d51c9ffba01d2f1a20e9cebe202f6a41e26669029d"
-TRIAGE_RS_SHA256 = "2f452ff34e6ddad32957000629ff9512fe783b20e515b7ca25e822916b9ce9a0"
+TRIAGE_RS_SHA256 = "3702569feeaa9ac199706c66d68b27e18006a8b33da5bee31254d248a384d564"
 MODULE = "sesslint.triage"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "GAP-triage-get-profile: triage() calls sesslint.profiles.get_profile before "
-    "any ledger work. Rust stops with sesslint.profiles.get_profile is not available "
-    "and does not return TriageReport.",
+    "GAP-triage-assess-source: triage() calls sesslint.profiles.get_profile, then "
+    "checks policy and max_file_bytes. The next call is "
+    "sesslint.assessment.assess_source. Rust stops with "
+    "sesslint.assessment.assess_source is not available and does not return "
+    "TriageReport.",
     "GAP-triage-preview: _preview reads sesslint.assessment.SourceAssessment and calls "
     "plan. Rust preview() stops with sesslint.assessment.SourceAssessment is not "
     "available.",
@@ -506,10 +508,11 @@ def vector_specs(mod: Any, fixtures: Path, paths: dict[str, Path]) -> list[dict[
 
     add(
         {
-            "id": "triage_get_profile_gap",
+            "id": "triage_assess_source_gap",
             "construct": {"type": "triage", "fixture": rel_fixture(fixtures, paths["abc.bin"])},
             "expected": {
-                "rust_assertion": {"mode": "gap_get_profile"},
+                "display": "sesslint.assessment.assess_source is not available",
+                "rust_assertion": {"mode": "gap_assess_source"},
             },
         }
     )

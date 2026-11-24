@@ -3,14 +3,8 @@
   "module": "sesslint.report",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "report_py_sha256": "ac5cfc7f9d3f177faf3d9bc0f0cdc6c988b5d3c9fa5b354c81bf36469b97bac0",
-  "report_rs_sha256": "2b3f9f40a3e9817ade5939972e4611ecc32460a41205347833681a9f1699ecb4",
-  "known_parity_gaps": [
-    "GAP-report-refusal-rationale: render_human with findings calls sesslint.repair.refusals.refusal_rationale_for in Python; Rust returns sesslint.repair.refusals.refusal_rationale_for is not available before emitting finding detail lines.",
-    "GAP-report-json-dumps: dump_report and render_json call json.dumps in Python; Rust returns json.dumps is not available and does not emit JSON.",
-    "GAP-report-json-loads: parse_report and parse_manifest on JSON strings call json.loads in Python; Rust returns json.loads is not available.",
-    "GAP-report-hashlib-sha1: minimize_path outside home hashes the parent with hashlib.sha1 in Python; Rust returns hashlib.sha1 is not available.",
-    "GAP-report-default-coverage: build_report with omitted coverage calls sesslint.profiles.builtin.ALL_RULES in Python; Rust returns sesslint.profiles.builtin.ALL_RULES is not available."
-  ],
+  "report_rs_sha256": "b5561dca0e06392a334087590b6af7fa03d3de59e1b0a17fe83b0abf9fc46a5f",
+  "known_parity_gaps": [],
   "vectors": [
     {
       "id": "module_exports",
@@ -169,12 +163,7 @@
         ]
       },
       "expected": {
-        "pin": {
-          "json_prefix": "{\"assurance\":\"A2\",\"counts\":{\"by_code\":{},\"by_sev"
-        },
-        "rust_assertion": {
-          "mode": "gap_json_dumps"
-        }
+        "json": "{\"assurance\":\"A2\",\"counts\":{\"by_code\":{},\"by_severity\":{\"error\":0,\"fatal\":0,\"info\":0,\"warning\":0},\"total\":0},\"coverage\":{\"adapter\":{\"id\":\"canonical\",\"version\":\"1.0.0\"},\"performed\":[\"SL001\",\"SL002\",\"SL003\",\"SL004\",\"SL005\",\"SL006\",\"SL007\",\"SL008\",\"SL009\",\"SL010\",\"SL011\",\"SL101\",\"SL102\",\"SL103\",\"SL104\",\"SL105\",\"SL106\",\"SL107\",\"SL108\",\"SL201\",\"SL202\",\"SL203\",\"SL204\",\"SL205\",\"SL206\",\"SL207\",\"SL208\",\"SL301\",\"SL302\",\"SL303\",\"SL304\",\"SL305\",\"SL306\",\"SL401\",\"SL402\"],\"profile\":{\"id\":\"neutral\",\"version\":\"1.0.0\"},\"skipped\":[]},\"findings\":[],\"limitation\":\"Graph invariants validated.\",\"schema_version\":\"sesslint.report/v1\",\"session_id\":\"sess_healthy\",\"source_fingerprint\":\"fp_clean_123\",\"tool_version\":\"0.1.0\"}"
       }
     },
     {
@@ -185,13 +174,8 @@
         "json": "{\"assurance\":\"A2\",\"counts\":{\"by_code\":{},\"by_severity\":{\"error\":0,\"fatal\":0,\"info\":0,\"warning\":0},\"total\":0},\"coverage\":{\"adapter\":{\"id\":\"canonical\",\"version\":\"1.0.0\"},\"performed\":[\"SL001\",\"SL002\",\"SL003\",\"SL004\",\"SL005\",\"SL006\",\"SL007\",\"SL008\",\"SL009\",\"SL010\",\"SL011\",\"SL101\",\"SL102\",\"SL103\",\"SL104\",\"SL105\",\"SL106\",\"SL107\",\"SL108\",\"SL201\",\"SL202\",\"SL203\",\"SL204\",\"SL205\",\"SL206\",\"SL207\",\"SL208\",\"SL301\",\"SL302\",\"SL303\",\"SL304\",\"SL305\",\"SL306\",\"SL401\",\"SL402\"],\"profile\":{\"id\":\"neutral\",\"version\":\"1.0.0\"},\"skipped\":[]},\"findings\":[],\"limitation\":\"Graph invariants validated.\",\"schema_version\":\"sesslint.report/v1\",\"session_id\":\"sess_healthy\",\"source_fingerprint\":\"fp_clean_123\",\"tool_version\":\"0.1.0\"}"
       },
       "expected": {
-        "pin": {
-          "session_id": "sess_healthy",
-          "counts_total": 0
-        },
-        "rust_assertion": {
-          "mode": "gap_json_loads"
-        }
+        "session_id": "sess_healthy",
+        "counts_total": 0
       }
     },
     {
@@ -211,13 +195,49 @@
         "findings_count": 0
       },
       "expected": {
-        "pin": {
-          "session_id": "sess_healthy",
-          "counts_total": 0
-        },
-        "rust_assertion": {
-          "mode": "gap_all_rules"
-        }
+        "session_id": "sess_healthy",
+        "source_fingerprint": "fp_clean_123",
+        "tool_version": "0.1.0",
+        "assurance": "A2",
+        "limitation": "Graph invariants validated.",
+        "counts_total": 0,
+        "performed": [
+          "SL001",
+          "SL002",
+          "SL003",
+          "SL004",
+          "SL005",
+          "SL006",
+          "SL007",
+          "SL008",
+          "SL009",
+          "SL010",
+          "SL011",
+          "SL101",
+          "SL102",
+          "SL103",
+          "SL104",
+          "SL105",
+          "SL106",
+          "SL107",
+          "SL108",
+          "SL201",
+          "SL202",
+          "SL203",
+          "SL204",
+          "SL205",
+          "SL206",
+          "SL207",
+          "SL208",
+          "SL301",
+          "SL302",
+          "SL303",
+          "SL304",
+          "SL305",
+          "SL306",
+          "SL401",
+          "SL402"
+        ]
       }
     },
     {
@@ -325,15 +345,12 @@
           "SL401",
           "SL402"
         ],
-        "finding_path": "synthetic/bad.jsonl"
+        "finding_path": "synthetic/bad.jsonl",
+        "finding_fingerprint": "203be68dee24728b",
+        "finding_message": "Synthetic marker at line 1"
       },
       "expected": {
-        "pin": {
-          "text_prefix": "[read-only] Integrity check failed (verdict: invalid / errors: 1 / warnings: 0 / files: H=0 I=1 U=0 R=0 S=0 / profile: claude-strict / adapter: claude-code-jsonl)"
-        },
-        "rust_assertion": {
-          "mode": "gap_refusal_rationale"
-        }
+        "text": "[read-only] Integrity check failed (verdict: invalid / errors: 1 / warnings: 0 / files: H=0 I=1 U=0 R=0 S=0 / profile: claude-strict / adapter: claude-code-jsonl)\nNext Action: Manual inspection required; automated repair refused. Possible path: run 'sesslint repair synthetic/bad.jsonl --policy salvage --acknowledge-side-effects' (recipe torn-record-excision; per-line malformed records only).\nAssurance: A0 - No conclusion.\nLimitation: No conclusion.\nSource fingerprint: fp_bad_123\nCoverage: 35 checks performed (SL001, SL002, SL003, SL004, SL005, SL006, SL007, SL008, SL009, SL010, SL011, SL101, SL102, SL103, SL104, SL105, SL106, SL107, SL108, SL201, SL202, SL203, SL204, SL205, SL206, SL207, SL208, SL301, SL302, SL303, SL304, SL305, SL306, SL401, SL402)\n\nFindings:\n  [SL001] Malformed record (ERROR, manual)\n    Span:        .._385fcd67/bad.jsonl:1\n    Why:         Synthetic marker at line 1\n    Fix:         manual inspection required; automated repair refused: malformed nonterminal data cannot be safely interpreted; repair would require guessing record structure and content (DEMAND: AC-004); salvage path: run 'sesslint repair synthetic/bad.jsonl --policy salvage --acknowledge-side-effects' (recipe torn-record-excision; per-line malformed records only)\n    Fingerprint: 203be68dee24728b"
       }
     },
     {
@@ -399,13 +416,7 @@
         "home": "C:/SyntheticHomeParity"
       },
       "expected": {
-        "pin": {
-          "path": ".._a0053532/agent.jsonl",
-          "parent_hash_prefix": "a0053532"
-        },
-        "rust_assertion": {
-          "mode": "gap_hashlib_sha1"
-        }
+        "path": ".._a0053532/agent.jsonl"
       }
     },
     {

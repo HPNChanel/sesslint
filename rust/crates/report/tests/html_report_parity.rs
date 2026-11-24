@@ -4,13 +4,12 @@
 use model::codes::{Repairability, Severity, SL003};
 use model::finding::{Finding, FindingInput, PyValue, SourceLine, SourceRef, SCHEMA_VERSION};
 use report::html_report::{
-    render_html, scan_report_html, RenderHtmlError, ScanReportUnavailable, HTML_REPORT_ALL,
-    MAX_ROWS, SCAN_REPORT_UNAVAILABLE,
+    render_html, scan_report_html, ScanReportUnavailable, HTML_REPORT_ALL, MAX_ROWS,
+    SCAN_REPORT_UNAVAILABLE,
 };
 use report::report::{
     CountKey, CountValue, Counts, CountsInput, Coverage, CoverageInput, FindingElem, FindingsInput,
-    InputKey, InputValue, RefusalRationaleUnavailable, Report, ReportParts, SkipSeq,
-    REPORT_SCHEMA_VERSION,
+    InputKey, InputValue, Report, ReportParts, SkipSeq, REPORT_SCHEMA_VERSION,
 };
 use sha2::Digest;
 use std::fmt;
@@ -19,7 +18,7 @@ use std::path::PathBuf;
 const VECTORS_REL: &str = "../../parity/vectors/html_report/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 8;
 const EXPECTED_VECTORS_SHA256: &str =
-    "ad9209256f1377b85e06e8c8dc2964873c010577296d82b32cf016c892ff2d68";
+    "3cc94b40f6df3b461bdc788db62c0ff66bc578649daef49261b041645295c1e3";
 
 const EXPECTED_SCHEMA: &str = "sesslint.parity-module-vectors/v1";
 const EXPECTED_MODULE: &str = "sesslint.html_report";
@@ -27,9 +26,8 @@ const EXPECTED_PYTHON_COMMIT: &str = "02694d537104659df66cdd084354739f3cccc440";
 const EXPECTED_HTML_REPORT_PY_SHA256: &str =
     "bcbeebf86e1f1f62ccdcd2511508725dde5299c737158012a9598602be374abb";
 const EXPECTED_HTML_REPORT_RS_SHA256: &str =
-    "a81efa04e2d76f74157d308a996161bdf77fd0090dcb307e1a63853d8e6083fb";
+    "6295d1928baa9dd8a29ad49fe1af0a866e8c52e25ca6afd5c401bb6efc41b7fe";
 
-const REFUSAL_SEAM: &str = "sesslint.repair.refusals.refusal_rationale_for is not available";
 const BANNED_CHECKOUT_MARK: &str = "FOR_WORK";
 const BANNED_SUPABASE_SHAPE: &str = "sbp_";
 
@@ -99,7 +97,7 @@ fn assert_root_meta(meta: &[(String, JsonValue)]) {
         EXPECTED_HTML_REPORT_RS_SHA256
     );
     let gaps = array_field(meta, "known_parity_gaps").expect("known_parity_gaps");
-    assert_eq!(gaps.len(), 2, "expected two known parity gaps");
+    assert_eq!(gaps.len(), 1, "scan-report remains the html gap");
 }
 
 fn assert_case(case: &VectorCase) {
@@ -143,24 +141,14 @@ fn assert_render_html(case: &VectorCase) {
     let adapter = string_field(&case.construct, "adapter").expect("adapter");
     let profile = string_field(&case.construct, "profile").expect("profile");
     let findings = if usize_field(&case.construct, "finding_count").ok() == Some(1) {
-        vec![html_warning_finding()]
+        vec![html_warning_finding(
+            string_field(&case.construct, "finding_message").expect("finding_message"),
+            string_field(&case.construct, "finding_fingerprint").expect("finding_fingerprint"),
+        )]
     } else {
         Vec::new()
     };
     let report = build_report_from_construct(&case.construct, &findings);
-
-    if let Ok(assertion_obj) = object_field(&case.expected, "rust_assertion") {
-        let mode = string_field(assertion_obj, "mode").expect("mode");
-        assert_eq!(mode, "gap_refusal_rationale", "{}", case.id);
-        let err = render_html(&report, &adapter, &profile, None).expect_err("refusal seam");
-        match err {
-            RenderHtmlError::Remediation(RefusalRationaleUnavailable) => {
-                assert_eq!(err.to_string(), REFUSAL_SEAM, "{}", case.id);
-            }
-            other => panic!("expected refusal seam in {}: {other}", case.id),
-        }
-        return;
-    }
 
     if lookup(&case.expected, "pin_equal").is_some() {
         let want = bool_field(&case.expected, "pin_equal").expect("pin_equal");
@@ -186,13 +174,16 @@ fn assert_render_html(case: &VectorCase) {
     let html = render_html(&report, &adapter, &profile, None).expect("html");
     let want_html = string_field(&case.expected, "html").expect("html");
     assert_eq!(html, want_html, "byte parity {}", case.id);
-    let needles = array_field(&case.expected, "must_contain").expect("must_contain");
-    for needle in needles {
-        let JsonValue::Str(text) = needle else {
-            panic!("must_contain must be string");
-        };
-        assert!(html.contains(text), "missing {text} in {}", case.id);
+    if lookup(&case.expected, "must_contain").is_some() {
+        let needles = array_field(&case.expected, "must_contain").expect("must_contain");
+        for needle in needles {
+            let JsonValue::Str(text) = needle else {
+                panic!("must_contain must be string");
+            };
+            assert!(html.contains(text), "missing {text} in {}", case.id);
+        }
     }
+    assert!(!html.contains('\r'), "html is LF {}", case.id);
 }
 
 fn assert_scan_report_html_gap(case: &VectorCase) {
@@ -246,7 +237,7 @@ fn pin_html_escape(text: &str) -> String {
     out
 }
 
-fn html_warning_finding() -> Finding {
+fn html_warning_finding(message: String, fingerprint: String) -> Finding {
     let source = SourceRef::try_new(
         ".._abc123/sess.jsonl",
         Some(SourceLine::Int(4)),
@@ -261,10 +252,10 @@ fn html_warning_finding() -> Finding {
         code: PyValue::string(SL003),
         severity: PyValue::severity(Severity::Warning),
         repairability: PyValue::repairability(Repairability::Manual),
-        message: PyValue::string("Duplicate event id evt_2"),
+        message: PyValue::string(message),
         source: PyValue::source(source),
         related_ids: PyValue::tuple(Vec::new()),
-        fingerprint: PyValue::string("0123456789abcdef"),
+        fingerprint: PyValue::string(fingerprint),
         schema_version: PyValue::string(SCHEMA_VERSION),
         message_template: PyValue::string("Duplicate event id {record_id}"),
         evidence,
