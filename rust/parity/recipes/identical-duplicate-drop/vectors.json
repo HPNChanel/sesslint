@@ -1,8 +1,7 @@
 {
   "known_parity_gaps": [
-    "GAP-identical-duplicate-drop-affected-region: affected_region_identical_duplicate_drop in the pin returns sesslint.policy.abstention.AffectedRegion. This set does not cover a region result.",
-    "GAP-identical-duplicate-drop-planner: api.plan, api.repair, and planner.plan are not executed. No plan, fingerprint, or fixture diff is stored.",
-    "GAP-identical-duplicate-drop-payload-fingerprint: mappings without a non-empty content_hash string are not pinned. test_drop_fails_closed_on_content_drift and fixtures/repair/t04_identical_duplicate_drop/source.jsonl stay not_applicable."
+    "GAP-identical-duplicate-drop-api: api.plan and api.repair file orchestration live outside crate repair; planner.plan and affected_region execute directly and match vectors.",
+    "GAP-identical-duplicate-drop-payload-fingerprint: mappings without a non-empty content_hash string are not pinned in content-free JSON. test_drop_fails_closed_on_content_drift and fixtures/repair/t04_identical_duplicate_drop/source.jsonl stay not_applicable."
   ],
   "module": "sesslint.repair.recipes_conservative",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
@@ -577,6 +576,96 @@
         }
       },
       "id": "drop_keeps_earliest_identical"
+    },
+    {
+      "construct": {
+        "events": [
+          {
+            "content_hash": "h1",
+            "id": "e1",
+            "kind": "message",
+            "parent_id": null,
+            "seq": 0
+          },
+          {
+            "content_hash": "h2",
+            "id": "e2",
+            "kind": "message",
+            "parent_id": "e1",
+            "seq": 1
+          },
+          {
+            "content_hash": "h1",
+            "id": "e3",
+            "kind": "message",
+            "parent_id": "e2",
+            "seq": 2
+          }
+        ],
+        "fn": "affected_region_identical_duplicate_drop",
+        "record_indexes": [
+          0,
+          2
+        ],
+        "target_index": 2,
+        "type": "affected_region"
+      },
+      "expected": {
+        "ids": [
+          "e1",
+          "e3"
+        ],
+        "indices": [
+          0,
+          2
+        ],
+        "mode": "region",
+        "ranges": [
+          [
+            0,
+            2
+          ]
+        ],
+        "unproven": false
+      },
+      "id": "affected_region_identical_duplicate_drop"
+    },
+    {
+      "construct": {
+        "events": [
+          {
+            "content_hash": "h1",
+            "id": "e1",
+            "kind": "message",
+            "parent_id": null,
+            "seq": 0
+          },
+          {
+            "content_hash": "h2",
+            "id": "e2",
+            "kind": "message",
+            "parent_id": "e1",
+            "seq": 1
+          },
+          {
+            "content_hash": "h1",
+            "id": "e3",
+            "kind": "message",
+            "parent_id": "e2",
+            "seq": 2
+          }
+        ],
+        "fn": "plan",
+        "type": "planner_smoke"
+      },
+      "expected": {
+        "blocked_count": 0,
+        "fingerprint": "fbe5fca98b638682c58ffc1a5e4a6f330854e2006e5801c7b818c9f8970a0260",
+        "mode": "plan",
+        "source_hash": "615a21d0a2658c77f0c7c1d2637f8b69b1948e32ce2cb5ebc1550e364fa09a46",
+        "step_count": 0
+      },
+      "id": "planner_identical_duplicate_drop"
     }
   ]
 }

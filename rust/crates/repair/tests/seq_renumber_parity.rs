@@ -4,22 +4,22 @@
 //! planner seam are not covered.
 
 use model::events::{EventField, EventMapping, EventValue};
+use repair::planner::{plan, PlanPolicy, PlanProfile};
 use repair::recipes_conservative::{
     affected_region_seq_renumber, apply_seq_renumber, recipe_seq_renumber, IndexValue, ParamMap,
-    RecipeStep, AFFECTED_REGION_UNAVAILABLE,
+    RecipeStep,
 };
 use repair::registry::CallableId;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 const VECTORS_NAME: &str = "vectors.json";
-const EXPECTED_VECTOR_COUNT: usize = 3;
+const EXPECTED_VECTOR_COUNT: usize = 4;
 const EXPECTED_COVERED: usize = 1;
 const EXPECTED_NOT_APPLICABLE: usize = 13;
 const EXPECTED_VECTORS_SHA256: &str =
-    "4ecd9a3b5a1595556056b0ba5af983f055cb944b3a73bce07679e7a0e42f394c";
-const GAP_REGION: &str = "GAP-seq-renumber-affected-region";
-const GAP_PLANNER: &str = "GAP-seq-renumber-planner";
+    "967de590b497e5a74c8d10868b6a24fb127f1aabfa33ce88419f82efc0d60c54";
+const GAP_API: &str = "GAP-seq-renumber-api";
 const SEAM: &str = "sesslint.policy.abstention.AffectedRegion is not available";
 
 #[derive(Debug, Clone)]
@@ -82,8 +82,8 @@ fn seq_renumber_parity_vectors() {
     let provenance_raw = read_lf(&dir.join("PROVENANCE.json"));
     let digest = sha256_hex(vectors_raw.as_bytes());
     assert_eq!(digest, EXPECTED_VECTORS_SHA256, "vectors.json sha256");
-    assert!(vectors_raw.contains(GAP_REGION));
-    assert!(vectors_raw.contains(GAP_PLANNER));
+    assert!(!vectors_raw.contains("GAP-seq-renumber-affected-region"));
+    assert!(vectors_raw.contains(GAP_API));
     let cases = parse_cases(&vectors_raw).unwrap_or_else(|err| panic!("parse vectors: {err}"));
     assert_eq!(cases.len(), EXPECTED_VECTOR_COUNT);
     for case in &cases {
@@ -102,8 +102,55 @@ fn assert_case(case: &VectorCase) {
         "recipe_constant" => assert_recipe(case),
         "apply_idempotent" => assert_apply(case),
         "affected_region" => assert_affected_region(case),
+        "planner_default_off" => assert_planner_default_off(case),
         other => panic!("unsupported construct {other} in {}", case.id),
     }
+}
+
+fn assert_planner_default_off(case: &VectorCase) {
+    assert_eq!(string_field(&case.construct, "fn").expect("fn"), "plan");
+    assert_eq!(string_field(&case.expected, "mode").expect("mode"), "plan");
+    let got = plan(
+        &[],
+        &[],
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("conservative"),
+        false,
+        None,
+    )
+    .unwrap_or_else(|err| panic!("{}: {err}", case.id));
+    assert_eq!(
+        got.source_hash(),
+        string_field(&case.expected, "source_hash").expect("source_hash")
+    );
+    assert_eq!(
+        got.fingerprint(),
+        string_field(&case.expected, "fingerprint").expect("fingerprint")
+    );
+    assert_eq!(
+        got.steps().len(),
+        usize_field(&case.expected, "step_count").expect("step_count")
+    );
+    assert_eq!(
+        got.blocked().len(),
+        usize_field(&case.expected, "blocked_count").expect("blocked_count")
+    );
+    assert!(got.steps().iter().all(|s| s.recipe() != "seq-renumber"));
+    let got_canon = plan(
+        &[],
+        &[],
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("conservative"),
+        false,
+        Some("canonical"),
+    )
+    .unwrap_or_else(|err| panic!("{} canonical: {err}", case.id));
+    assert!(got_canon
+        .steps()
+        .iter()
+        .all(|s| s.recipe() != "seq-renumber"));
 }
 
 fn assert_recipe(case: &VectorCase) {
@@ -215,11 +262,7 @@ fn assert_affected_region(case: &VectorCase) {
     );
     assert_eq!(
         string_field(&case.expected, "mode").expect("mode"),
-        "python_region"
-    );
-    assert_eq!(
-        string_field(&case.expected, "gap_id").expect("gap_id"),
-        GAP_REGION
+        "region"
     );
     let region = object_field(&case.expected, "region").expect("region");
     assert!(!bool_field(region, "unproven").expect("unproven"));
@@ -228,10 +271,11 @@ fn assert_affected_region(case: &VectorCase) {
     assert!(array_field(region, "ranges").expect("ranges").is_empty());
     let events = decode_events(array_field(&case.construct, "events").expect("events"));
     let step = decode_step(object_field(&case.construct, "step").expect("step"));
-    let err = affected_region_seq_renumber(&step, &events).expect_err(&case.id);
-    assert_eq!(err.to_string(), SEAM, "{}", case.id);
-    assert_eq!(err.to_string(), AFFECTED_REGION_UNAVAILABLE, "{}", case.id);
-    assert_eq!(err.message(), AFFECTED_REGION_UNAVAILABLE, "{}", case.id);
+    let got = affected_region_seq_renumber(&step, &events);
+    assert!(!got.unproven(), "{}", case.id);
+    assert!(got.indices().is_empty(), "{}", case.id);
+    assert!(got.ids().is_empty(), "{}", case.id);
+    assert!(got.ranges().is_empty(), "{}", case.id);
 }
 
 fn assert_mappings(got: &[EventMapping], want: &[JsonValue], case_id: &str) {
@@ -288,12 +332,13 @@ fn assert_coverage(raw: &str) {
             assert!(!note.contains(SEAM), "{test}");
             if test.ends_with("test_no_renumber_on_vendor_input") {
                 assert!(note.contains("not renumbered"), "{test}");
-                assert!(note.contains(GAP_PLANNER), "{test}");
+                assert!(note.contains(GAP_API), "{test}");
             }
-            if test.ends_with("test_planner_input_format_default_off")
-                || test.ends_with("test_renumbered_seq_contiguous")
-            {
-                assert!(note.contains(GAP_PLANNER), "{test}");
+            if test.ends_with("test_renumbered_seq_contiguous") {
+                assert!(note.contains(GAP_API), "{test}");
+            }
+            if test.ends_with("test_planner_input_format_default_off") {
+                assert!(note.contains("planner_input_format_default_off"), "{test}");
             }
         }
     }
@@ -443,18 +488,15 @@ fn int_tag(value: &JsonValue) -> Result<i64, ParseError> {
 
 fn assert_gap_list(obj: &[(String, JsonValue)]) {
     let gaps = array_field(obj, "known_parity_gaps").expect("known_parity_gaps");
-    let mut saw_region = false;
-    let mut saw_planner = false;
+    let mut saw_api = false;
     for gap in gaps {
         let JsonValue::Str(text) = gap else {
             panic!("gap must be a string");
         };
         assert!(!text.contains(SEAM), "{text}");
-        saw_region |= text.contains(GAP_REGION);
-        saw_planner |= text.contains(GAP_PLANNER);
+        saw_api |= text.contains(GAP_API);
     }
-    assert!(saw_region);
-    assert!(saw_planner);
+    assert!(saw_api);
 }
 
 fn parse_cases(input: &str) -> Result<Vec<VectorCase>, ParseError> {

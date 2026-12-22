@@ -32,7 +32,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-identical-duplicate-collapse-canonical blocks canonical_json_bytes. It is not a successful plan. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. No fingerprint is hashed and no fixture diff is stored."
+      "note": "GAP-identical-duplicate-collapse-fixture: fixture apply carries payload content excluded from content-free vectors; canonical_json_bytes runs directly."
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_proven_unique_parent_restore_fixture",
@@ -165,7 +165,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-identical-duplicate-collapse-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored."
+      "note": "GAP-identical-duplicate-collapse-fixture: one fixture inside a multi-assert sweep with payload content; no fixture diff is stored."
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_no_synthetic_success_static_grep",
@@ -200,14 +200,14 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-identical-duplicate-collapse-canonical blocks the second-index collapse. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. No fingerprint is hashed and no output bytes are stored."
+      "note": "GAP-identical-duplicate-collapse-fixture: second-index collapse test carries payload content excluded from content-free JSON; no output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_duplicate_collapse_rewrites_child_parent_pointers",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-identical-duplicate-collapse-canonical blocks the child-pointer rewrite. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. No fingerprint is hashed and no output bytes are stored."
+      "note": "GAP-identical-duplicate-collapse-fixture: child-pointer rewrite test carries payload content excluded from content-free JSON; no output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_duplicate_projection_removal_rewrites_child_parent_pointers",

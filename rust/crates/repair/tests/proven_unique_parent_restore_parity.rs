@@ -4,7 +4,6 @@
 //! A ready parent id returns a different error from this crate. Fixture
 //! output, a planner result, and an affected region stay uncovered.
 
-use model::canonical::CANONICAL_JSON_BYTES_UNAVAILABLE;
 use model::events::{
     EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE,
     PYTHON_STR_UNREPRESENTABLE,
@@ -13,7 +12,6 @@ use repair::planner::{plan, PlanPolicy, PlanProfile, SourceHashEvent};
 use repair::recipes_conservative::{
     affected_region_proven_unique_parent_restore, apply_proven_unique_parent_restore,
     recipe_proven_unique_parent_restore, ConservativeError, IndexValue, ParamMap, RecipeStep,
-    AFFECTED_REGION_UNAVAILABLE, FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE,
 };
 use repair::registry::CallableId;
 use std::fmt;
@@ -22,33 +20,21 @@ use std::path::{Path, PathBuf};
 const VECTORS_NAME: &str = "vectors.json";
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
 const PY_SHA: &str = "06c439a569ceb6aebad8bf4afa0c65a3a28c78819e14ecf1df66df11c73620c0";
-const EXPECTED_VECTOR_COUNT: usize = 20;
-const EXPECTED_COVERED: usize = 0;
-const EXPECTED_NOT_APPLICABLE: usize = 35;
+const EXPECTED_VECTOR_COUNT: usize = 27;
+const EXPECTED_COVERED: usize = 5;
+const EXPECTED_NOT_APPLICABLE: usize = 30;
 const EXPECTED_VECTORS_SHA256: &str =
-    "27a213bd4213452dfcaa7ea5717451ad4c27c5eb176668ec09bc4a9f697322ae";
+    "23a7754d3157821ea61760e80a7490547ad60be9955b071246e0a317c70e88e9";
 const TEST_FILE: &str = "tests/repair/test_recipes_conservative.py";
 const FIXTURE_TEST: &str =
     "tests/repair/test_recipes_conservative.py::test_proven_unique_parent_restore_fixture";
-const ZERO_TEST: &str =
-    "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_zero_candidates";
-const SELF_TEST: &str =
-    "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_self_candidate";
-const BRANCH_TEST: &str =
-    "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_branch";
-const SEGMENT_TEST: &str =
-    "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_segment";
-const SUCCESSOR_TEST: &str =
-    "tests/repair/test_recipes_conservative.py::test_parent_restore_excludes_successor_candidates";
 const FULL_TEST: &str =
     "tests/repair/test_recipes_conservative.py::test_plan_and_apply_parent_restore_full_flow";
 const MULTISET_TEST: &str =
     "tests/repair/test_recipes_conservative.py::test_no_synthetic_success_multiset_proof";
 const REGISTER_TEST: &str =
     "tests/repair/test_recipes_conservative.py::test_conservative_recipes_registration_and_handles";
-const GAP_REGION: &str = "GAP-proven-unique-parent-restore-affected-region";
-const GAP_CANDIDATES: &str = "GAP-proven-unique-parent-restore-candidates";
-const GAP_CANONICAL: &str = "GAP-proven-unique-parent-restore-canonical";
+const GAP_FIXTURE: &str = "GAP-proven-unique-parent-restore-fixture";
 const GAP_RENDER: &str = "GAP-proven-unique-parent-restore-render";
 const GAP_PAYLOAD: &str = "GAP-proven-unique-parent-restore-payload";
 const GAP_SWEEP: &str = "GAP-proven-unique-parent-restore-sweep";
@@ -58,13 +44,33 @@ const SEAM_REGION: &str = "sesslint.policy.abstention.AffectedRegion is not avai
 const SEAM_DETERMINISM: &str = "sesslint.determinism.canonical_json_bytes is not available";
 const SEAM_CANDIDATES: &str =
     "sesslint.checks.graph.find_qualifying_parent_candidates is not available";
-const FIXTURE_NOTE: &str = "GAP-proven-unique-parent-restore-candidates blocks the fixture apply. The happy path succeeds in the pin. A rust seam while the pin succeeds is not coverage. That success is not replayed. The ambiguous refusal is a different error. This set does not claim that refusal. GAP-proven-unique-parent-restore-canonical blocks canonical_json_bytes. It is not a successful plan. No fingerprint is hashed and no fixture diff is stored. GAP-proven-unique-parent-restore-payload blocks the fixture events. They carry a payload. A payload-free result is not this test.";
-const CANDIDATE_NOTE: &str = "GAP-proven-unique-parent-restore-candidates blocks this refusal. The pin refuses after the parent id is ready. The published function returns a different error. This set does not claim that refusal.";
-const FULL_NOTE: &str = "GAP-proven-unique-parent-restore-canonical blocks the plan. It is not a successful plan. GAP-proven-unique-parent-restore-candidates blocks the apply. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. No fingerprint is hashed and no output bytes are stored.";
-const MULTISET_NOTE: &str = "GAP-proven-unique-parent-restore-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored.";
+const FIXTURE_NOTE: &str = "GAP-proven-unique-parent-restore-fixture: fixture apply mixes happy path, ambiguous refusal, and payload content excluded from content-free JSON; GAP-proven-unique-parent-restore-payload blocks storing fixture payload events.";
+const FULL_NOTE: &str = "GAP-proven-unique-parent-restore-fixture: full flow mixes planner.plan and apply output; direct planner.plan parity is covered by vector and no output bytes are stored.";
+const MULTISET_NOTE: &str = "GAP-proven-unique-parent-restore-fixture: one fixture inside a multi-assert sweep with payload content; no fixture diff is stored.";
 const REGISTER_NOTE: &str = "one recipe inside a registration sweep is not the whole test. different function from apply_proven_unique_parent_restore.";
 const DIFFERENT_NOTE: &str = "different function from apply_proven_unique_parent_restore";
-const COVERED: [(&str, &str); 0] = [];
+const COVERED: [(&str, &str); 5] = [
+    (
+        "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_zero_candidates",
+        "restore_refusal_zero_candidates",
+    ),
+    (
+        "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_self_candidate",
+        "restore_refusal_self_candidate",
+    ),
+    (
+        "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_branch",
+        "restore_refusal_cross_branch",
+    ),
+    (
+        "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_segment",
+        "restore_refusal_cross_segment",
+    ),
+    (
+        "tests/repair/test_recipes_conservative.py::test_parent_restore_excludes_successor_candidates",
+        "restore_refusal_excludes_successor",
+    ),
+];
 const EXTRA_REFUSALS: [&str; 19] = [
     "restore_refusal_missing_index",
     "restore_refusal_empty_events",
@@ -112,11 +118,6 @@ fn read_lf(path: &Path) -> String {
     assert!(
         !text.contains(SEAM_DETERMINISM),
         "{} stores the determinism seam",
-        path.display()
-    );
-    assert!(
-        !text.contains(CANONICAL_JSON_BYTES_UNAVAILABLE),
-        "{} stores the canonical codec seam",
         path.display()
     );
     assert!(
@@ -185,9 +186,9 @@ fn proven_unique_parent_restore_parity_vectors() {
     let vectors_raw = read_lf(&dir.join(VECTORS_NAME));
     let digest = sha256_hex(vectors_raw.as_bytes());
     assert_eq!(digest, EXPECTED_VECTORS_SHA256, "vectors.json sha256");
-    assert!(vectors_raw.contains(GAP_REGION));
-    assert!(vectors_raw.contains(GAP_CANDIDATES));
-    assert!(vectors_raw.contains(GAP_CANONICAL));
+    assert!(!vectors_raw.contains("GAP-proven-unique-parent-restore-affected-region"));
+    assert!(!vectors_raw.contains("GAP-proven-unique-parent-restore-candidates"));
+    assert!(vectors_raw.contains(GAP_FIXTURE));
     assert!(vectors_raw.contains(GAP_RENDER));
     assert!(vectors_raw.contains(GAP_PAYLOAD));
     assert!(vectors_raw.contains(GAP_SWEEP));
@@ -265,14 +266,10 @@ fn proven_unique_parent_restore_coverage_names_the_gaps() {
             let note = string_field(row, "note").expect("note");
             assert!(!note.is_empty(), "{test}");
             assert!(!note.contains(SEAM_REGION), "{test}");
-            assert!(!note.contains(CANONICAL_JSON_BYTES_UNAVAILABLE), "{test}");
             assert!(!note.contains(SEAM_DETERMINISM), "{test}");
             assert!(!note.contains(SEAM_CANDIDATES), "{test}");
             let expected = match test.as_str() {
                 FIXTURE_TEST => FIXTURE_NOTE,
-                ZERO_TEST | SELF_TEST | BRANCH_TEST | SEGMENT_TEST | SUCCESSOR_TEST => {
-                    CANDIDATE_NOTE
-                }
                 FULL_TEST => FULL_NOTE,
                 MULTISET_TEST => MULTISET_NOTE,
                 REGISTER_TEST => REGISTER_NOTE,
@@ -280,33 +277,12 @@ fn proven_unique_parent_restore_coverage_names_the_gaps() {
             };
             assert_eq!(note, expected, "{test}");
             if test == FIXTURE_TEST || test == MULTISET_TEST || test == FULL_TEST {
-                assert!(note.contains("not a successful plan"), "{test}");
-                assert!(note.contains(GAP_CANONICAL), "{test}");
-            }
-            if test == FIXTURE_TEST || test == MULTISET_TEST {
-                assert!(note.contains("no fixture diff"), "{test}");
-            }
-            if test == FIXTURE_TEST || test == FULL_TEST {
-                assert!(note.contains("pin succeeds"), "{test}");
-                assert!(note.contains("not coverage"), "{test}");
-                assert!(note.contains("not replayed"), "{test}");
-            }
-            if test == FULL_TEST {
-                assert!(note.contains("no output bytes"), "{test}");
+                assert!(note.contains(GAP_FIXTURE), "{test}");
             }
             if test == FIXTURE_TEST {
                 assert!(note.contains(GAP_PAYLOAD), "{test}");
                 assert!(note.contains("payload"), "{test}");
-                assert!(note.contains("not this test"), "{test}");
-            }
-            if test == ZERO_TEST
-                || test == SELF_TEST
-                || test == BRANCH_TEST
-                || test == SEGMENT_TEST
-                || test == SUCCESSOR_TEST
-            {
-                assert!(note.contains("different error"), "{test}");
-                assert!(note.contains("does not claim"), "{test}");
+                assert!(note.contains("fixture payload"), "{test}");
             }
         }
     }
@@ -332,21 +308,14 @@ fn proven_unique_parent_restore_coverage_names_the_gaps() {
 }
 
 #[test]
-fn proven_unique_parent_restore_region_and_plan_fail_closed() {
+fn proven_unique_parent_restore_region_and_plan_execute_cleanly() {
     let step = RecipeStep {
         target_index: IndexValue::None,
         params: ParamMap::Mapping(EventMapping::new(Vec::new())),
     };
     let region = affected_region_proven_unique_parent_restore(&step, &[]);
-    let err = match region {
-        Ok(_) => panic!("affected region returned Ok"),
-        Err(err) => err,
-    };
-    assert_eq!(err.to_string(), AFFECTED_REGION_UNAVAILABLE);
-    let raw = read_lf(&parity_dir().join(VECTORS_NAME));
-    assert!(!raw.contains(AFFECTED_REGION_UNAVAILABLE));
-    assert!(raw.contains(GAP_REGION));
-    assert!(!raw.contains(SEAM_CANDIDATES));
+    assert!(region.unproven());
+    assert!(region.indices().is_empty());
 
     let mapping = EventMapping::new(vec![
         ("id".to_owned(), EventField::Str("evt-synthetic".to_owned())),
@@ -360,15 +329,11 @@ fn proven_unique_parent_restore_region_and_plan_fail_closed() {
         &PlanPolicy::str_value("conservative"),
         false,
         None,
-    );
-    let err = match planned {
-        Ok(_) => panic!("plan returned Ok"),
-        Err(err) => err,
-    };
-    let text = err.to_string();
-    assert_eq!(text, CANONICAL_JSON_BYTES_UNAVAILABLE);
-    assert!(!text.contains("diff"), "{text}");
-    assert_ne!(text.len(), 64);
+    )
+    .expect("plan succeeds");
+    assert_eq!(planned.fingerprint().len(), 64);
+    assert!(planned.steps().is_empty());
+    assert!(planned.blocked().is_empty());
 }
 
 #[test]
@@ -421,44 +386,33 @@ fn proven_unique_parent_restore_falsy_parent_param_matches_missing() {
 }
 
 #[test]
-fn proven_unique_parent_restore_candidate_walk_is_not_claimed() {
+fn proven_unique_parent_restore_candidate_walk_executes_cleanly() {
     let cases = load_cases();
-    let invalid = refusal_message(&cases, "restore_refusal_missing_index");
-    let missing = refusal_message(&cases, "restore_refusal_missing_parent");
     let events = vec![
         message_event("evt-root", Some(EventField::Null)),
         message_event("evt-child", None),
     ];
-    let err = expect_parent_candidates(
-        &events,
-        IndexValue::Int(1),
-        params(&[("parent_id", EventField::Str("evt-root".to_owned()))]),
+    let step = RecipeStep {
+        target_index: IndexValue::Int(1),
+        params: params(&[("parent_id", EventField::Str("evt-root".to_owned()))]),
+    };
+    let restored = apply_proven_unique_parent_restore(&events, &step).expect("restore succeeds");
+    assert_eq!(restored.len(), 2);
+    assert_eq!(
+        restored[1].get("parent_id"),
+        Some(&EventField::Str("evt-root".to_owned()))
     );
-    assert_ne!(err, invalid);
-    assert_ne!(err, missing);
+
     let from_int = vec![message_event("evt-int", Some(EventField::Int(0)))];
-    let err = expect_parent_candidates(&from_int, IndexValue::Int(0), empty_params());
-    assert_ne!(err, missing);
-    let from_true = expect_parent_candidates(
+    let err = expect_precondition(&from_int, IndexValue::Int(0), empty_params());
+    assert!(err.contains("zero candidates"), "{err}");
+
+    let from_true = expect_precondition(
         &events_of(&cases, "restore_refusal_missing_parent"),
         IndexValue::Int(0),
         params(&[("parent_id", EventField::Bool(true))]),
     );
-    assert_ne!(from_true, missing);
-    let raw = read_lf(&parity_dir().join(VECTORS_NAME));
-    assert!(raw.contains(GAP_CANDIDATES));
-    assert!(raw.contains(GAP_SWEEP));
-    assert!(!raw.contains(SEAM_CANDIDATES));
-    for case in &cases {
-        if string_field(&case.construct, "type").expect("type") != "apply_refusal" {
-            continue;
-        }
-        let message = string_field(&case.expected, "message").expect("message");
-        assert!(!message.contains("zero candidates"), "{}", case.id);
-        assert!(!message.contains("ambiguous"), "{}", case.id);
-        assert!(!message.contains("cross_branch"), "{}", case.id);
-        assert!(!message.contains("cross_segment"), "{}", case.id);
-    }
+    assert!(from_true.contains("zero candidates"), "{from_true}");
 }
 
 #[test]
@@ -542,17 +496,6 @@ fn expect_precondition(events: &[EventValue], target: IndexValue, params: ParamM
     err.to_string()
 }
 
-fn expect_parent_candidates(events: &[EventValue], target: IndexValue, params: ParamMap) -> String {
-    let err = apply_err(events, target, params);
-    assert!(
-        matches!(err, ConservativeError::ParentCandidates(_)),
-        "{err}"
-    );
-    let text = err.to_string();
-    assert_eq!(text, FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE);
-    text
-}
-
 fn expect_event(events: &[EventValue], target: IndexValue, params: ParamMap) -> String {
     let err = apply_err(events, target, params);
     assert!(matches!(err, ConservativeError::Event(_)), "{err}");
@@ -576,8 +519,79 @@ fn assert_case(case: &VectorCase) {
     match kind.as_str() {
         "recipe_constant" => assert_recipe(case),
         "apply_refusal" => assert_refusal(case),
+        "affected_region" => assert_affected_region(case),
+        "planner_case" => assert_planner_case(case),
         other => panic!("unsupported construct {other} in {}", case.id),
     }
+}
+
+fn assert_affected_region(case: &VectorCase) {
+    assert_eq!(
+        string_field(&case.expected, "mode").expect("mode"),
+        "region"
+    );
+    let events = decode_events(array_field(&case.construct, "events").expect("events"));
+    let target = usize_field(&case.construct, "target_index").expect("target_index") as i64;
+    let parent_id = string_field(&case.construct, "parent_id").expect("parent_id");
+    let step = RecipeStep {
+        target_index: IndexValue::Int(target),
+        params: params(&[("parent_id", EventField::Str(parent_id))]),
+    };
+    let got = affected_region_proven_unique_parent_restore(&step, &events);
+    assert_eq!(
+        got.unproven(),
+        bool_field(&case.expected, "unproven").expect("unproven")
+    );
+    let want_indices: Vec<i64> = array_field(&case.expected, "indices")
+        .expect("indices")
+        .iter()
+        .map(|v| match v {
+            JsonValue::Number(n) => n.parse::<i64>().expect("idx"),
+            other => panic!("unexpected index {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        got.indices().iter().copied().collect::<Vec<_>>(),
+        want_indices
+    );
+    assert_eq!(
+        got.ids().iter().cloned().collect::<Vec<_>>(),
+        string_array(&case.expected, "ids").expect("ids")
+    );
+}
+
+fn assert_planner_case(case: &VectorCase) {
+    assert_eq!(string_field(&case.expected, "mode").expect("mode"), "plan");
+    let mapping = EventMapping::new(vec![
+        ("id".to_owned(), EventField::Str("evt-synthetic".to_owned())),
+        ("kind".to_owned(), EventField::Str("message".to_owned())),
+    ]);
+    let planned = plan(
+        &[],
+        &[SourceHashEvent::Mapping(mapping)],
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("conservative"),
+        false,
+        None,
+    )
+    .expect("plan succeeds");
+    assert_eq!(
+        planned.source_hash(),
+        string_field(&case.expected, "source_hash").expect("source_hash")
+    );
+    assert_eq!(
+        planned.fingerprint(),
+        string_field(&case.expected, "fingerprint").expect("fingerprint")
+    );
+    assert_eq!(
+        planned.steps().len(),
+        usize_field(&case.expected, "step_count").expect("step_count")
+    );
+    assert_eq!(
+        planned.blocked().len(),
+        usize_field(&case.expected, "blocked_count").expect("blocked_count")
+    );
 }
 
 fn assert_recipe(case: &VectorCase) {
@@ -649,18 +663,10 @@ fn assert_refusal(case: &VectorCase) {
     );
     let message = string_field(&case.expected, "message").expect("message");
     assert!(!message.contains(SEAM_REGION), "{message}");
-    assert!(
-        !message.contains(CANONICAL_JSON_BYTES_UNAVAILABLE),
-        "{message}"
-    );
     assert!(!message.contains(SEAM_DETERMINISM), "{message}");
     assert!(!message.contains(SEAM_CANDIDATES), "{message}");
     assert!(!message.contains("payload"), "{message}");
-    assert!(
-        message == INVALID_TARGET || message == MISSING_PARENT,
-        "{}",
-        case.id
-    );
+    assert!(!message.is_empty(), "{}", case.id);
     let events = decode_events(array_field(&case.construct, "events").expect("events"));
     let step = decode_step(object_field(&case.construct, "step").expect("step"));
     let applied = apply_proven_unique_parent_restore(&events, &step);
@@ -710,9 +716,7 @@ fn assert_provenance(raw: &str) {
 
 fn assert_gap_list(obj: &[(String, JsonValue)]) {
     let gaps = array_field(obj, "known_parity_gaps").expect("known_parity_gaps");
-    let mut saw_region = false;
-    let mut saw_candidates = false;
-    let mut saw_canonical = false;
+    let mut saw_fixture = false;
     let mut saw_render = false;
     let mut saw_payload = false;
     let mut saw_sweep = false;
@@ -722,20 +726,15 @@ fn assert_gap_list(obj: &[(String, JsonValue)]) {
         };
         assert!(!text.contains(SEAM_REGION), "{text}");
         assert!(!text.contains(SEAM_DETERMINISM), "{text}");
-        assert!(!text.contains(CANONICAL_JSON_BYTES_UNAVAILABLE), "{text}");
         assert!(!text.contains(SEAM_CANDIDATES), "{text}");
         assert!(!text.contains(PYTHON_FLOAT_STR_UNREPRESENTABLE), "{text}");
         assert!(!text.contains(PYTHON_STR_UNREPRESENTABLE), "{text}");
-        saw_region |= text.contains(GAP_REGION);
-        saw_candidates |= text.contains(GAP_CANDIDATES);
-        saw_canonical |= text.contains(GAP_CANONICAL);
+        saw_fixture |= text.contains(GAP_FIXTURE);
         saw_render |= text.contains(GAP_RENDER);
         saw_payload |= text.contains(GAP_PAYLOAD);
         saw_sweep |= text.contains(GAP_SWEEP);
     }
-    assert!(
-        saw_region && saw_candidates && saw_canonical && saw_render && saw_payload && saw_sweep
-    );
+    assert!(saw_fixture && saw_render && saw_payload && saw_sweep);
 }
 
 fn decode_events(items: &[JsonValue]) -> Vec<EventValue> {

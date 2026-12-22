@@ -1928,8 +1928,7 @@ mod tests {
 // @ `e91d50b2ecea57ef4dd900e3b0b87b14946e847e`.
 // Appended after the published prefix. Earlier bytes and functions stay.
 
-use std::convert::Infallible;
-
+use checks::abstention::{AffectedRegion, PyInt, RangesInput};
 use model::codes::{SL001, SL005, SL006, SL101, SL102, SL108};
 use model::finding::{Evidence, EvidenceLookup, Finding};
 
@@ -2077,26 +2076,35 @@ pub fn apply_orphan_result_drop(
     Ok(apply_orphan_result_drop_with_loss(&events, &step)?.0)
 }
 
-/// Declare the affected region, then refuse to construct it.
+/// Declare the affected region for `orphan-result-drop`.
 ///
 /// Python: `affected_region_orphan_result_drop`. Empty input, an unresolved
-/// index, a bool index, an out-of-range index, an event-helper error, and a
-/// proven index set all return [`AffectedRegionUnavailable`]. This is not a
-/// region value. Indices and ids are not returned.
+/// index, a bool index, an out-of-range index, or an event-helper error returns
+/// `AffectedRegion(unproven=True)`. Proven orphan targets return their index and
+/// dependent children.
 ///
 /// Owned arguments match [`CallableId::from_fn`]. Argument order is `step`,
 /// then `events`.
-///
-/// # Errors
-///
-/// Always returns [`AffectedRegionUnavailable`]. Display is
-/// [`AFFECTED_REGION_UNAVAILABLE`]. This function does not panic.
 #[allow(clippy::needless_pass_by_value)]
 pub fn affected_region_orphan_result_drop(
     step: SalvageStep,
     events: Vec<EventValue>,
-) -> Result<Infallible, AffectedRegionUnavailable> {
-    Err(refuse_orphan_region(orphan_region_parts(&step, &events)))
+) -> AffectedRegion {
+    match orphan_region_parts(&step, &events) {
+        Some(parts) => {
+            let indices: Vec<PyInt> = parts.indices.into_iter().map(PyInt::Int).collect();
+            match AffectedRegion::new(indices, parts.ids, RangesInput::Sequence(Vec::new()), false)
+            {
+                Ok(region) => region,
+                Err(_) => unproven_orphan_region(),
+            }
+        }
+        None => unproven_orphan_region(),
+    }
+}
+
+fn unproven_orphan_region() -> AffectedRegion {
+    crate::codec_bridge::unproven_affected_region()
 }
 
 /// Precondition: the finding is [`SL101`] and names one droppable orphan result.
@@ -2532,14 +2540,6 @@ fn push_orphan_children(
     true
 }
 
-fn refuse_orphan_region(parts: Option<OrphanParts>) -> AffectedRegionUnavailable {
-    if let Some(parts) = parts {
-        let _checked = (parts.indices.len(), parts.ids.len());
-        let _ = _checked;
-    }
-    AffectedRegionUnavailable
-}
-
 fn finding_blocks_sl101(ctx: &PreconditionContext<'_>) -> bool {
     ctx.finding.is_some_and(|finding| finding.code() != SL101)
 }
@@ -2809,7 +2809,6 @@ fn push_repr_char(out: &mut String, ch: char, quote: char) {
 #[cfg(test)]
 mod tests_salvage_02 {
     use std::collections::BTreeSet;
-    use std::error::Error;
 
     use model::canonical::SessionEvent;
     use model::codes::{Repairability, Severity, SL001, SL101, SL102};
@@ -2823,8 +2822,7 @@ mod tests_salvage_02 {
         apply_orphan_result_drop_with_loss, apply_torn_record_excision,
         apply_torn_record_excision_with_loss, apply_unresolvable_branch_amputate_owned,
         orphan_region_parts, sl001_excisable, sl101_orphan_present, IndexValue, LossDelta,
-        ParamMap, SalvageError, SalvageStep, AFFECTED_REGION_UNAVAILABLE, ALL, RECIPES,
-        SALVAGE_RECIPES,
+        ParamMap, SalvageError, SalvageStep, ALL, RECIPES, SALVAGE_RECIPES,
     };
     use crate::preconditions::PreconditionContext;
     use crate::registry::CallableId;
@@ -3109,7 +3107,7 @@ mod tests_salvage_02 {
     }
 
     #[test]
-    fn affected_region_display_is_the_checks_seam() {
+    fn affected_region_returns_proven_and_unproven_regions() {
         let events = vec![
             orphan("evt-orphan"),
             message("evt-child", Some("evt-orphan")),
@@ -3120,18 +3118,14 @@ mod tests_salvage_02 {
             parts.ids,
             BTreeSet::from(["evt-orphan".to_owned(), "evt-child".to_owned()])
         );
-        let error = affected_region_orphan_result_drop(at(0), events).expect_err("seam");
-        assert_eq!(error.to_string(), AFFECTED_REGION_UNAVAILABLE);
+        let region = affected_region_orphan_result_drop(at(0), events);
+        assert!(!region.unproven());
+        assert_eq!(*region.indices(), BTreeSet::from([0, 1]));
         assert_eq!(
-            error.to_string(),
-            "sesslint.policy.abstention.AffectedRegion is not available"
+            *region.ids(),
+            BTreeSet::from(["evt-orphan".to_owned(), "evt-child".to_owned()])
         );
-        assert_eq!(error.message(), error.to_string());
-        assert!(Error::source(&error).is_none());
-        assert!(!error.to_string().contains("evt-orphan"));
-        assert!(!error.to_string().contains("evt-child"));
-        assert!(!error.to_string().contains("unproven"));
-        assert_ne!(error.to_string(), "true");
+        assert!(region.ranges().is_empty());
 
         let blank = vec![
             ev(vec![
@@ -3147,8 +3141,10 @@ mod tests_salvage_02 {
 
         let bool_step = step(IndexValue::Bool(true), no_params());
         assert!(orphan_region_parts(&bool_step, &blank).is_none());
-        let error = affected_region_orphan_result_drop(bool_step, Vec::new()).expect_err("empty");
-        assert_eq!(error.to_string(), AFFECTED_REGION_UNAVAILABLE);
+        let empty = affected_region_orphan_result_drop(bool_step, Vec::new());
+        assert!(empty.unproven());
+        assert!(empty.indices().is_empty());
+        assert!(empty.ids().is_empty());
 
         let floated = vec![orphan("evt-orphan")];
         let float_step = step(
@@ -3156,10 +3152,10 @@ mod tests_salvage_02 {
             params(vec![("result_id", EventField::Float(1.5))]),
         );
         assert!(orphan_region_parts(&float_step, &floated).is_none());
-        let error =
-            affected_region_orphan_result_drop(float_step, floated).expect_err("float seam");
-        assert_eq!(error.to_string(), AFFECTED_REGION_UNAVAILABLE);
-        assert!(!error.to_string().contains("representable"));
+        let region = affected_region_orphan_result_drop(float_step, floated);
+        assert!(region.unproven());
+        assert!(region.indices().is_empty());
+        assert!(region.ids().is_empty());
     }
 
     #[test]
@@ -3565,8 +3561,8 @@ mod tests_salvage_02 {
             "message",
         ))];
         let direct = to_event_dict(&session[0]).expect("session");
-        let (out, loss) = apply_torn_record_excision_with_loss(&session, &valid_torn(Vec::new()))
-            .expect("copy");
+        let (out, loss) =
+            apply_torn_record_excision_with_loss(&session, &valid_torn(Vec::new())).expect("copy");
         assert_eq!(out, vec![direct]);
         assert_eq!(loss_pair(&loss), ("torn-record".to_owned(), 1));
     }
@@ -3702,6 +3698,7 @@ mod tests_salvage_02 {
         use crate::preconditions::{check_preconditions, precondition_func_names};
         use crate::registry::{clear_registry, get_recipe, list_recipes, register_recipe};
 
+        let _lock = crate::registry::test_registry_lock();
         clear_registry();
         super::register_all().expect("register");
         let names: Vec<String> = list_recipes()

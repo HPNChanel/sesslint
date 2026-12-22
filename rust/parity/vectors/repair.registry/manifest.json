@@ -2,9 +2,9 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.repair.registry",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "registry_rs_sha256": "7cd1985df01024b59df044c55bef79adffab0fe7e369ec55c08ce22a93ab8acb",
+  "registry_rs_sha256": "c4c9a952c5c4521ca035cc6891e57c1640f13bf72f9bfb3944bfa0325edf3925",
   "vector_count": 16,
-  "vectors_sha256": "e5fd7d22460106868d1feac849c847736dba1ba71c3194f9cb0b7e3d68223cf9",
+  "vectors_sha256": "7a8dac8622d2d8938beac35c0bfb5e07ddf3a362c66b3bb2b1f9d3dbd62208f9",
   "generator": "rust/parity/vectors/repair.registry/generate",
   "known_parity_gaps": [
     "GAP-registry-live-map: Python __all__ exports REGISTRY as a live dict alias of the in-process table. Rust exposes ALL and lookup via get_recipe and list_recipes instead of handing out the map.",

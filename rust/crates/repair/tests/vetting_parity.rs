@@ -6,16 +6,16 @@ use model::events::{EventField, EventMapping};
 use model::finding::{Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION};
 use repair::planner::{
     Blocked, Loss, PlanKey, PlanStep, PlanStepFields, PlanValue, RepairPlan, RepairPlanFields,
-    SourceHashEvent, PLAN_VERSION, RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE,
+    SourceHashEvent, PLAN_VERSION,
 };
-use repair::vetting::{vet_plan, VetPlanError, _plan_step_identity, JSON_DUMPS_UNAVAILABLE};
+use repair::vetting::{vet_plan, VetPlanError, _plan_step_identity};
 use std::fmt;
 use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/repair.vetting/vectors.json";
-const EXPECTED_VECTOR_COUNT: usize = 20;
+const EXPECTED_VECTOR_COUNT: usize = 21;
 const EXPECTED_VECTORS_SHA256: &str =
-    "7f2ef96e1220693ddf23a01aa458a8b9f12fb1e4e9aa749572bd31de5b5fe4eb";
+    "8627f6250c06628fe0b3b841ad0bb79ed4ff13238dc811febe022e8214052e01";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -36,12 +36,10 @@ fn vetting_module_parity_vectors() {
     let normalized = raw.replace("\r\n", "\n");
     let digest = sha256_hex(normalized.as_bytes());
     assert!(
-        normalized.contains("GAP-vetting-json-dumps"),
-        "vectors must record the json.dumps gap"
-    );
-    assert!(
-        normalized.contains("GAP-vetting-register-all"),
-        "vectors must record the register_all gap"
+        !normalized.contains("GAP-vetting-json-dumps")
+            && !normalized.contains("GAP-vetting-register-all")
+            && !normalized.contains("GAP-vetting-step-comparison"),
+        "closed vetting gaps must not remain in vectors"
     );
     assert_eq!(
         digest, EXPECTED_VECTORS_SHA256,
@@ -71,24 +69,12 @@ fn assert_case(case: &VectorCase) {
 fn assert_plan_step_identity(case: &VectorCase) {
     let step_obj = object_field(&case.construct, "step").expect("step");
     let step = plan_step_from_object(step_obj).expect("plan step");
-    let err = _plan_step_identity(&step).expect_err(&case.id);
+    let got = _plan_step_identity(&step).unwrap_or_else(|err| panic!("{}: {err}", case.id));
     let mode = string_field(&case.expected, "mode").expect("mode");
-    assert_eq!(mode, "rust_seam", "{}", case.id);
-    let seam = string_field(&case.expected, "seam").expect("seam");
-    assert_eq!(seam, JSON_DUMPS_UNAVAILABLE, "{}", case.id);
-    assert_eq!(err.to_string(), JSON_DUMPS_UNAVAILABLE, "{}", case.id);
+    assert_eq!(mode, "comparable", "{}", case.id);
     let pin = object_field(&case.expected, "pin").expect("pin");
     let identity = string_field(pin, "identity").expect("pin identity");
-    assert!(
-        identity.starts_with('{') && identity.ends_with('}'),
-        "{} pin identity must be json text",
-        case.id
-    );
-    assert_ne!(
-        identity, JSON_DUMPS_UNAVAILABLE,
-        "{} pin must not equal the rust seam",
-        case.id
-    );
+    assert_eq!(got, identity, "{}", case.id);
 }
 
 fn assert_vet_plan(case: &VectorCase) {
@@ -99,12 +85,17 @@ fn assert_vet_plan(case: &VectorCase) {
     let ack = bool_field(&case.construct, "acknowledge_side_effects").unwrap_or(false);
     let input_format =
         string_field(&case.construct, "input_format").unwrap_or_else(|_| "canonical".to_owned());
-    let err =
-        vet_plan(&supplied, &findings, &events, &caller, ack, &input_format).expect_err(&case.id);
     let mode = string_field(&case.expected, "mode").expect("mode");
+    let res = vet_plan(&supplied, &findings, &events, &caller, ack, &input_format);
+    if mode == "comparable"
+        && string_field(&case.expected, "error_type").ok().as_deref() == Some("Ok")
+    {
+        res.unwrap_or_else(|err| panic!("{} expected Ok, got {err}", case.id));
+        return;
+    }
+    let err = res.expect_err(&case.id);
     match mode.as_str() {
         "comparable" => assert_comparable_vet_plan(case, &err),
-        "rust_seam" => assert_register_all_seam(case, &err),
         "rust_source_hash" => assert_rust_source_hash_seam(case, &err),
         other => panic!("unknown expected mode {other} in {}", case.id),
     }
@@ -125,34 +116,11 @@ fn assert_comparable_vet_plan(case: &VectorCase, err: &VetPlanError) {
         "PlanPolicy" => {
             assert!(matches!(err, VetPlanError::Plan(_)), "{}", case.id);
         }
+        "RepairRefused" => {
+            assert!(matches!(err, VetPlanError::RepairRefused(_)), "{}", case.id);
+        }
         other => panic!("unsupported comparable error {other} in {}", case.id),
     }
-}
-
-fn assert_register_all_seam(case: &VectorCase, err: &VetPlanError) {
-    let seam = string_field(&case.expected, "seam").expect("seam");
-    assert_eq!(
-        seam, RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE,
-        "{}",
-        case.id
-    );
-    let VetPlanError::Plan(inner) = err else {
-        panic!("{} expected Plan(register_all), got {err:?}", case.id);
-    };
-    assert_eq!(
-        inner.to_string(),
-        RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE,
-        "{}",
-        case.id
-    );
-    let pin = object_field(&case.expected, "pin").expect("pin");
-    let pin_message = string_field(pin, "message").expect("pin message");
-    assert_ne!(
-        pin_message, RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE,
-        "{} pin must differ from rust seam",
-        case.id
-    );
-    assert_ne!(pin_message, err.to_string(), "{}", case.id);
 }
 
 fn assert_rust_source_hash_seam(case: &VectorCase, err: &VetPlanError) {
@@ -181,10 +149,15 @@ fn supplied_from_construct(construct: &[(String, JsonValue)]) -> RepairPlan {
     } else {
         default_lossy_step()
     };
+    let steps = if bool_field(construct, "empty_steps").unwrap_or(false) {
+        Vec::new()
+    } else {
+        vec![step]
+    };
     RepairPlan::new(RepairPlanFields {
         source_hash: plan_hash,
         profile,
-        steps: vec![step],
+        steps,
         blocked: vec![Blocked::new(
             "0123456789abcdef",
             "SL108",

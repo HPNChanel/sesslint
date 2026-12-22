@@ -4,8 +4,5 @@
   "generator": "rust/parity/vectors/repair.planner/generate",
   "origin": "synthetic",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "known_parity_gaps": [
-    "GAP-planner-schema-path: get_plan_schema_path and load_plan_schema import sesslint._resources.schema_path. Rust displays sesslint._resources.schema_path is not available and does not read schemas/sesslint.plan.v1.json.",
-    "GAP-planner-register-all: plan after policy, source_hash, and profile checks imports sesslint.repair.recipes_conservative.register_all. Rust displays sesslint.repair.recipes_conservative.register_all is not available and does not return a RepairPlan on the pin success path."
-  ]
+  "known_parity_gaps": []
 }

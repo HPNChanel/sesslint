@@ -3,11 +3,8 @@
   "module": "sesslint.repair.planner",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "planner_py_sha256": "5021c0148210c8d0311d5c9d8feb62d275c948e8e30a85ce1b9922bf5e8564da",
-  "planner_rs_sha256": "a41959e3332afab236e95b4866fb57ae5447264963d751bbad2a1e6d9a4b42e1",
-  "known_parity_gaps": [
-    "GAP-planner-schema-path: get_plan_schema_path and load_plan_schema import sesslint._resources.schema_path. Rust displays sesslint._resources.schema_path is not available and does not read schemas/sesslint.plan.v1.json.",
-    "GAP-planner-register-all: plan after policy, source_hash, and profile checks imports sesslint.repair.recipes_conservative.register_all. Rust displays sesslint.repair.recipes_conservative.register_all is not available and does not return a RepairPlan on the pin success path."
-  ],
+  "planner_rs_sha256": "d798786e34c3550f3c1d9439fe659e38c345c4bd33886548528293330d5745af",
+  "known_parity_gaps": [],
   "vectors": [
     {
       "id": "module_all_export_order",
@@ -164,13 +161,132 @@
         "type": "plan_call",
         "policy": "conservative",
         "profile": "neutral",
-        "gap": "register_all"
+        "expect_ok": true
       },
       "expected": {
         "mode": "repair_plan",
         "version": "sesslint.plan/v1",
+        "source_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "step_count": 0,
+        "steps": [],
         "blocked_count": 0,
+        "blocked": [],
+        "total_lost": 0,
+        "fingerprint": "d7b6517f7ffba83bd2b17e8b8a272335c98845ed9efe71175bcae522dcdb7e8f",
+        "fingerprint_len": 64,
+        "profile": "neutral",
+        "policy": null
+      }
+    },
+    {
+      "id": "plan_sl203_refusal_parity",
+      "construct": {
+        "type": "plan_call",
+        "policy": "conservative",
+        "profile": "strict",
+        "findings": [
+          {
+            "code": "SL203",
+            "record_id": "rec-sl203",
+            "fingerprint": "0123456789abcdef",
+            "repairability": "MANUAL"
+          },
+          {
+            "code": "SL003",
+            "record_id": "evt-a",
+            "fingerprint": "fedcba9876543210",
+            "repairability": "DETERMINISTIC",
+            "evidence": {
+              "index": 0
+            }
+          }
+        ],
+        "events": [
+          {
+            "id": "evt-a",
+            "kind": "message",
+            "content_hash": "abc"
+          },
+          {
+            "id": "evt-a",
+            "kind": "message",
+            "content_hash": "abc"
+          }
+        ],
+        "expect_ok": true
+      },
+      "expected": {
+        "mode": "repair_plan",
+        "version": "sesslint.plan/v1",
+        "source_hash": "56d03e5b2d9d5ff8444c9f099cbef44f55ad9a1f1234cd24d542514c47202fbf",
+        "step_count": 0,
+        "steps": [],
+        "blocked_count": 2,
+        "blocked": [
+          {
+            "finding_fp": "0123456789abcdef",
+            "code": "SL203",
+            "reason": "SL203-refusal"
+          },
+          {
+            "finding_fp": "fedcba9876543210",
+            "code": "SL003",
+            "reason": "SL203-refusal"
+          }
+        ],
+        "total_lost": 0,
+        "fingerprint": "2a767ce53b7f23265969362ef73086aa215117be290f1ea16fb56173bdda4515",
+        "fingerprint_len": 64,
+        "profile": "strict",
+        "policy": null
+      }
+    },
+    {
+      "id": "plan_conservative_collapse_parity",
+      "construct": {
+        "type": "plan_call",
+        "policy": "conservative",
+        "profile": "neutral",
+        "findings": [
+          {
+            "code": "SL003",
+            "record_id": "evt-a",
+            "fingerprint": "fedcba9876543210",
+            "repairability": "DETERMINISTIC",
+            "evidence": {
+              "index": 0
+            }
+          }
+        ],
+        "events": [
+          {
+            "id": "evt-a",
+            "kind": "message",
+            "content_hash": "abc"
+          },
+          {
+            "id": "evt-a",
+            "kind": "message",
+            "content_hash": "abc"
+          }
+        ],
+        "expect_ok": true
+      },
+      "expected": {
+        "mode": "repair_plan",
+        "version": "sesslint.plan/v1",
+        "source_hash": "56d03e5b2d9d5ff8444c9f099cbef44f55ad9a1f1234cd24d542514c47202fbf",
+        "step_count": 1,
+        "steps": [
+          {
+            "recipe": "identical-duplicate-collapse",
+            "target_finding_fp": "fedcba9876543210"
+          }
+        ],
+        "blocked_count": 0,
+        "blocked": [],
+        "total_lost": 0,
+        "fingerprint": "32a1c3d9c6047047366c8ff038395cfd70ad099769ee42158fcf25a0157e2aa8",
         "fingerprint_len": 64,
         "profile": "neutral",
         "policy": null

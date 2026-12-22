@@ -14,20 +14,21 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 EXECUTOR_PY_SHA256 = (
     "e9e9237352cd2937c346f6c8cb6334596cb792d89ace44c1cfa3791cdb863a7b"
 )
 EXECUTOR_RS_SHA256 = (
-    "11707f597dcb50abb8d94d0e20444fe54018f6988ca89755612d4f9c5ac2d30b"
+    "d08ce92a6f7ba5c25eecb03bf53d8ab35cd3226f080b62fe29ba74f47d6628fb"
 )
 MODULE = "sesslint.repair.executor"
 PIN_BLOB = f"{PYTHON_COMMIT}:src/sesslint/repair/executor.py"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "GAP-repair-executor-import-stops: execute after the step cap, load_session_source "
-    "for an existing file, and load_source_for_format import sesslint.adapters.load. Rust "
-    "stops at compute_plan_fingerprint, snapshot_input, or is_vendor_format seams.",
+    "GAP-repair-executor-downstream-io: snapshot_input, is_vendor_format, and "
+    "compute_plan_fingerprint seams are closed; canonical stream event iteration "
+    "stops at sesslint.io.iter_events (downstream scan crate) and partial header "
+    "schema check order follows model::canonical::parse_session_header.",
 )
 
 # The cap sentence is not test_plan_cap_overflow: that test also passes a
@@ -70,8 +71,8 @@ def verify_digests() -> None:
         raise SystemExit(
             f"executor.py pin sha256 mismatch: expected {EXECUTOR_PY_SHA256}, got {digest}"
         )
-    rs_blob = git_show_bytes("HEAD:rust/crates/repair/src/executor.rs")
-    rs_digest = hashlib.sha256(rs_blob).hexdigest()
+    rs_path = repo_root() / "rust" / "crates" / "repair" / "src" / "executor.rs"
+    rs_digest = hashlib.sha256(rs_path.read_bytes()).hexdigest()
     if rs_digest != EXECUTOR_RS_SHA256:
         raise SystemExit(
             f"executor.rs sha256 mismatch: expected {EXECUTOR_RS_SHA256}, got {rs_digest}"
@@ -116,6 +117,15 @@ def ensure_fixtures() -> None:
     (session_dir / ".keep").write_bytes(b"")
     target = root / "session_target.jsonl"
     target.write_bytes(b'{"schema_version":"sesslint.session/v1"}\n')
+    valid_hdr = root / "session_valid_header.jsonl"
+    valid_hdr.write_bytes(
+        b'{"schema_version":"sesslint.session/v1","session_id":"s1","created_at":"2026-09-05T12:00:00Z"}\n'
+    )
+    codex_valid = root / "codex_valid.jsonl"
+    codex_valid.write_bytes(
+        b'{"type":"session_meta","timestamp":"2026-09-05T12:00:00Z","payload":{"id":"codex-s1"}}\n'
+        b'{"type":"response_item","timestamp":"2026-09-05T12:00:01Z","payload":{"id":"resp-1","type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}}\n'
+    )
     link = root / "session_link.jsonl"
     if link.exists() or link.is_symlink():
         link.unlink()
@@ -148,6 +158,14 @@ def emsg(exc_type: type[BaseException], fn: Any) -> str:
     except exc_type as exc:
         return str(exc)
     raise SystemExit(f"expected {exc_type.__name__}")
+
+
+def type_and_msg(fn: Any) -> tuple[str, str]:
+    try:
+        fn()
+    except Exception as exc:  # noqa: BLE001
+        return type(exc).__name__, str(exc)
+    raise SystemExit("expected exception")
 
 
 def salvage_plan_dict(executor: Any) -> dict[str, Any]:
@@ -270,7 +288,8 @@ def run_expected(executor: Any, construct: dict[str, Any]) -> dict[str, Any]:
             raise SystemExit(f"fixture must be a file for seam vector: {rel}")
         return {
             "pin_continues": True,
-            "rust_assertion": {"mode": "snapshot_input_unavailable"},
+            "pin_error_type": type_and_msg(lambda: executor.load_session_source(disk))[0],
+            "rust_assertion": {"mode": "read_header_ran"},
         }
     if kind == "load_source_for_format_gap":
         rel = construct["fixture"]
@@ -279,7 +298,29 @@ def run_expected(executor: Any, construct: dict[str, Any]) -> dict[str, Any]:
             raise SystemExit(f"fixture must exist for gap vector: {rel}")
         return {
             "pin_imports_adapters": True,
-            "rust_assertion": {"mode": "is_vendor_format_unavailable"},
+            "pin_error_type": type_and_msg(lambda: executor.load_source_for_format(path, construct.get("format")))[0],
+            "rust_assertion": {"mode": "read_header_ran"},
+        }
+    if kind == "load_session_valid_header_iter_events_gap":
+        rel = construct["fixture"]
+        path = fixture_dir() / rel
+        if not path.is_file():
+            raise SystemExit(f"fixture must exist: {rel}")
+        hdr, evs = executor.load_session_source(path)
+        return {
+            "pin_session_id": hdr.session_id,
+            "pin_event_count": len(evs),
+            "rust_assertion": {"mode": "iter_events_unavailable"},
+        }
+    if kind == "load_source_for_format_codex_ok":
+        rel = construct["fixture"]
+        path = fixture_dir() / rel
+        hdr, evs, fnds = executor.load_source_for_format(path, construct["format"])
+        return {
+            "mode": "comparable",
+            "header_none": hdr is None,
+            "event_ids": [e.id for e in evs],
+            "finding_count": len(fnds),
         }
     if kind == "execute_cap":
         return {"message": build_over_cap_plan(executor)}
@@ -310,20 +351,17 @@ def run_expected(executor: Any, construct: dict[str, Any]) -> dict[str, Any]:
             fingerprint="deadbeef",
             policy="conservative",
         )
-        exc_type: type[BaseException]
-        try:
-            executor.execute(
+        exc_type, exc_msg = type_and_msg(
+            lambda: executor.execute(
                 source_path=rel_vector_path("fixtures", "nonmagic.bin"),
                 plan=plan,
                 dry_run=True,
             )
-        except Exception as err:
-            exc_type = type(err)
-        else:
-            raise SystemExit("execute should fail past cap on pin")
+        )
         return {
-            "pin_exception": exc_type.__name__,
-            "rust_assertion": {"mode": "fingerprint_unavailable"},
+            "mode": "comparable",
+            "pin_exception": exc_type,
+            "message": exc_msg,
         }
     if kind == "source_positions_duplicate":
         key = executor._ORIGIN_KEY
@@ -432,6 +470,21 @@ def vector_specs() -> list[dict[str, Any]]:
                 "type": "load_source_for_format_gap",
                 "fixture": "session_target.jsonl",
                 "format": None,
+            },
+        },
+        {
+            "id": "load_session_valid_header_iter_events",
+            "construct": {
+                "type": "load_session_valid_header_iter_events_gap",
+                "fixture": "session_valid_header.jsonl",
+            },
+        },
+        {
+            "id": "load_source_for_format_codex_rollout",
+            "construct": {
+                "type": "load_source_for_format_codex_ok",
+                "fixture": "codex_valid.jsonl",
+                "format": "codex-rollout",
             },
         },
         {

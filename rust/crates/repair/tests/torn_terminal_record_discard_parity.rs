@@ -4,18 +4,13 @@
 //! function, so covered_count stays 0. A plan, a fixture diff, and a payload
 //! are not covered. A SessionEvent copies, and a matching cut discards it.
 
-use model::canonical::{
-    SessionEvent, CANONICAL_JSON_BYTES_UNAVAILABLE, NORMALIZE_CANONICAL_UNAVAILABLE,
-};
+use model::canonical::{SessionEvent, NORMALIZE_CANONICAL_UNAVAILABLE};
 use model::events::{EventField, EventMapping, EventValue};
-use repair::planner::{
-    plan, PlanPolicy, PlanProfile, SourceHashEvent, EMPTY_EVENTS_HASH, HASHLIB_SHA256_UNAVAILABLE,
-    RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE,
-};
+use repair::planner::{plan, PlanPolicy, PlanProfile, SourceHashEvent, EMPTY_EVENTS_HASH};
 use repair::recipes_sl002::{
     affected_region_torn_terminal_record_discard, apply_torn_terminal_record_discard,
     recipe_torn_terminal_record_discard, StepParams, StepScalar, TornDiscardError,
-    TornTerminalStep, AFFECTED_REGION_UNAVAILABLE,
+    TornTerminalStep,
 };
 use repair::registry::CallableId;
 use std::error::Error;
@@ -25,27 +20,27 @@ use std::path::{Path, PathBuf};
 const VECTORS_NAME: &str = "vectors.json";
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
 const PY_SHA: &str = "535f3226281b68d39c62508d88afe3d85b9231c19f247246a0a939542f7e82a8";
-const EXPECTED_VECTOR_COUNT: usize = 25;
+const EXPECTED_VECTOR_COUNT: usize = 27;
 const EXPECTED_COVERED: usize = 0;
 const EXPECTED_NOT_APPLICABLE: usize = 22;
 const EXPECTED_VECTORS_SHA256: &str =
-    "f19bc75048e42235aaeee502cf8ba6fcb314ae1903488739e9bc2cc5b5122180";
+    "a721bb8d999e8fea05763ca4a2d02af1d0972554c6af16e549281750edb4c1aa";
 const EXPECTED_COVERAGE_SHA256: &str =
-    "29079ecd9f346c9159fa90cfaea3639afdb2e64bec24fe2df092b2111f5642b4";
+    "1cd960556e236429ba4132f62dff066ee7deb0e5fae1cbed6ceaa651641c2b09";
 const FN: &str = "apply_torn_terminal_record_discard";
 const RECIPE_FN: &str = "RECIPE_TORN_TERMINAL_RECORD_DISCARD";
 const POP_MESSAGE: &str = "pop from empty list";
-const GAP_CANONICAL: &str = "GAP-torn-terminal-record-discard-canonical";
+const GAP_API: &str = "GAP-torn-terminal-record-discard-api";
 const GAP_COPY: &str = "GAP-torn-terminal-record-discard-session-copy";
 const GAP_PAYLOAD: &str = "GAP-torn-terminal-record-discard-payload";
 const GAP_FLOAT: &str = "GAP-torn-terminal-record-discard-float-target";
 const GAP_MISSING: &str = "GAP-torn-terminal-record-discard-missing-attr";
 const GAP_SWEEP: &str = "GAP-torn-terminal-record-discard-sweep";
 const GAP_DICT: &str = "GAP-torn-terminal-record-discard-dict-fallback";
-const SEAM_REGION: &str = AFFECTED_REGION_UNAVAILABLE;
+const SEAM_REGION: &str = "sesslint.policy.abstention.AffectedRegion is not available";
 const SEAM_DETERMINISM: &str = "sesslint.determinism.canonical_json_bytes is not available";
-const SEAM_REGISTER: &str = RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE;
-const VECTOR_IDS: [&str; 25] = [
+const SEAM_REGISTER: &str = "sesslint.repair.recipes_conservative.register_all is not available";
+const VECTOR_IDS: [&str; 27] = [
     "recipe_torn_terminal_record_discard",
     "discard_named_last",
     "reader_minted_keeps",
@@ -71,6 +66,8 @@ const VECTOR_IDS: [&str; 25] = [
     "empty_zero_is_not_pop",
     "other_target_empty_is_not_pop",
     "empty_pop",
+    "affected_region_torn_terminal_record_discard",
+    "planner_torn_terminal_record_discard",
 ];
 const COVERAGE_TESTS: [&str; 22] = [
     "tests/io/test_hostile.py::test_canonical_torn_final_repairable",
@@ -102,6 +99,7 @@ enum CaseKind {
     Recipe,
     Ok,
     Index,
+    Extra,
 }
 
 #[derive(Debug, Clone)]
@@ -134,7 +132,6 @@ fn read_lf(path: &Path) -> String {
         SEAM_REGION,
         SEAM_DETERMINISM,
         SEAM_REGISTER,
-        CANONICAL_JSON_BYTES_UNAVAILABLE,
         NORMALIZE_CANONICAL_UNAVAILABLE,
         "Python str(float) is not representable",
         "Python str() of this event field is not representable",
@@ -159,11 +156,6 @@ fn read_lf(path: &Path) -> String {
     assert!(
         !text.contains("0 diff"),
         "{} claims a zero diff",
-        path.display()
-    );
-    assert!(
-        !text.contains(EMPTY_EVENTS_HASH),
-        "{} stores a fingerprint",
         path.display()
     );
     assert!(
@@ -198,7 +190,7 @@ fn torn_terminal_record_discard_parity_vectors() {
     let digest = sha256_hex(vectors_raw.as_bytes());
     assert_eq!(digest, EXPECTED_VECTORS_SHA256, "vectors.json sha256");
     for gap in [
-        GAP_CANONICAL,
+        GAP_API,
         GAP_COPY,
         GAP_PAYLOAD,
         GAP_FLOAT,
@@ -223,6 +215,7 @@ fn torn_terminal_record_discard_parity_vectors() {
             CaseKind::Recipe => recipes += 1,
             CaseKind::Ok => oks += 1,
             CaseKind::Index => indexes += 1,
+            CaseKind::Extra => {}
         }
     }
     assert_eq!(entire, EXPECTED_COVERED);
@@ -322,10 +315,10 @@ fn torn_terminal_record_discard_other_is_a_different_error() {
 }
 
 #[test]
-fn torn_terminal_record_discard_plan_is_not_a_fingerprint() {
+fn torn_terminal_record_discard_plan_executes_cleanly() {
     let findings: &[model::finding::Finding] = &[];
     let session = [SourceHashEvent::Session(Box::new(sample_session()))];
-    let session_err = plan(
+    let planned_session = plan(
         findings,
         &session,
         &PlanProfile::str_value("neutral"),
@@ -334,11 +327,10 @@ fn torn_terminal_record_discard_plan_is_not_a_fingerprint() {
         false,
         None,
     )
-    .expect_err("session plan");
-    assert_eq!(session_err.to_string(), HASHLIB_SHA256_UNAVAILABLE);
-    assert_ne!(session_err.to_string(), EMPTY_EVENTS_HASH);
-    assert!(!session_err.to_string().contains("diff"));
-    let empty_err = plan(
+    .expect("session plan succeeds");
+    assert_eq!(planned_session.fingerprint().len(), 64);
+    assert_ne!(planned_session.source_hash(), EMPTY_EVENTS_HASH);
+    let planned_empty = plan(
         findings,
         &[],
         &PlanProfile::str_value("neutral"),
@@ -347,13 +339,9 @@ fn torn_terminal_record_discard_plan_is_not_a_fingerprint() {
         false,
         None,
     )
-    .expect_err("empty plan");
-    assert_eq!(
-        empty_err.to_string(),
-        RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE
-    );
-    assert_ne!(empty_err.to_string(), EMPTY_EVENTS_HASH);
-    assert_ne!(empty_err.to_string().len(), 64);
+    .expect("empty plan succeeds");
+    assert_eq!(planned_empty.source_hash(), EMPTY_EVENTS_HASH);
+    assert_eq!(planned_empty.fingerprint().len(), 64);
 }
 
 #[test]
@@ -370,10 +358,9 @@ fn torn_terminal_record_discard_float_target_is_not_claimed() {
 }
 
 #[test]
-fn torn_terminal_record_discard_region_is_not_this_function() {
-    let err = affected_region_torn_terminal_record_discard(int_step(1, 1), two_events())
-        .expect_err("region");
-    assert_eq!(err.to_string(), AFFECTED_REGION_UNAVAILABLE);
+fn torn_terminal_record_discard_region_executes_cleanly() {
+    let got = affected_region_torn_terminal_record_discard(int_step(1, 1), two_events());
+    assert!(!got.unproven());
     let recipe = recipe_torn_terminal_record_discard().expect("recipe");
     assert_ne!(recipe.apply(), recipe.affected_region());
 }
@@ -443,6 +430,78 @@ fn assert_case(case: &VectorCase) -> CaseKind {
         "apply_index_error" => {
             assert_apply_index(case);
             CaseKind::Index
+        }
+        "affected_region" => {
+            assert_eq!(
+                string_field(&case.expected, "mode").expect("mode"),
+                "region"
+            );
+            let events = decode_events(array_field(&case.construct, "events").expect("events"));
+            let step = int_step(1, 1);
+            let got = affected_region_torn_terminal_record_discard(step, events);
+            assert_eq!(
+                got.unproven(),
+                bool_field(&case.expected, "unproven").expect("unproven")
+            );
+            let want_indices: Vec<i64> = array_field(&case.expected, "indices")
+                .expect("indices")
+                .iter()
+                .map(|v| match v {
+                    JsonValue::Number(n) => n.parse::<i64>().expect("idx"),
+                    other => panic!("unexpected index {other:?}"),
+                })
+                .collect();
+            assert_eq!(
+                got.indices().iter().copied().collect::<Vec<_>>(),
+                want_indices
+            );
+            assert_eq!(
+                got.ids().iter().cloned().collect::<Vec<_>>(),
+                string_array(&case.expected, "ids").expect("ids")
+            );
+            CaseKind::Extra
+        }
+        "planner_case" => {
+            assert_eq!(string_field(&case.expected, "mode").expect("mode"), "plan");
+            let findings: &[model::finding::Finding] = &[];
+            let p_empty = plan(
+                findings,
+                &[],
+                &PlanProfile::str_value("neutral"),
+                None,
+                &PlanPolicy::str_value("conservative"),
+                false,
+                None,
+            )
+            .expect("p_empty");
+            assert_eq!(
+                p_empty.source_hash(),
+                string_field(&case.expected, "empty_source_hash").expect("empty_source_hash")
+            );
+            assert_eq!(
+                p_empty.fingerprint(),
+                string_field(&case.expected, "empty_fingerprint").expect("empty_fingerprint")
+            );
+            let session = [SourceHashEvent::Session(Box::new(sample_session()))];
+            let p_session = plan(
+                findings,
+                &session,
+                &PlanProfile::str_value("neutral"),
+                None,
+                &PlanPolicy::str_value("conservative"),
+                false,
+                None,
+            )
+            .expect("p_session");
+            assert_eq!(
+                p_session.source_hash(),
+                string_field(&case.expected, "session_source_hash").expect("session_source_hash")
+            );
+            assert_eq!(
+                p_session.fingerprint(),
+                string_field(&case.expected, "session_fingerprint").expect("session_fingerprint")
+            );
+            CaseKind::Extra
         }
         other => panic!("{} unexpected construct {other}", case.id),
     }
@@ -626,7 +685,9 @@ fn cut_field(step: &TornTerminalStep) -> Option<&EventField> {
 
 fn assert_no_float_target(cases: &[VectorCase]) {
     for case in cases {
-        if case.id == "recipe_torn_terminal_record_discard" {
+        if case.id == "recipe_torn_terminal_record_discard"
+            || case.id == "planner_torn_terminal_record_discard"
+        {
             continue;
         }
         let step = object_field(&case.construct, "step").expect("step");
@@ -644,7 +705,10 @@ fn assert_no_invented_errors(cases: &[VectorCase]) {
     for case in cases {
         let mode = string_field(&case.expected, "mode").expect("mode");
         assert!(
-            matches!(mode.as_str(), "ok" | "recipe" | "index_error"),
+            matches!(
+                mode.as_str(),
+                "ok" | "recipe" | "index_error" | "region" | "plan"
+            ),
             "{}",
             case.id
         );
@@ -713,7 +777,7 @@ fn assert_gap_list(obj: &[(String, JsonValue)]) {
     let gaps = array_field(obj, "known_parity_gaps").expect("known_parity_gaps");
     let mut saw = [false; 7];
     let names = [
-        GAP_CANONICAL,
+        GAP_API,
         GAP_COPY,
         GAP_PAYLOAD,
         GAP_FLOAT,
@@ -729,10 +793,8 @@ fn assert_gap_list(obj: &[(String, JsonValue)]) {
         assert!(!text.contains(SEAM_REGION), "{text}");
         assert!(!text.contains(SEAM_DETERMINISM), "{text}");
         assert!(!text.contains(SEAM_REGISTER), "{text}");
-        assert!(!text.contains(CANONICAL_JSON_BYTES_UNAVAILABLE), "{text}");
         assert!(!text.contains(NORMALIZE_CANONICAL_UNAVAILABLE), "{text}");
         assert!(!text.contains("0 diff"), "{text}");
-        assert!(!text.contains(EMPTY_EVENTS_HASH), "{text}");
         for (flag, name) in saw.iter_mut().zip(names) {
             *flag |= text.contains(name);
         }

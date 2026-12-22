@@ -8,9 +8,7 @@ use model::canonical::SessionEvent;
 use model::codes::{Repairability, Severity, SL001, SL006};
 use model::events::{EventField, EventMapping, EventValue};
 use model::finding::{Finding, FindingInput, PyValue, SourceLine, SourceRef, SCHEMA_VERSION};
-use repair::planner::{
-    plan, PlanPolicy, PlanProfile, SourceHashEvent, HASHLIB_SHA256_UNAVAILABLE,
-};
+use repair::planner::{plan, PlanPolicy, PlanProfile, RepairPlan, SourceHashEvent};
 use repair::preconditions::PreconditionContext;
 use repair::recipes_salvage::{
     apply_torn_record_excision, apply_torn_record_excision_with_loss, recipe_torn_record_excision,
@@ -22,18 +20,18 @@ use std::path::{Path, PathBuf};
 
 const VECTORS_NAME: &str = "vectors.json";
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
-const EXPECTED_VECTOR_COUNT: usize = 6;
+const EXPECTED_VECTOR_COUNT: usize = 7;
 const EXPECTED_COVERED: usize = 1;
 const EXPECTED_NOT_APPLICABLE: usize = 6;
 const EXPECTED_VECTORS_SHA256: &str =
-    "419d36a6cf323741e9ebbcb4143ef6f65bdf06ea76261edfd4a7b2caed93fbaf";
+    "3548eb9ea5deb5c07b2aa186c362510b8039cfb0ff38427cf974aea6402661b6";
 const COVERED_TEST: &str = "tests/repair/test_sl001_excision.py::test_sl001_excisable_precondition";
 const COVERED_VECTOR: &str = "sl001_excisable_precondition";
 const APPLY_TEST: &str =
     "tests/repair/test_sl001_excision.py::test_apply_torn_record_excision_validation";
 const REPAIR_TEST: &str = "tests/repair/test_sl001_excision.py::test_repair_torn_record_end_to_end";
 const GAP_REGION: &str = "GAP-torn-record-excision-affected-region";
-const GAP_PLANNER: &str = "GAP-torn-record-excision-planner";
+const GAP_API: &str = "GAP-torn-record-excision-api";
 const GAP_COPY: &str = "GAP-torn-record-excision-session-copy";
 const SEAM_REGION: &str = "sesslint.policy.abstention.AffectedRegion is not available";
 const SEAM_DETERMINISM: &str = "sesslint.determinism.canonical_json_bytes is not available";
@@ -107,7 +105,7 @@ fn torn_record_excision_parity_vectors() {
     let digest = sha256_hex(vectors_raw.as_bytes());
     assert_eq!(digest, EXPECTED_VECTORS_SHA256, "vectors.json sha256");
     assert!(vectors_raw.contains(GAP_REGION));
-    assert!(vectors_raw.contains(GAP_PLANNER));
+    assert!(vectors_raw.contains(GAP_API));
     assert!(vectors_raw.contains(GAP_COPY));
     let cases = parse_cases(&vectors_raw).unwrap_or_else(|err| panic!("parse vectors: {err}"));
     assert_eq!(cases.len(), EXPECTED_VECTOR_COUNT);
@@ -185,15 +183,15 @@ fn torn_record_excision_coverage_is_the_whole_precondition_test() {
             if test == REPAIR_TEST {
                 assert!(note.contains("no fixture diff"), "{test}");
                 assert!(note.contains("multi-assert sweep"), "{test}");
+                assert!(note.contains(GAP_API), "{test}");
             }
             if test.contains("::test_plan_") {
-                assert!(note.contains("not a successful plan"), "{test}");
+                assert!(note.contains("planner.plan executes directly"), "{test}");
                 assert!(
                     note.contains("One example inside a sweep is not the whole test"),
                     "{test}"
                 );
-                assert!(note.contains("no fixture diff"), "{test}");
-                assert!(note.contains(GAP_PLANNER), "{test}");
+                assert!(note.contains("No fixture diff is stored"), "{test}");
             }
         }
     }
@@ -264,18 +262,12 @@ fn torn_record_excision_session_copy_and_plan_fail_closed() {
         &PlanPolicy::Str("salvage".to_owned()),
         true,
         None,
-    );
-    let err = match planned {
-        Ok(_) => panic!("plan returned Ok"),
-        Err(err) => err,
-    };
-    let text = err.to_string();
-    assert!(
-        text == HASHLIB_SHA256_UNAVAILABLE,
-        "{text}"
-    );
-    assert!(!text.contains("diff"), "{text}");
-    assert_ne!(text.len(), 64);
+    )
+    .expect("empty findings plan succeeds");
+    assert_eq!(planned.fingerprint().len(), 64);
+    assert!(planned.steps().is_empty());
+    assert!(planned.blocked().is_empty());
+    assert_eq!(planned.total_kept(), 1);
 }
 
 #[test]
@@ -298,7 +290,250 @@ fn assert_case(case: &VectorCase) {
         "sl001_excisable" => assert_precondition(case),
         "apply_refusals" => assert_refusals(case),
         "apply_mixed" => assert_mixed(case),
+        "planner_cases" => assert_planner_cases(case),
         other => panic!("unsupported construct {other} in {}", case.id),
+    }
+}
+
+fn assert_planner_cases(case: &VectorCase) {
+    assert_eq!(string_field(&case.construct, "fn").expect("fn"), "plan");
+    let events = array_field(&case.construct, "events")
+        .expect("events")
+        .iter()
+        .map(|item| {
+            SourceHashEvent::Session(Box::new(decode_session(
+                as_object(item, "event").expect("event"),
+            )))
+        })
+        .collect::<Vec<_>>();
+    let dep = SourceHashEvent::Session(Box::new(decode_session(
+        object_field(&case.construct, "dep_event").expect("dep_event"),
+    )));
+    let sl001_fp = string_field(&case.construct, "sl001_fp").expect("sl001_fp");
+    let size_fp = string_field(&case.construct, "size_fp").expect("size_fp");
+    let src = SourceRef::try_new("sess.jsonl", Some(SourceLine::Int(3)), Some("msg-torn"))
+        .expect("source");
+    let torn_evidence = PyValue::map(vec![
+        (PyValue::string("byte_offset"), PyValue::int(120)),
+        (PyValue::string("byte_end"), PyValue::int(210)),
+        (PyValue::string("record_ordinal"), PyValue::int(2)),
+    ]);
+    let f_sl001 = Finding::try_new(FindingInput {
+        code: PyValue::string(SL001),
+        severity: PyValue::severity(Severity::Error),
+        repairability: PyValue::repairability(Repairability::Manual),
+        message: PyValue::string("Malformed nonterminal record on line 3 for record msg-torn"),
+        source: PyValue::source(src.clone()),
+        related_ids: PyValue::tuple(Vec::new()),
+        fingerprint: PyValue::string(sl001_fp),
+        schema_version: PyValue::string(SCHEMA_VERSION),
+        message_template: PyValue::string(
+            "Malformed nonterminal record on line {line} for record {record_id}",
+        ),
+        evidence: torn_evidence,
+    })
+    .expect("f_sl001");
+    let size_evidence = PyValue::map(vec![
+        (
+            PyValue::string("reason"),
+            PyValue::string("size_limit_exceeded"),
+        ),
+        (PyValue::string("limit"), PyValue::int(10)),
+    ]);
+    let f_size = Finding::try_new(FindingInput {
+        code: PyValue::string(SL001),
+        severity: PyValue::severity(Severity::Error),
+        repairability: PyValue::repairability(Repairability::Manual),
+        message: PyValue::string("Malformed nonterminal record on line 3 for record msg-torn"),
+        source: PyValue::source(src),
+        related_ids: PyValue::tuple(Vec::new()),
+        fingerprint: PyValue::string(size_fp),
+        schema_version: PyValue::string(SCHEMA_VERSION),
+        message_template: PyValue::string(
+            "Malformed nonterminal record on line {line} for record {record_id}",
+        ),
+        evidence: size_evidence,
+    })
+    .expect("f_size");
+    let p_empty = plan(
+        &[],
+        &events[..1],
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        true,
+        None,
+    )
+    .expect("p_empty");
+    assert_plan_snapshot(
+        &p_empty,
+        object_field(&case.expected, "empty_salvage").expect("empty_salvage"),
+        "empty_salvage",
+    );
+    let p_salvage = plan(
+        std::slice::from_ref(&f_sl001),
+        &events,
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        true,
+        None,
+    )
+    .expect("p_salvage");
+    assert_plan_snapshot(
+        &p_salvage,
+        object_field(&case.expected, "salvage_ack").expect("salvage_ack"),
+        "salvage_ack",
+    );
+    let p_cons = plan(
+        std::slice::from_ref(&f_sl001),
+        &events,
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("conservative"),
+        false,
+        None,
+    )
+    .expect("p_cons");
+    assert_plan_snapshot(
+        &p_cons,
+        object_field(&case.expected, "conservative").expect("conservative"),
+        "conservative",
+    );
+    let p_noack = plan(
+        std::slice::from_ref(&f_sl001),
+        &events,
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        false,
+        None,
+    )
+    .expect("p_noack");
+    assert_plan_snapshot(
+        &p_noack,
+        object_field(&case.expected, "no_ack").expect("no_ack"),
+        "no_ack",
+    );
+    let mut with_dep = events.clone();
+    with_dep.push(dep);
+    let p_dep = plan(
+        std::slice::from_ref(&f_sl001),
+        &with_dep,
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        true,
+        None,
+    )
+    .expect("p_dep");
+    assert_plan_snapshot(
+        &p_dep,
+        object_field(&case.expected, "dependent_blocked").expect("dependent_blocked"),
+        "dependent_blocked",
+    );
+    let p_size = plan(
+        std::slice::from_ref(&f_size),
+        &events,
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        true,
+        None,
+    )
+    .expect("p_size");
+    assert_plan_snapshot(
+        &p_size,
+        object_field(&case.expected, "size_blocked").expect("size_blocked"),
+        "size_blocked",
+    );
+}
+
+fn assert_plan_snapshot(got: &RepairPlan, want: &[(String, JsonValue)], label: &str) {
+    assert_eq!(
+        got.source_hash(),
+        string_field(want, "source_hash").expect("source_hash"),
+        "{label}"
+    );
+    assert_eq!(
+        got.profile(),
+        string_field(want, "profile").expect("profile"),
+        "{label}"
+    );
+    assert_eq!(
+        got.policy(),
+        string_field(want, "policy").expect("policy"),
+        "{label}"
+    );
+    assert_eq!(
+        got.version(),
+        string_field(want, "version").expect("version"),
+        "{label}"
+    );
+    assert_eq!(
+        got.fingerprint(),
+        string_field(want, "fingerprint").expect("fingerprint"),
+        "{label}"
+    );
+    assert_eq!(
+        got.total_lost(),
+        usize_field(want, "total_lost").expect("total_lost") as i128,
+        "{label}"
+    );
+    assert_eq!(
+        got.total_kept(),
+        usize_field(want, "total_kept").expect("total_kept") as i128,
+        "{label}"
+    );
+    let want_steps = array_field(want, "steps").expect("steps");
+    assert_eq!(got.steps().len(), want_steps.len(), "{label}");
+    for (g_step, w_val) in got.steps().iter().zip(want_steps) {
+        let w_step = as_object(w_val, "step").expect("step");
+        assert_eq!(
+            g_step.seq(),
+            usize_field(w_step, "seq").expect("seq") as i128,
+            "{label}"
+        );
+        assert_eq!(
+            g_step.recipe(),
+            string_field(w_step, "recipe").expect("recipe"),
+            "{label}"
+        );
+        assert_eq!(
+            g_step.target_finding_fp(),
+            string_field(w_step, "target_finding_fp").expect("fp"),
+            "{label}"
+        );
+        assert_eq!(
+            g_step.lossy(),
+            bool_field(w_step, "lossy").expect("lossy"),
+            "{label}"
+        );
+        assert_eq!(
+            g_step.min_policy(),
+            string_field(w_step, "min_policy").expect("min_policy"),
+            "{label}"
+        );
+    }
+    let want_blocked = array_field(want, "blocked").expect("blocked");
+    assert_eq!(got.blocked().len(), want_blocked.len(), "{label}");
+    for (g_blk, w_val) in got.blocked().iter().zip(want_blocked) {
+        let w_blk = as_object(w_val, "blocked").expect("blocked");
+        assert_eq!(
+            g_blk.finding_fp(),
+            string_field(w_blk, "finding_fp").expect("finding_fp"),
+            "{label}"
+        );
+        assert_eq!(
+            g_blk.code(),
+            string_field(w_blk, "code").expect("code"),
+            "{label}"
+        );
+        assert_eq!(
+            g_blk.reason(),
+            string_field(w_blk, "reason").expect("reason"),
+            "{label}"
+        );
     }
 }
 
@@ -850,7 +1085,7 @@ fn assert_gap_list(obj: &[(String, JsonValue)]) {
         assert!(!text.contains(SEAM_REGION), "{text}");
         assert!(!text.contains(SEAM_DETERMINISM), "{text}");
         saw_region |= text.contains(GAP_REGION);
-        saw_planner |= text.contains(GAP_PLANNER);
+        saw_planner |= text.contains(GAP_API);
         saw_copy |= text.contains(GAP_COPY);
     }
     assert!(saw_region && saw_planner && saw_copy);

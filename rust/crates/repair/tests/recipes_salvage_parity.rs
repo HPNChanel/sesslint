@@ -9,10 +9,10 @@ use repair::recipes_salvage::{
     affected_region_orphan_result_drop, apply_orphan_result_drop,
     apply_side_effect_unknown_truncate, apply_torn_compaction_project, apply_torn_record_excision,
     apply_torn_record_excision_with_loss, apply_unresolvable_branch_amputate, register_all,
-    sl001_excisable, IndexValue, ParamMap, SalvageError, SalvageStep, AFFECTED_REGION_UNAVAILABLE,
-    ALL,
+    sl001_excisable, IndexValue, ParamMap, SalvageError, SalvageStep, ALL,
 };
 use repair::registry::{clear_registry, get_recipe, list_recipes, recipes_for, Recipe};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -20,8 +20,7 @@ use std::sync::{Mutex, MutexGuard};
 const VECTORS_REL: &str = "../../parity/vectors/repair.recipes_salvage/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 11;
 const EXPECTED_VECTORS_SHA256: &str =
-    "cc90530607734b779ec32437be11666707bdfe549623987f269452fd2ce63482";
-const GAP_ORPHAN_REGION: &str = "GAP-recipes-salvage-affected-region-orphan";
+    "ee6f34c0b03a84c01ed8020b75a3e4c7019200ea591524345146376f2e2fe7bc";
 const SEAM: &str = "sesslint.policy.abstention.AffectedRegion is not available";
 
 #[derive(Debug, Clone)]
@@ -88,10 +87,6 @@ fn recipes_salvage_module_parity_vectors() {
     let raw = read_lf(&path);
     let normalized = raw.replace("\r\n", "\n");
     let digest = sha256_hex(normalized.as_bytes());
-    assert!(
-        normalized.contains(GAP_ORPHAN_REGION),
-        "vectors must record the orphan affected-region gap"
-    );
     assert_eq!(
         digest, EXPECTED_VECTORS_SHA256,
         "vectors.json sha256 must match generator"
@@ -724,22 +719,49 @@ fn run_orphan_refusals() -> Vec<String> {
 fn assert_affected_region_gap(case: &VectorCase) {
     assert_eq!(
         string_field(&case.expected, "mode").expect("mode"),
-        "gap",
+        "comparable",
         "{}",
         case.id
     );
-    assert_eq!(
-        string_field(&case.expected, "gap_id").expect("gap_id"),
-        GAP_ORPHAN_REGION,
-        "{}",
-        case.id
-    );
-    let _region_obj = object_field(&case.expected, "region").expect("region documents Python");
+    let region_obj = object_field(&case.expected, "region").expect("region");
     let events = decode_events(case);
     let step = decode_salvage_step(case);
-    let err = affected_region_orphan_result_drop(step, events).expect_err(&case.id);
-    assert_eq!(err.to_string(), AFFECTED_REGION_UNAVAILABLE, "{}", case.id);
-    assert_eq!(err.message(), AFFECTED_REGION_UNAVAILABLE);
+    let region = affected_region_orphan_result_drop(step, events);
+    assert_eq!(
+        region.unproven(),
+        bool_field(region_obj, "unproven").expect("unproven"),
+        "{}",
+        case.id
+    );
+    let want_indices: BTreeSet<i64> = array_field(region_obj, "indices")
+        .expect("indices")
+        .iter()
+        .map(|val| match val {
+            JsonValue::Number(raw) => raw.parse::<i64>().expect("index i64"),
+            _ => panic!("index must be int"),
+        })
+        .collect();
+    assert_eq!(region.indices(), &want_indices, "{}", case.id);
+    let want_ids: BTreeSet<String> = string_array(region_obj, "ids")
+        .expect("ids")
+        .into_iter()
+        .collect();
+    assert_eq!(region.ids(), &want_ids, "{}", case.id);
+    let want_ranges: Vec<(i64, i64)> = array_field(region_obj, "ranges")
+        .expect("ranges")
+        .iter()
+        .map(|pair| match pair {
+            JsonValue::Array(items) if items.len() == 2 => match (&items[0], &items[1]) {
+                (JsonValue::Number(a), JsonValue::Number(b)) => (
+                    a.parse::<i64>().expect("start"),
+                    b.parse::<i64>().expect("end"),
+                ),
+                _ => panic!("range numbers"),
+            },
+            _ => panic!("range pair"),
+        })
+        .collect();
+    assert_eq!(region.ranges(), want_ranges.as_slice(), "{}", case.id);
 }
 
 fn assert_precondition_messages(case: &VectorCase, got: Vec<String>) {

@@ -14,18 +14,18 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 REGISTRY_PY_SHA256 = (
     "75a8a40148901f2b63a9525c9ff559624fa4d84a6af2464a0ec862354d58e126"
 )
 REGISTRY_RS_SHA256 = (
-    "7cd1985df01024b59df044c55bef79adffab0fe7e369ec55c08ce22a93ab8acb"
+    "c4c9a952c5c4521ca035cc6891e57c1640f13bf72f9bfb3944bfa0325edf3925"
 )
 PRECONDITIONS_PY_SHA256 = (
     "cb075b5296a1df4f980c4e82370b42eccbb7308f33f8409a0c497c038c2a2808"
 )
 PRECONDITIONS_RS_SHA256 = (
-    "f8379d5cbeea4412956908640d0191bdcf61ec62bc86a7381a260c828d438a2c"
+    "657ad6751df752658d036eea0fe8b2be1be582bdf8f03614767369dfec49ee0b"
 )
 MODULE = "sesslint.repair.registry"
 

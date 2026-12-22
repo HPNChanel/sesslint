@@ -5,9 +5,10 @@ use model::events::{EventField, EventMapping, EventValue};
 use repair::recipes_sl002::{
     affected_region_torn_terminal_record_discard, apply_torn_terminal_record_discard,
     recipe_torn_terminal_record_discard, register_all, StepParams, StepScalar, TornDiscardError,
-    TornTerminalStep, AFFECTED_REGION_UNAVAILABLE, ALL,
+    TornTerminalStep, ALL,
 };
 use repair::registry::{clear_registry, get_recipe, list_recipes, CallableId, Recipe};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -15,8 +16,7 @@ use std::sync::{Mutex, MutexGuard};
 const VECTORS_REL: &str = "../../parity/vectors/repair.recipes_sl002/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 24;
 const EXPECTED_VECTORS_SHA256: &str =
-    "4463b6fb35d7306b9210c4389b33fc59541968259b512f41bd5bb4bac4e7a00d";
-const GAP_AFFECTED_REGION: &str = "GAP-recipes-sl002-affected-region";
+    "c1dafc6ee43ee9efd559477ed8afbfd98ddd22bf2d7573a95d78697bd278eaf5";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -43,10 +43,6 @@ fn recipes_sl002_module_parity_vectors() {
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
     let digest = sha256_hex(normalized.as_bytes());
-    assert!(
-        normalized.contains(GAP_AFFECTED_REGION),
-        "vectors must record the affected-region gap"
-    );
     assert_eq!(
         digest, EXPECTED_VECTORS_SHA256,
         "vectors.json sha256 must match generator"
@@ -187,24 +183,57 @@ fn assert_apply(case: &VectorCase) {
 }
 
 fn assert_affected_region(case: &VectorCase) {
-    assert_eq!(
-        string_field(&case.expected, "mode").expect("mode"),
-        "gap",
-        "{}",
-        case.id
-    );
-    assert_eq!(
-        string_field(&case.expected, "gap_id").expect("gap_id"),
-        GAP_AFFECTED_REGION,
-        "{}",
-        case.id
-    );
-    let _region_obj = object_field(&case.expected, "region").expect("region documents Python");
+    let mode = string_field(&case.expected, "mode").expect("mode");
+    let region_obj = object_field(&case.expected, "region").expect("region");
     let events = decode_events(case);
     let step = decode_step(case);
-    let err = affected_region_torn_terminal_record_discard(step, events).expect_err(&case.id);
-    assert_eq!(err.to_string(), AFFECTED_REGION_UNAVAILABLE, "{}", case.id);
-    assert_eq!(err.message(), AFFECTED_REGION_UNAVAILABLE);
+    let region = affected_region_torn_terminal_record_discard(step, events);
+    if mode == "gap" {
+        assert_eq!(
+            string_field(&case.expected, "gap_id").expect("gap_id"),
+            "GAP-recipes-sl002-float-id",
+            "{}",
+            case.id
+        );
+        assert!(
+            region.unproven(),
+            "float event id fails closed: {}",
+            case.id
+        );
+        return;
+    }
+    assert_eq!(mode, "comparable", "{}", case.id);
+    let want_unproven = bool_field(region_obj, "unproven").expect("unproven");
+    assert_eq!(region.unproven(), want_unproven, "{}", case.id);
+    let want_indices: BTreeSet<i64> = array_field(region_obj, "indices")
+        .expect("indices")
+        .iter()
+        .map(|val| match val {
+            JsonValue::Number(raw) => raw.parse::<i64>().expect("index i64"),
+            _ => panic!("index must be int"),
+        })
+        .collect();
+    assert_eq!(region.indices(), &want_indices, "{}", case.id);
+    let want_ids: BTreeSet<String> = string_array(region_obj, "ids")
+        .expect("ids")
+        .into_iter()
+        .collect();
+    assert_eq!(region.ids(), &want_ids, "{}", case.id);
+    let want_ranges: Vec<(i64, i64)> = array_field(region_obj, "ranges")
+        .expect("ranges")
+        .iter()
+        .map(|pair| match pair {
+            JsonValue::Array(items) if items.len() == 2 => match (&items[0], &items[1]) {
+                (JsonValue::Number(a), JsonValue::Number(b)) => (
+                    a.parse::<i64>().expect("start"),
+                    b.parse::<i64>().expect("end"),
+                ),
+                _ => panic!("range numbers"),
+            },
+            _ => panic!("range pair"),
+        })
+        .collect();
+    assert_eq!(region.ranges(), want_ranges.as_slice(), "{}", case.id);
 }
 
 fn decode_events(case: &VectorCase) -> Vec<EventValue> {

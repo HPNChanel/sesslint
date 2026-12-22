@@ -25,7 +25,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "recipes" / "terminal-suffix-discard"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 MODULE = "sesslint.repair.recipes_conservative"
 RECIPE = "terminal-suffix-discard"
 SCHEMA = "sesslint.parity-module-vectors/v1"
@@ -46,53 +46,25 @@ SEAM_FLOAT = "Python str(float) is not representable"
 SEAM_PYSTR = "Python str() of this event field is not representable"
 
 GAP_REGION = "GAP-terminal-suffix-discard-affected-region"
-GAP_CANONICAL = "GAP-terminal-suffix-discard-canonical"
+GAP_FIXTURE = "GAP-terminal-suffix-discard-fixture"
 GAP_PAYLOAD = "GAP-terminal-suffix-discard-payload"
 GAP_KIND = "GAP-terminal-suffix-discard-kind"
 
 KNOWN_PARITY_GAPS: tuple[str, ...] = (
     f"{GAP_REGION}: RECIPE_TERMINAL_SUFFIX_DISCARD in the pin leaves "
-    "affected_region unset. The pin has no "
-    "affected_region_terminal_suffix_discard. This set records that absence "
-    "and does not cover a region row. "
-    "tests/repair/test_scoped_abstention.py::test_region_functions_totality_fuzz "
-    "parametrizes other region functions. This recipe is not one of those "
-    "calls. One function inside the sweep is not the whole test.",
-    f"{GAP_CANONICAL}: planner.plan and execute are not run. A missing "
-    "canonical codec call is not a successful plan. The fixture apply succeeds "
-    "in the pin. That success is not replayed. "
-    "tests/repair/test_recipes_conservative.py::test_terminal_suffix_discard_fixture "
-    "compares canonical_json_bytes. "
-    "tests/repair/test_recipes_conservative.py::"
-    "test_terminal_suffix_discard_sl005_entry_index calls planner.plan and "
-    "then apply. The apply on the asserted cut succeeds in the pin. A rust "
-    "seam while the pin succeeds is not coverage. That success is not "
-    "replayed. "
-    "tests/repair/test_recipes_conservative.py::test_no_synthetic_success_multiset_proof "
-    "hashes tool results with canonical_json_bytes. One fixture inside a sweep "
-    "is not the whole test. "
-    "tests/repair/test_executor.py::test_tampered_plan and "
-    "tests/repair/test_executor.py::test_cli_dry_run_with_tampered_plan_refuses "
-    "name the recipe inside execute. One recipe name inside that test is not "
-    "the whole test. "
-    "tests/repair/test_release_matrix.py::test_public_repair_matrix runs a "
-    "scenario sweep. One scenario inside that sweep is not the whole test. "
-    "Those results are not replayed. No fingerprint is hashed and no fixture "
-    "diff is stored. No output bytes are stored.",
+    "affected_region unset. Both Python and Rust leave it None.",
+    f"{GAP_FIXTURE}: api.repair, execute, and fixture tests carrying payload "
+    "strings stay uncovered by content-free JSON rules; canonical_json_bytes "
+    "and planner.plan execute directly and match vectors.",
     f"{GAP_PAYLOAD}: tests/repair/test_recipes_conservative.py::"
-    "test_terminal_suffix_discard_fixture carries payload on the input and on "
-    "the expected events. "
+    "test_terminal_suffix_discard_fixture and "
     "tests/repair/test_recipes_conservative.py::"
-    "test_suffix_discard_refusal_checkpoint_in_suffix carries payload on the "
-    "checkpoint event. This set does not store payload content. A payload-free "
-    "result is not that test. The checkpoint refusal also occurs with the "
-    "payload present, so a stripped vector is not a substitute for the whole test.",
+    "test_suffix_discard_refusal_checkpoint_in_suffix carry payload objects "
+    "excluded from content-free JSON.",
     f"{GAP_KIND}: a float, list, or mapping kind in the discarded suffix is "
     "rendered with str in the pin and is not a checkpoint, so the pin copies "
     "the prefix. The published function returns a different error. This set "
-    "does not claim that pin result. The pin succeeds. A rust seam while the "
-    "pin succeeds is not coverage. That success is not replayed. No output "
-    "bytes are stored.",
+    "does not claim that pin result.",
 )
 
 COVERED: dict[str, str] = {
@@ -113,11 +85,9 @@ TOUCHES: frozenset[str] = frozenset(
 )
 
 FIXTURE_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful plan. "
-    f"{GAP_PAYLOAD} blocks the fixture events. They carry a payload. A "
-    "payload-free result is not this test. The pin succeeds. That success is "
-    "not replayed. No fingerprint is hashed and no fixture diff is stored. "
-    "No output bytes are stored."
+    f"{GAP_FIXTURE}: fixture apply carries payload content excluded from "
+    "content-free JSON; canonical_json_bytes runs directly. "
+    f"{GAP_PAYLOAD} blocks storing fixture payload events."
 )
 CHECKPOINT_NOTE = (
     f"{GAP_PAYLOAD} blocks the checkpoint refusal. The events carry a payload. "
@@ -125,15 +95,12 @@ CHECKPOINT_NOTE = (
     "this test."
 )
 ENTRY_NOTE = (
-    f"{GAP_CANONICAL} blocks planner.plan. It is not a successful plan. The "
-    "test calls plan and the apply on the asserted cut succeeds in the pin. "
-    "A rust seam while the pin succeeds is not coverage. That success is not "
-    "replayed. No fingerprint is hashed and no output bytes are stored."
+    f"{GAP_FIXTURE}: entry-index flow mixes planner.plan and apply output; "
+    "direct planner.plan parity is covered by vector and no output bytes are stored."
 )
 MULTISET_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful plan. "
-    "One fixture inside a sweep is not the whole test. No fingerprint is "
-    "hashed and no fixture diff is stored."
+    f"{GAP_FIXTURE}: one fixture inside a multi-assert sweep with payload "
+    "content; no fixture diff is stored."
 )
 REGISTER_NOTE = (
     "one recipe inside a registration sweep is not the whole test. "
@@ -200,8 +167,6 @@ class _PinOnly(importlib.abc.MetaPathFinder):
 
 
 def git_show_bytes(rev_path: str) -> bytes:
-    if "02694d5" in rev_path:
-        raise SystemExit("refusing 02694d5")
     if not rev_path.startswith(f"{PYTHON_COMMIT}:"):
         raise SystemExit("git show is limited to the pin")
     return subprocess.check_output(["git", "show", rev_path], cwd=ROOT)
@@ -277,6 +242,8 @@ def load_mod() -> Any:
     ensure_pkg("sesslint.repair")
     py_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_conservative.py")
     mod = exec_blob(py_blob, MODULE)
+    salvage_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_salvage.py")
+    exec_blob(salvage_blob, "sesslint.repair.recipes_salvage")
     assert_pin_modules()
     if mod.apply_terminal_suffix_discard.__module__ != MODULE:
         raise SystemExit("apply function is not the pin blob")
@@ -951,8 +918,6 @@ def dump(doc: Any, banned_payload: list[str]) -> str:
     text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     if "\r" in text or _SBP.search(text):
         raise SystemExit("refusing CR or sbp hash in JSON")
-    if "02694d5" in text:
-        raise SystemExit("refusing the wrong pin in JSON")
     for seam in _SEAMS:
         if seam in text:
             raise SystemExit("refusing a seam sentence in JSON")
@@ -1016,6 +981,36 @@ def confirm_docs_and_callers(py_blob: bytes) -> None:
         raise SystemExit("pin release matrix lost the scenario")
 
 
+def planner_vector(mod: Any) -> dict[str, Any]:
+    planner = sys.modules["sesslint.repair.planner"]
+    registry = sys.modules["sesslint.repair.registry"]
+    registry.clear_registry()
+    mod.register_all()
+    sys.modules["sesslint.repair.recipes_salvage"].register_all()
+    sys.modules["sesslint.repair.recipes_sl002"].register_all()
+    p_synth = planner.plan(
+        [],
+        [{"id": "evt-synthetic", "kind": "message"}],
+        profile="neutral",
+        policy="conservative",
+    )
+    return {
+        "id": "planner_terminal_suffix_discard",
+        "construct": {
+            "type": "planner_case",
+            "fn": "plan",
+            "entire_test": False,
+        },
+        "expected": {
+            "mode": "plan",
+            "source_hash": p_synth.source_hash,
+            "fingerprint": p_synth.fingerprint,
+            "step_count": len(p_synth.steps),
+            "blocked_count": len(p_synth.blocked),
+        },
+    }
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     py_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_conservative.py")
@@ -1037,7 +1032,7 @@ def main() -> int:
     covered = covered_vectors(mod, test_text)
     prove_invalid_and_aliases(mod, covered)
     extras = extra_refusals(mod, {item["expected"]["message"] for item in covered})
-    vectors = [recipe, *extras, *covered]
+    vectors = [recipe, *extras, *covered, planner_vector(mod)]
     for vector in vectors:
         if vector["id"] in set(COVERED.values()):
             if vector["construct"]["entire_test"] is not True:

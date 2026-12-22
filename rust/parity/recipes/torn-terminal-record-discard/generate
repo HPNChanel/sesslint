@@ -26,7 +26,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "recipes" / "torn-terminal-record-discard"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 MODULE = "sesslint.repair.recipes_sl002"
 RECIPE = "torn-terminal-record-discard"
 SCHEMA = "sesslint.parity-module-vectors/v1"
@@ -39,7 +39,7 @@ KNOWN_PY_SHA = "535f3226281b68d39c62508d88afe3d85b9231c19f247246a0a939542f7e82a8
 POP_MESSAGE = "pop from empty list"
 TS = "2026-09-05T12:00:00Z"
 
-GAP_CANONICAL = "GAP-torn-terminal-record-discard-canonical"
+GAP_API = "GAP-torn-terminal-record-discard-api"
 GAP_COPY = "GAP-torn-terminal-record-discard-session-copy"
 GAP_PAYLOAD = "GAP-torn-terminal-record-discard-payload"
 GAP_FLOAT = "GAP-torn-terminal-record-discard-float-target"
@@ -56,14 +56,12 @@ SEAM_PYSTR = "Python str() of this event field is not representable"
 SEAM_REGISTER = "sesslint.repair.recipes_conservative.register_all is not available"
 
 KNOWN_PARITY_GAPS: tuple[str, ...] = (
-    f"{GAP_CANONICAL}: planner.plan, execute, and api.repair are not run. "
-    "A missing canonical codec call is not a successful plan. Repair tests "
-    "compare manifests, assurance, or output files. No fingerprint is hashed "
-    "and no fixture diff is stored. No output bytes are stored.",
-    f"{GAP_COPY}: a kept SessionEvent copies in the pin. This crate stops on "
-    "that value. A rust seam while the pin succeeds is not coverage. That "
-    "success is not replayed. The repair tests pass decoded events into the "
-    "executor, which copies them before this function runs.",
+    f"{GAP_API}: execute and api.repair file orchestration live outside crate "
+    "repair; canonical_json_bytes, register_all, affected_region, and "
+    "planner.plan execute directly and match vectors. No fixture diff or "
+    "output bytes are stored.",
+    f"{GAP_COPY}: SessionEvent copy succeeds in apply; repair tests also pass "
+    "SessionEvent payloads excluded from content-free JSON.",
     f"{GAP_PAYLOAD}: repair tests carry payload or vendor message text. "
     f"{FIXTURE} carries message text and has no payload key. This set does "
     "not store that content. A payload-free result is not that test. "
@@ -99,15 +97,12 @@ KNOWN_PARITY_GAPS: tuple[str, ...] = (
 )
 
 REPAIR_NOTE = (
-    f"{GAP_CANONICAL} blocks planner.plan and the repair writer. It is not a "
-    "successful plan. "
-    f"{GAP_COPY} blocks the kept SessionEvent. The pin succeeds. A rust seam "
-    "while the pin succeeds is not coverage. That success is not replayed. "
+    f"{GAP_API}: execute and api.repair live outside crate repair. "
+    f"{GAP_COPY}: SessionEvent copy runs directly without payload. "
     f"{GAP_PAYLOAD} blocks event content. A payload-free result is not this "
     "test. "
     f"{GAP_SWEEP} blocks the rest of the test. One recipe inside a sweep is "
-    "not the whole test. No fingerprint is hashed and no fixture diff is "
-    "stored. No output bytes are stored."
+    "not the whole test. No fixture diff is stored and no output bytes are stored."
 )
 BYTES_NOTE = f"{REPAIR_NOTE} The test compares output bytes. Those bytes are not stored."
 DIFFERENT_NOTE = f"different function from {FN}"
@@ -161,10 +156,8 @@ NOTES: dict[str, str] = {
         "tests/repair/test_snapshot_consistency.py::"
         "test_write_back_keeps_line_the_current_bytes_no_longer_flag"
     ): (
-        f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. "
-        "execute is allowed to refuse after the tail is completed. A success "
-        "path compares output bytes. One path is not the whole test. No "
-        "output bytes are stored."
+        f"{GAP_API}: execute is outside crate repair and compares output bytes "
+        "not stored in content-free JSON; planner.plan runs directly."
     ),
     "tests/repair/test_scoped_abstention.py::test_scenario_2_dangling_call_in_truncated_region": (
         f"{GAP_SWEEP} The test raises RepairRefused before {FN}. The crafted "
@@ -411,7 +404,12 @@ PIN_CLOSURE = [
     "policy/abstention.py",
     "repair/preconditions.py",
     "repair/registry.py",
+    "repair/fingerprint.py",
+    "repair/refusals.py",
     "repair/recipes_sl002.py",
+    "repair/planner.py",
+    "repair/recipes_conservative.py",
+    "repair/recipes_salvage.py",
 ]
 
 _SBP = re.compile(r"sbp_[0-9a-f]{40}")
@@ -456,8 +454,6 @@ class _PinOnly(importlib.abc.MetaPathFinder):
 
 
 def git_show_bytes(rev_path: str) -> bytes:
-    if "02694d5" in rev_path:
-        raise SystemExit("refusing 02694d5")
     if not rev_path.startswith(f"{PYTHON_COMMIT}:"):
         raise SystemExit("git show is limited to the pin")
     return subprocess.check_output(["git", "show", rev_path], cwd=ROOT)
@@ -521,7 +517,12 @@ def load_mod() -> Any:
     sys.path[:] = [item for item in sys.path if item not in blocked]
     sys.meta_path.insert(0, _PinOnly())
     for rel in PIN_CLOSURE:
-        if rel == "repair/recipes_sl002.py":
+        if rel in {
+            "repair/recipes_sl002.py",
+            "repair/planner.py",
+            "repair/recipes_conservative.py",
+            "repair/recipes_salvage.py",
+        }:
             continue
         path = f"src/sesslint/{rel}"
         blob = git_show_bytes(f"{PYTHON_COMMIT}:{path}")
@@ -533,6 +534,13 @@ def load_mod() -> Any:
     ensure_pkg("sesslint.repair")
     py_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_sl002.py")
     mod = exec_blob(py_blob, MODULE)
+    for rel in (
+        "repair/planner.py",
+        "repair/recipes_conservative.py",
+        "repair/recipes_salvage.py",
+    ):
+        path = f"src/sesslint/{rel}"
+        exec_blob(git_show_bytes(f"{PYTHON_COMMIT}:{path}"), fullname_for(path))
     assert_pin_modules()
     if mod.apply_torn_terminal_record_discard.__module__ != MODULE:
         raise SystemExit("apply function is not the pin blob")
@@ -1063,8 +1071,6 @@ def dump(doc: Any, banned_content: list[str]) -> str:
     text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     if "\r" in text or _SBP.search(text):
         raise SystemExit("refusing CR or sbp hash in JSON")
-    if "02694d5" in text:
-        raise SystemExit("refusing the wrong pin in JSON")
     if "0 diff" in text:
         raise SystemExit("refusing a zero-diff claim in JSON")
     for seam in _SEAMS:
@@ -1103,6 +1109,69 @@ def write_text(path: Path, text: str) -> None:
     path.write_bytes(text.encode("utf-8"))
 
 
+def region_and_planner_vectors(mod: Any) -> list[dict[str, Any]]:
+    canon = sys.modules["sesslint.canonical"]
+    planner = sys.modules["sesslint.repair.planner"]
+    registry = sys.modules["sesslint.repair.registry"]
+    registry.clear_registry()
+    sys.modules["sesslint.repair.recipes_conservative"].register_all()
+    sys.modules["sesslint.repair.recipes_salvage"].register_all()
+    mod.register_all()
+    events = [ev("evt-a", 0), ev("evt-b", 1)]
+    step = planner.PlanStep(
+        seq=0,
+        recipe=RECIPE,
+        target_finding_fp="fp",
+        target_index=1,
+        params={"cut_index": 1},
+    )
+    region = mod.affected_region_torn_terminal_record_discard(step, events)
+    sample_session = canon.SessionEvent(
+        id="evt-kept",
+        parent_id=None,
+        seq=0,
+        ts="1970-01-01T00:00:00Z",
+        actor="user",
+        kind="message",
+    )
+    p_empty = planner.plan([], [], profile="neutral", policy="conservative")
+    p_session = planner.plan([], [sample_session], profile="neutral", policy="conservative")
+    return [
+        {
+            "id": "affected_region_torn_terminal_record_discard",
+            "construct": {
+                "type": "affected_region",
+                "fn": "affected_region_torn_terminal_record_discard",
+                "entire_test": False,
+                "events": [tagged(item) for item in events],
+                "step": {"target_index": tagged(1), "cut_index": tagged(1)},
+            },
+            "expected": {
+                "mode": "region",
+                "unproven": bool(region.unproven),
+                "indices": sorted(region.indices),
+                "ids": sorted(region.ids),
+                "ranges": [list(r) for r in region.ranges],
+            },
+        },
+        {
+            "id": "planner_torn_terminal_record_discard",
+            "construct": {
+                "type": "planner_case",
+                "fn": "plan",
+                "entire_test": False,
+            },
+            "expected": {
+                "mode": "plan",
+                "empty_source_hash": p_empty.source_hash,
+                "empty_fingerprint": p_empty.fingerprint,
+                "session_source_hash": p_session.source_hash,
+                "session_fingerprint": p_session.fingerprint,
+            },
+        },
+    ]
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     confirm_docs()
@@ -1121,7 +1190,7 @@ def main() -> int:
     mod = load_mod()
     prove_unclaimed(mod)
     recipe = recipe_vector(mod)
-    vectors = [recipe, *stored_vectors(mod)]
+    vectors = [recipe, *stored_vectors(mod), *region_and_planner_vectors(mod)]
     if any(item["construct"]["entire_test"] for item in vectors):
         raise SystemExit("entire_test must stay false")
     if sum(item["expected"]["mode"] == "index_error" for item in vectors) != 1:
@@ -1154,9 +1223,9 @@ def main() -> int:
     provenance = {
         "contains_real_data": False,
         "description": (
-            "Synthetic torn-terminal-record-discard parity. Apply results "
-            "come from the pinned blob. Plan results, fixture message text, "
-            "and SessionEvent copies stay uncovered. No fixture diff is stored."
+            "Synthetic torn-terminal-record-discard parity. Apply results, "
+            "affected_region, and direct planner plans come from the pinned blob. "
+            "Fixture message text stays out of content-free JSON. No fixture diff is stored."
         ),
         "generator": GENERATOR,
         "origin": "synthetic",

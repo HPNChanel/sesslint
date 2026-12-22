@@ -3,9 +3,9 @@
   "module": "sesslint.repair.executor",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "executor_py_sha256": "e9e9237352cd2937c346f6c8cb6334596cb792d89ace44c1cfa3791cdb863a7b",
-  "executor_rs_sha256": "11707f597dcb50abb8d94d0e20444fe54018f6988ca89755612d4f9c5ac2d30b",
+  "executor_rs_sha256": "d08ce92a6f7ba5c25eecb03bf53d8ab35cd3226f080b62fe29ba74f47d6628fb",
   "known_parity_gaps": [
-    "GAP-repair-executor-import-stops: execute after the step cap, load_session_source for an existing file, and load_source_for_format import sesslint.adapters.load. Rust stops at compute_plan_fingerprint, snapshot_input, or is_vendor_format seams."
+    "GAP-repair-executor-downstream-io: snapshot_input, is_vendor_format, and compute_plan_fingerprint seams are closed; canonical stream event iteration stops at sesslint.io.iter_events (downstream scan crate) and partial header schema check order follows model::canonical::parse_session_header."
   ],
   "vectors": [
     {
@@ -143,8 +143,9 @@
       },
       "expected": {
         "pin_continues": true,
+        "pin_error_type": "SchemaError",
         "rust_assertion": {
-          "mode": "snapshot_input_unavailable"
+          "mode": "read_header_ran"
         }
       }
     },
@@ -157,9 +158,41 @@
       },
       "expected": {
         "pin_imports_adapters": true,
+        "pin_error_type": "SchemaError",
         "rust_assertion": {
-          "mode": "is_vendor_format_unavailable"
+          "mode": "read_header_ran"
         }
+      }
+    },
+    {
+      "id": "load_session_valid_header_iter_events",
+      "construct": {
+        "type": "load_session_valid_header_iter_events_gap",
+        "fixture": "session_valid_header.jsonl"
+      },
+      "expected": {
+        "pin_session_id": "s1",
+        "pin_event_count": 0,
+        "rust_assertion": {
+          "mode": "iter_events_unavailable"
+        }
+      }
+    },
+    {
+      "id": "load_source_for_format_codex_rollout",
+      "construct": {
+        "type": "load_source_for_format_codex_ok",
+        "fixture": "codex_valid.jsonl",
+        "format": "codex-rollout"
+      },
+      "expected": {
+        "mode": "comparable",
+        "header_none": true,
+        "event_ids": [
+          "codex-s1",
+          "resp-1"
+        ],
+        "finding_count": 0
       }
     },
     {
@@ -177,10 +210,9 @@
         "type": "execute_fingerprint_gap"
       },
       "expected": {
+        "mode": "comparable",
         "pin_exception": "PlanTampered",
-        "rust_assertion": {
-          "mode": "fingerprint_unavailable"
-        }
+        "message": "Plan fingerprint mismatch: declared 'deadbeef', recomputed '149480ac1d73454c9877976d1541391b5e5a92d22f8791b54c02871b7b92121d'"
       }
     },
     {

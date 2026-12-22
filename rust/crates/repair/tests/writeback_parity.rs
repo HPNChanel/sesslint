@@ -1,18 +1,16 @@
 //! Parity for `sesslint.repair.writeback` (`emit_vendor_bytes`) against pinned Python vectors.
 
-use model::canonical::CANONICAL_JSON_BYTES_UNAVAILABLE;
-use repair::planner::HASHLIB_SHA256_UNAVAILABLE;
 use repair::writeback::{
-    emit_vendor_bytes, RecordHash, SourceLine, WritebackError, WritebackEvent,
+    emit_vendor_bytes, ProjectionSummary, RecordHash, SourceLine, WritebackError, WritebackEvent,
 };
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/repair.writeback/vectors.json";
-const EXPECTED_VECTOR_COUNT: usize = 9;
+const EXPECTED_VECTOR_COUNT: usize = 11;
 const EXPECTED_VECTORS_SHA256: &str =
-    "89923f14150bed3631f9eb9b7e5f46ee02a529dffde68bb3b60db214499be80a";
+    "f49e929f06db4423a1109e975daf8134e736cb3a2a6e79856cd358b9b0f11ecc";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -33,16 +31,9 @@ fn writeback_module_parity_vectors() {
     let normalized = raw.replace("\r\n", "\n");
     let digest = sha256_hex(normalized.as_bytes());
     assert!(
-        normalized.contains("GAP-writeback-hashlib"),
-        "vectors must record the hashlib gap"
-    );
-    assert!(
-        normalized.contains("GAP-writeback-canonical-record-hash"),
-        "vectors must record the canonical record-hash gap"
-    );
-    assert!(
-        normalized.contains("GAP-writeback-r3-with-record-hash"),
-        "vectors must record the late-line R3 gap"
+        !normalized.contains("GAP-writeback-hashlib")
+            && !normalized.contains("GAP-writeback-canonical-record-hash"),
+        "closed writeback seam gaps must not remain in vectors"
     );
     assert_eq!(
         digest, EXPECTED_VECTORS_SHA256,
@@ -106,21 +97,57 @@ fn assert_emit_vendor_bytes(case: &VectorCase) {
         events_from_json(array_field(&case.construct, "output_events").expect("output_events"));
     let format = string_field(&case.construct, "emit_format").expect("emit_format");
     let drop_lines = drop_lines_from_construct(&case.construct);
-    let err = emit_vendor_bytes(
+    let mode = string_field(&case.expected, "mode").expect("mode");
+    assert_eq!(mode, "comparable", "{}", case.id);
+    match emit_vendor_bytes(
         &source,
         &source_events,
         &output_events,
         &format,
         drop_lines.as_ref(),
-    )
-    .expect_err(&case.id);
-
-    let mode = string_field(&case.expected, "mode").expect("mode");
-    match mode.as_str() {
-        "comparable" => assert_comparable_refusal(case, &err),
-        "rust_seam" => assert_rust_seam(case, &err),
-        other => panic!("unknown expected mode {other} in {}", case.id),
+    ) {
+        Ok((emitted, summary)) => assert_comparable_success(case, &emitted, &summary),
+        Err(err) => assert_comparable_refusal(case, &err),
     }
+}
+
+fn number_field_u64(obj: &[(String, JsonValue)], key: &str) -> u64 {
+    match lookup(obj, key) {
+        Some(JsonValue::Number(raw)) => raw.parse::<u64>().expect("u64 number"),
+        other => panic!("expected number for {key}, got {other:?}"),
+    }
+}
+
+fn assert_comparable_success(case: &VectorCase, emitted: &[u8], summary: &ProjectionSummary) {
+    let pin = object_field(&case.expected, "pin").expect("pin");
+    let pin_mode = string_field(pin, "mode").expect("pin mode");
+    assert_eq!(pin_mode, "success", "{}", case.id);
+    let want_bytes = decode_b64(&string_field(pin, "emitted_b64").expect("emitted_b64"));
+    assert_eq!(emitted, want_bytes.as_slice(), "emitted bytes {}", case.id);
+    assert_eq!(
+        summary.retained_lines(),
+        number_field_u64(pin, "retained_lines"),
+        "retained_lines {}",
+        case.id
+    );
+    assert_eq!(
+        summary.dropped_lines(),
+        number_field_u64(pin, "dropped_lines"),
+        "dropped_lines {}",
+        case.id
+    );
+    assert_eq!(
+        summary.emitted_sha256(),
+        string_field(pin, "emitted_sha256").expect("emitted_sha256"),
+        "emitted_sha256 {}",
+        case.id
+    );
+    assert_eq!(
+        summary.emit_format(),
+        string_field(pin, "emit_format").expect("emit_format"),
+        "emit_format {}",
+        case.id
+    );
 }
 
 fn assert_comparable_refusal(case: &VectorCase, err: &WritebackError) {
@@ -128,7 +155,7 @@ fn assert_comparable_refusal(case: &VectorCase, err: &WritebackError) {
     let want_reason = string_field(&case.expected, "reason").expect("reason");
     let refused = err
         .refusal()
-        .unwrap_or_else(|| panic!("{} expected refusal", case.id));
+        .unwrap_or_else(|| panic!("{} expected refusal, got {err}", case.id));
     assert_eq!(refused.message(), want_msg, "{}", case.id);
     assert_eq!(refused.reason(), want_reason, "{}", case.id);
     assert_eq!(err.to_string(), want_msg, "{}", case.id);
@@ -141,44 +168,6 @@ fn assert_comparable_refusal(case: &VectorCase, err: &WritebackError) {
     let pin_reason = string_field(pin, "reason").expect("pin reason");
     assert_eq!(pin_reason, want_reason, "{}", case.id);
     assert_ne!(pin_reason, err.to_string(), "{}", case.id);
-}
-
-fn assert_rust_seam(case: &VectorCase, err: &WritebackError) {
-    let seam = string_field(&case.expected, "seam").expect("seam");
-    assert_eq!(err.to_string(), seam, "{}", case.id);
-    assert!(
-        err.refusal().is_none(),
-        "{} refusal must be absent",
-        case.id
-    );
-    match seam.as_str() {
-        HASHLIB_SHA256_UNAVAILABLE => {
-            assert!(
-                matches!(err, WritebackError::Hashlib),
-                "{} expected Hashlib",
-                case.id
-            );
-        }
-        CANONICAL_JSON_BYTES_UNAVAILABLE => {
-            assert!(
-                matches!(err, WritebackError::Canonical(_)),
-                "{} expected Canonical",
-                case.id
-            );
-        }
-        other => panic!("unknown seam {other} in {}", case.id),
-    }
-    let pin = object_field(&case.expected, "pin").expect("pin");
-    let pin_mode = string_field(pin, "mode").expect("pin mode");
-    assert_eq!(pin_mode, "success", "{}", case.id);
-    let pin_digest = string_field(pin, "emitted_sha256").expect("pin emitted_sha256");
-    assert!(
-        !pin_digest.is_empty() && pin_digest.len() == 64,
-        "{} pin digest shape",
-        case.id
-    );
-    assert_ne!(pin_digest, seam, "{}", case.id);
-    assert_ne!(pin_digest, err.to_string(), "{}", case.id);
 }
 
 fn drop_lines_from_construct(construct: &[(String, JsonValue)]) -> Option<BTreeSet<i128>> {

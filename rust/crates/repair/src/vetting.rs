@@ -22,24 +22,24 @@
 //! [`Infallible`]. The error is not turned into
 //! [`RepairRefused`](crate::errors::RepairRefused).
 
-use std::convert::Infallible;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
+use codec::canonical_codec::CanonicalError;
 use model::finding::Finding;
 
-use crate::errors::PlanSourceMismatch;
+use crate::codec_bridge::plan_entries_to_ascii_json;
+use crate::errors::{PlanSourceMismatch, RepairRefused};
 use crate::planner::{
     compute_events_source_hash, plan, PlanError, PlanPolicy, PlanProfile, PlanStep, PlanValue,
     RepairPlan, SourceHashError, SourceHashEvent,
 };
 
-/// `json.dumps` is not available in this crate.
+/// `json.dumps` compatibility constant (retained for backwards compatibility).
 pub const JSON_DUMPS_UNAVAILABLE: &str = "json.dumps is not available";
 
-/// `json.dumps` is not available in this crate.
-///
-/// [`Display`](fmt::Display) is exactly [`JSON_DUMPS_UNAVAILABLE`].
+/// Legacy unavailable marker retained for backwards compatibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JsonDumpsUnavailable;
 
@@ -52,12 +52,6 @@ impl fmt::Display for JsonDumpsUnavailable {
 impl Error for JsonDumpsUnavailable {}
 
 /// Failure from [`vet_plan`].
-///
-/// [`Display`](fmt::Display) is the inner message only.
-/// [`Self::SourceHash`] displays the [`SourceHashError`].
-/// [`Self::PlanSourceMismatch`] displays the pin sentence.
-/// [`Self::Plan`] displays the [`PlanError`] and is not
-/// [`RepairRefused`](crate::errors::RepairRefused).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VetPlanError {
     /// [`compute_events_source_hash`] failed. The error is unchanged.
@@ -66,6 +60,10 @@ pub enum VetPlanError {
     PlanSourceMismatch(PlanSourceMismatch),
     /// [`plan`] failed. The error is unchanged.
     Plan(PlanError),
+    /// Supplied plan diverges from what the planner derives now (B20).
+    RepairRefused(RepairRefused),
+    /// Canonical JSON encoding of a step failed.
+    Canonical(CanonicalError),
 }
 
 impl fmt::Display for VetPlanError {
@@ -74,6 +72,8 @@ impl fmt::Display for VetPlanError {
             Self::SourceHash(error) => error.fmt(formatter),
             Self::PlanSourceMismatch(error) => error.fmt(formatter),
             Self::Plan(error) => error.fmt(formatter),
+            Self::RepairRefused(error) => error.fmt(formatter),
+            Self::Canonical(error) => error.fmt(formatter),
         }
     }
 }
@@ -84,6 +84,8 @@ impl Error for VetPlanError {
             Self::SourceHash(error) => Some(error),
             Self::PlanSourceMismatch(error) => Some(error),
             Self::Plan(error) => Some(error),
+            Self::RepairRefused(error) => Some(error),
+            Self::Canonical(error) => Some(error),
         }
     }
 }
@@ -95,25 +97,13 @@ fn step_body_without_seq(step: &PlanStep) -> Vec<(String, PlanValue)> {
         .collect()
 }
 
-/// `body` is the `json.dumps` argument. It is not serialized.
-fn json_dumps_unavailable(body: &[(String, PlanValue)]) -> JsonDumpsUnavailable {
-    debug_assert!(body.iter().all(|(key, _value)| key != "seq"));
-    JsonDumpsUnavailable
-}
-
 /// Python: `_plan_step_identity`.
 ///
-/// Builds the [`PlanStep::to_dict`] entries except `seq`. Python then calls
-/// `json.dumps(body, sort_keys=True, separators=(",", ":"))`. This crate
-/// returns [`JsonDumpsUnavailable`] and does not build that text.
-///
-/// # Errors
-///
-/// Always returns [`JsonDumpsUnavailable`]. Display is
-/// [`JSON_DUMPS_UNAVAILABLE`]. This function does not panic.
-pub fn _plan_step_identity(step: &PlanStep) -> Result<Infallible, JsonDumpsUnavailable> {
+/// Builds [`PlanStep::to_dict`] without `seq` and encodes compact sorted ASCII
+/// JSON (`json.dumps(body, sort_keys=True, separators=(",", ":"))`).
+pub fn _plan_step_identity(step: &PlanStep) -> Result<String, CanonicalError> {
     let body = step_body_without_seq(step);
-    Err(json_dumps_unavailable(&body))
+    plan_entries_to_ascii_json(&body)
 }
 
 /// Python: `vet_plan`.
@@ -141,11 +131,8 @@ pub fn vet_plan(
     source_hash: &str,
     acknowledge_side_effects: bool,
     input_format: &str,
-) -> Result<Infallible, VetPlanError> {
-    let events_hash = match compute_events_source_hash(events) {
-        Ok(hash) => hash,
-        Err(error) => return Err(VetPlanError::SourceHash(error)),
-    };
+) -> Result<(), VetPlanError> {
+    let events_hash = compute_events_source_hash(events).map_err(VetPlanError::SourceHash)?;
     let plan_hash = supplied.source_hash();
     if plan_hash != source_hash && plan_hash != events_hash.as_str() {
         return Err(VetPlanError::PlanSourceMismatch(PlanSourceMismatch::new(
@@ -156,7 +143,7 @@ pub fn vet_plan(
     }
     let profile = PlanProfile::str_value(supplied.profile());
     let policy = PlanPolicy::str_value(supplied.policy());
-    match plan(
+    let expected = plan(
         findings,
         events,
         &profile,
@@ -164,10 +151,35 @@ pub fn vet_plan(
         &policy,
         acknowledge_side_effects,
         Some(input_format),
-    ) {
-        Ok(never) => match never {},
-        Err(error) => Err(VetPlanError::Plan(error)),
+    )
+    .map_err(VetPlanError::Plan)?;
+
+    let mut positions: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (idx, step) in expected.steps().iter().enumerate() {
+        let identity = _plan_step_identity(step).map_err(VetPlanError::Canonical)?;
+        positions.entry(identity).or_default().push(idx);
     }
+    let mut sorted_supplied = supplied.steps().to_vec();
+    sorted_supplied.sort_by_key(PlanStep::seq);
+    let mut previous: Option<usize> = None;
+    for step in &sorted_supplied {
+        let identity = _plan_step_identity(step).map_err(VetPlanError::Canonical)?;
+        let matched = positions.get(&identity).and_then(|indices| {
+            indices
+                .iter()
+                .copied()
+                .find(|&idx| previous.is_none_or(|prev| idx > prev))
+        });
+        let Some(next_idx) = matched else {
+            return Err(VetPlanError::RepairRefused(RepairRefused::new(format!(
+                "Plan step {} (recipe '{}') is not a repair sesslint derives for this source now; export the plan from this exact file (same name and bytes) with this sesslint version",
+                step.seq(),
+                step.recipe()
+            ))));
+        };
+        previous = Some(next_idx);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -183,14 +195,10 @@ mod tests {
     use crate::planner::{
         compute_events_source_hash, plan, Blocked, Loss, PlanError, PlanPolicy, PlanProfile,
         PlanStep, PlanStepFields, PlanValue, RepairPlan, RepairPlanFields, SourceHashError,
-        SourceHashEvent, EMPTY_EVENTS_HASH, HASHLIB_SHA256_UNAVAILABLE, PLAN_VERSION,
-        RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE,
+        SourceHashEvent, EMPTY_EVENTS_HASH, PLAN_VERSION,
     };
 
-    use super::{
-        step_body_without_seq, vet_plan, JsonDumpsUnavailable, VetPlanError, _plan_step_identity,
-        JSON_DUMPS_UNAVAILABLE,
-    };
+    use super::{step_body_without_seq, vet_plan, VetPlanError, _plan_step_identity};
 
     fn is_digest(text: &str) -> bool {
         text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -310,8 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn plan_step_identity_stops_at_json_dumps_without_json_text() {
-        assert_eq!(JSON_DUMPS_UNAVAILABLE, "json.dumps is not available");
+    fn plan_step_identity_omits_seq_and_encodes_canonical_ascii_json() {
         let seq_one = step_at(1, false);
         let seq_other = step_at(99, false);
         let lossy = step_at(41, true);
@@ -338,34 +345,34 @@ mod tests {
             step_body_without_seq(&lossy).len()
         );
 
-        let plain_err = _plan_step_identity(&seq_one).expect_err("plain");
-        let other_err = _plan_step_identity(&seq_other).expect_err("other seq");
-        let lossy_err = _plan_step_identity(&lossy).expect_err("lossy");
-        assert_eq!(plain_err, JsonDumpsUnavailable);
-        assert_eq!(plain_err, other_err);
-        assert_eq!(plain_err, lossy_err);
-        assert_eq!(plain_err.to_string(), "json.dumps is not available");
-        assert!(plain_err
-            .to_string()
-            .bytes()
-            .all(|byte| !byte.is_ascii_digit()));
-        assert!(!plain_err.to_string().contains("synthetic-recipe"));
-        assert!(!plain_err.to_string().contains('{'));
-        assert!(!plain_err.to_string().contains("seq"));
-        assert!(plain_err.source().is_none());
+        let plain_id = _plan_step_identity(&seq_one).expect("plain");
+        let other_id = _plan_step_identity(&seq_other).expect("other seq");
+        let lossy_id = _plan_step_identity(&lossy).expect("lossy");
+        assert_eq!(plain_id, other_id);
+        assert_ne!(plain_id, lossy_id);
+        assert_eq!(
+            plain_id,
+            r#"{"min_policy":"conservative","params":{},"recipe":"synthetic-recipe","recipe_version":"1.0.0","target_finding_fp":"0123456789abcdef","target_index":0}"#
+        );
+        assert_eq!(
+            lossy_id,
+            r#"{"loss":{"discarded-suffix":2},"lossy":true,"min_policy":"conservative","params":{},"recipe":"synthetic-recipe","recipe_version":"1.0.0","target_finding_fp":"0123456789abcdef","target_index":0}"#
+        );
     }
 
     #[test]
     fn events_hash_failure_is_propagated_before_membership() {
+        let _lock = crate::registry::test_registry_lock();
         let rendered = vec![
             SourceHashEvent::Rendered("echo-me".to_owned()),
             SourceHashEvent::Rendered("later-synthetic".to_owned()),
         ];
-        let unrendered = vec![SourceHashEvent::Unrenderable];
+        assert!(compute_events_source_hash(&rendered).is_ok());
         let mapping = vec![SourceHashEvent::Mapping(EventMapping::new(vec![(
             "id".to_owned(),
             EventField::Str("evt-a".to_owned()),
         )]))];
+        assert!(compute_events_source_hash(&mapping).is_ok());
         let session = vec![SourceHashEvent::Session(Box::new(SessionEvent::new(
             "evt-synthetic",
             None,
@@ -374,47 +381,30 @@ mod tests {
             "assistant",
             "message",
         )))];
+        assert!(compute_events_source_hash(&session).is_ok());
+
+        let unrendered = vec![SourceHashEvent::Unrenderable];
         let findings = [marker_finding()];
         let pairs = [
             ("same-synthetic-hash", "same-synthetic-hash"),
             ("plan-synthetic-hash", "caller-synthetic-hash"),
         ];
-        for events in [&rendered, &unrendered, &mapping, &session] {
-            let direct = compute_events_source_hash(events).expect_err("events hash");
-            assert!(!is_digest(&direct.to_string()));
-            for (plan_hash, caller) in pairs {
-                let supplied = supplied_plan(plan_hash, "strict", "conservative");
-                let err = vet(&supplied, &findings, events, caller, true, "canonical");
-                assert_eq!(err, VetPlanError::SourceHash(direct));
-                assert_eq!(err.to_string(), direct.to_string());
-                assert_ne!(
-                    err.to_string(),
-                    RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE
-                );
-                assert!(!err.to_string().starts_with("Plan source_hash mismatch:"));
-                match &direct {
-                    SourceHashError::Hashlib => {
-                        assert_eq!(err.to_string(), HASHLIB_SHA256_UNAVAILABLE);
-                    }
-                    SourceHashError::Unrenderable => {
-                        assert_eq!(err.to_string(), PYTHON_STR_UNREPRESENTABLE);
-                        assert_ne!(err.to_string(), HASHLIB_SHA256_UNAVAILABLE);
-                    }
-                    SourceHashError::Canonical(_) => {
-                        assert_ne!(err.to_string(), HASHLIB_SHA256_UNAVAILABLE);
-                        assert_ne!(err.to_string(), PYTHON_STR_UNREPRESENTABLE);
-                    }
-                }
-                let source = err.source().expect("source");
-                assert_eq!(source.downcast_ref::<SourceHashError>(), Some(&direct));
-                assert!(source.downcast_ref::<PlanError>().is_none());
-                assert!(source.downcast_ref::<PlanSourceMismatch>().is_none());
-            }
+        let direct = compute_events_source_hash(&unrendered).expect_err("unrenderable");
+        for (plan_hash, caller) in pairs {
+            let supplied = supplied_plan(plan_hash, "strict", "conservative");
+            let err = vet(&supplied, &findings, &unrendered, caller, true, "canonical");
+            assert_eq!(err, VetPlanError::SourceHash(direct.clone()));
+            assert_eq!(err.to_string(), PYTHON_STR_UNREPRESENTABLE);
+            let source = err.source().expect("source");
+            assert_eq!(source.downcast_ref::<SourceHashError>(), Some(&direct));
+            assert!(source.downcast_ref::<PlanError>().is_none());
+            assert!(source.downcast_ref::<PlanSourceMismatch>().is_none());
         }
     }
 
     #[test]
     fn mismatch_display_is_the_pin_sentence_and_plan_is_not_called() {
+        let _lock = crate::registry::test_registry_lock();
         let findings = [marker_finding()];
         for (plan_hash, caller) in [
             ("plan-synthetic-hash", "caller-synthetic-hash"),
@@ -436,10 +426,6 @@ mod tests {
             assert_eq!(inner.code(), "PLAN_SOURCE_MISMATCH");
             assert!(!err.to_string().contains("Invalid repair policy"));
             assert!(!err.to_string().contains("events hash ('"));
-            assert_ne!(
-                err.to_string(),
-                RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE
-            );
             let planned = planner_error(&supplied, &findings, &[], true, "not-a-format");
             assert!(matches!(planned, PlanError::Policy(_)));
             assert_eq!(
@@ -454,71 +440,67 @@ mod tests {
     }
 
     #[test]
-    fn matching_caller_hash_propagates_the_planner_error() {
+    fn matching_caller_hash_compares_steps_and_refuses_divergent_plan() {
+        let _lock = crate::registry::test_registry_lock();
         let findings = [marker_finding()];
         let supplied = supplied_plan("caller-synthetic-hash", "strict", "conservative");
-        let err = vet(
+        let err = vet_plan(
             &supplied,
             &findings,
             &[],
             "caller-synthetic-hash",
             true,
             "canonical",
-        );
-        let planned = planner_error(&supplied, &findings, &[], true, "canonical");
-        assert_eq!(planned, PlanError::RegisterAll);
-        assert_eq!(err, VetPlanError::Plan(planned));
-        assert_eq!(
-            err.to_string(),
-            RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE
-        );
-        assert_eq!(
-            err.to_string(),
-            "sesslint.repair.recipes_conservative.register_all is not available"
-        );
-        assert_eq!(
-            err.source().expect("source").downcast_ref::<PlanError>(),
-            Some(&PlanError::RegisterAll)
-        );
+        )
+        .expect_err("step mismatch");
+        assert!(matches!(err, VetPlanError::RepairRefused(_)), "{err:?}");
+        assert!(err
+            .source()
+            .expect("source")
+            .downcast_ref::<RepairRefused>()
+            .is_some());
 
-        let empty = supplied_plan("", "neutral", "conservative");
-        let empty_err = vet(&empty, &findings, &[], "", false, "canonical");
-        assert_eq!(empty_err, VetPlanError::Plan(PlanError::RegisterAll));
-        assert!(!empty_err
-            .to_string()
-            .starts_with("Plan source_hash mismatch:"));
+        let derived = plan(
+            &[],
+            &[],
+            &PlanProfile::str_value("neutral"),
+            None,
+            &PlanPolicy::str_value("conservative"),
+            false,
+            None,
+        )
+        .expect("empty plan");
+        vet_plan(&derived, &[], &[], "caller-mismatch", false, "canonical")
+            .expect("derived plan matches empty events hash");
     }
 
     #[test]
-    fn matching_events_hash_propagates_the_planner_error() {
+    fn matching_events_hash_compares_steps_against_derived_plan() {
+        let _lock = crate::registry::test_registry_lock();
         let findings = [marker_finding()];
         let events_hash = compute_events_source_hash(&[]).expect("empty events");
         assert_eq!(events_hash, EMPTY_EVENTS_HASH);
         let supplied = supplied_plan(&events_hash, "neutral", "salvage");
-        let err = vet(
+        let err = vet_plan(
             &supplied,
             &findings,
             &[],
             "caller-synthetic-hash",
             false,
             "not-a-format",
-        );
-        let planned = planner_error(&supplied, &findings, &[], false, "not-a-format");
-        assert_eq!(planned, PlanError::RegisterAll);
-        assert_eq!(err, VetPlanError::Plan(planned));
-        assert_ne!(
-            supplied.source_hash(),
-            "caller-synthetic-hash",
-            "events hash is the only match"
-        );
+        )
+        .expect_err("forged step refused");
+        assert!(matches!(err, VetPlanError::RepairRefused(_)), "{err:?}");
 
         let both = supplied_plan(EMPTY_EVENTS_HASH, "neutral", "conservative");
-        let both_err = vet(&both, &findings, &[], EMPTY_EVENTS_HASH, true, "canonical");
-        assert_eq!(both_err, VetPlanError::Plan(PlanError::RegisterAll));
+        let both_err = vet_plan(&both, &findings, &[], EMPTY_EVENTS_HASH, true, "canonical")
+            .expect_err("forged step refused");
+        assert!(matches!(both_err, VetPlanError::RepairRefused(_)));
     }
 
     #[test]
     fn matching_invalid_policy_is_propagated_and_not_repair_refused() {
+        let _lock = crate::registry::test_registry_lock();
         let findings = [marker_finding()];
         let supplied = supplied_plan("caller-synthetic-hash", "neutral", "nope");
         let err = vet(
@@ -535,10 +517,6 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "Invalid repair policy: 'nope'. Must be 'conservative' or 'salvage'"
-        );
-        assert_ne!(
-            err.to_string(),
-            RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE
         );
         assert!(err
             .source()

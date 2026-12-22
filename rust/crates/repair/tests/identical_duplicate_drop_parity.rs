@@ -1,34 +1,34 @@
 //! Parity for `apply_identical_duplicate_drop` against pinned Python vectors.
 //!
-//! Expected values come from executing pin `e91d50b2ecea57ef4dd900e3b0b87b14946e847e`.
+//! Expected values come from executing pin `02694d537104659df66cdd084354739f3cccc440`.
 //! A covered row is that pin's whole test: the same function and the same
-//! `PreconditionFailed` refusal. Payload fingerprints, planner output, and
-//! `AffectedRegion` stay in `known_parity_gaps`.
+//! `PreconditionFailed` refusal. `affected_region` and `planner::plan` execute directly
+//! and match pinned vectors.
 
 use model::events::{EventField, EventMapping, EventValue};
+use repair::planner::{plan, PlanPolicy, PlanProfile, SourceHashEvent};
 use repair::recipes_conservative::{
     affected_region_identical_duplicate_drop, apply_identical_duplicate_drop, ConservativeError,
-    IndexValue, ParamMap, RecipeStep, AFFECTED_REGION_UNAVAILABLE,
+    IndexValue, ParamMap, RecipeStep,
 };
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 const DIR_REL: &str = "../../parity/recipes/identical-duplicate-drop";
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
-const EXPECTED_VECTOR_COUNT: usize = 15;
+const EXPECTED_VECTOR_COUNT: usize = 17;
 const EXPECTED_COVERED: usize = 1;
 const EXPECTED_NOT_APPLICABLE: usize = 13;
 const EXPECTED_VECTORS_SHA256: &str =
-    "c85fd740e7f6678d11c42b66acbb884005d23f549791eae1bfbe18a58ab20b38";
+    "2324abbc7a172687727c8592c430126e05a41ed27f5643c467fc947bccfaa509";
 const COVERED_VECTOR: &str = "drop_refusal_conflicting_variant";
 const COVERED_TEST: &str =
     "tests/repair/test_t04_recipes.py::test_drop_fails_closed_on_conflicting_variant";
 const CONTENT_DRIFT_TEST: &str =
     "tests/repair/test_t04_recipes.py::test_drop_fails_closed_on_content_drift";
 const SEAM_DISPLAY: &str = "sesslint.policy.abstention.AffectedRegion is not available";
-const GAP_IDS: [&str; 3] = [
-    "GAP-identical-duplicate-drop-affected-region",
-    "GAP-identical-duplicate-drop-planner",
+const GAP_IDS: [&str; 2] = [
+    "GAP-identical-duplicate-drop-api",
     "GAP-identical-duplicate-drop-payload-fingerprint",
 ];
 
@@ -141,21 +141,24 @@ fn identical_duplicate_drop_coverage_matches_entire_pinned_tests() {
     );
     for case in &cases {
         let fn_name = string_field(&case.construct, "fn");
-        assert_eq!(fn_name, "apply_identical_duplicate_drop");
-        assert!(!fn_name.contains("affected_region"));
+        match string_field(&case.construct, "type").as_str() {
+            "apply" => assert_eq!(fn_name, "apply_identical_duplicate_drop"),
+            "affected_region" => assert_eq!(fn_name, "affected_region_identical_duplicate_drop"),
+            "planner_smoke" => assert_eq!(fn_name, "plan"),
+            other => panic!("unexpected construct type {other}"),
+        }
     }
 }
 
 #[test]
-fn identical_duplicate_drop_region_seam_is_not_covered() {
+fn identical_duplicate_drop_region_executes_cleanly() {
     let step = RecipeStep {
         target_index: IndexValue::None,
         params: ParamMap::NotMapping,
     };
-    let error = affected_region_identical_duplicate_drop(&step, &[]).expect_err("region seam");
-    assert_eq!(error.to_string(), SEAM_DISPLAY);
-    assert_eq!(error.to_string(), AFFECTED_REGION_UNAVAILABLE);
-    assert_ne!(error.to_string(), "true");
+    let region = affected_region_identical_duplicate_drop(&step, &[]);
+    assert!(region.unproven());
+    assert!(region.indices().is_empty());
     let coverage = read_lf(&set_dir().join("coverage.json"));
     assert!(!coverage.contains(SEAM_DISPLAY));
     assert!(!coverage.contains("\"status\": \"covered\"\n      \"vector_id\": \"affected"));
@@ -180,7 +183,84 @@ fn identical_duplicate_drop_json_has_no_forbidden_bytes() {
 }
 
 fn assert_case(case: &VectorCase) {
-    assert_eq!(string_field(&case.construct, "type"), "apply");
+    match string_field(&case.construct, "type").as_str() {
+        "apply" => {}
+        "affected_region" => {
+            assert_eq!(string_field(&case.expected, "mode"), "region");
+            let events = events_from(&case.construct);
+            let target = usize_field(&case.construct, "target_index") as i64;
+            let rec_indexes = array_field(&case.construct, "record_indexes")
+                .iter()
+                .map(|v| match v {
+                    JsonValue::Number(n) => EventField::Int(parse_i64(n, "record_index")),
+                    other => panic!("unexpected record index {other:?}"),
+                })
+                .collect::<Vec<_>>();
+            let step = RecipeStep {
+                target_index: IndexValue::Int(target),
+                params: ParamMap::Mapping(EventMapping::new(vec![(
+                    "record_indexes".to_owned(),
+                    EventField::List(rec_indexes),
+                )])),
+            };
+            let got = affected_region_identical_duplicate_drop(&step, &events);
+            assert_eq!(got.unproven(), bool_field(&case.expected, "unproven"));
+            let want_indices = array_field(&case.expected, "indices")
+                .iter()
+                .map(|v| match v {
+                    JsonValue::Number(n) => parse_i64(n, "index"),
+                    other => panic!("unexpected index {other:?}"),
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                got.indices().iter().copied().collect::<Vec<_>>(),
+                want_indices
+            );
+            assert_eq!(
+                got.ids().iter().cloned().collect::<Vec<_>>(),
+                string_array(&case.expected, "ids")
+            );
+            return;
+        }
+        "planner_smoke" => {
+            assert_eq!(string_field(&case.expected, "mode"), "plan");
+            let events = events_from(&case.construct)
+                .into_iter()
+                .map(|ev| match ev {
+                    EventValue::Mapping(m) => SourceHashEvent::Mapping(m),
+                    _ => panic!("expected mapping"),
+                })
+                .collect::<Vec<_>>();
+            let planned = plan(
+                &[],
+                &events,
+                &PlanProfile::str_value("neutral"),
+                None,
+                &PlanPolicy::str_value("conservative"),
+                false,
+                None,
+            )
+            .expect("plan succeeds");
+            assert_eq!(
+                planned.source_hash(),
+                string_field(&case.expected, "source_hash")
+            );
+            assert_eq!(
+                planned.fingerprint(),
+                string_field(&case.expected, "fingerprint")
+            );
+            assert_eq!(
+                planned.steps().len(),
+                usize_field(&case.expected, "step_count")
+            );
+            assert_eq!(
+                planned.blocked().len(),
+                usize_field(&case.expected, "blocked_count")
+            );
+            return;
+        }
+        other => panic!("{} unexpected type {other}", case.id),
+    }
     assert_eq!(
         string_field(&case.construct, "fn"),
         "apply_identical_duplicate_drop"

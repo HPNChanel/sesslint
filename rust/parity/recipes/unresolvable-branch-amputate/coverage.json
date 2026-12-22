@@ -11,14 +11,14 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored."
+      "note": "GAP-unresolvable-branch-amputate-api: fixture plan sweep is outside this recipe vector set. One fixture inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_salvage_opt_in",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks canonical_json_bytes. It is not a successful plan. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
+      "note": "GAP-unresolvable-branch-amputate-api: fixture plan sweep is outside this recipe vector set. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_acknowledgement",
@@ -46,21 +46,21 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks canonical_json_bytes. It is not a successful plan. The test compares fingerprints. No fingerprint is hashed and no fixture diff is stored."
+      "note": "GAP-unresolvable-branch-amputate-api: fixture fingerprint comparison is outside this recipe vector set. The test compares fingerprints. No fixture fingerprint is hashed and no fixture diff is stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_component_too_large",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. GAP-unresolvable-branch-amputate-size blocks planner reason component-too-large. A direct refusal for a component larger than 10000 is not this test. GAP-unresolvable-branch-amputate-payload blocks the constructed events. They carry a payload. A payload-free result is not this test. No fingerprint is hashed."
+      "note": "GAP-unresolvable-branch-amputate-api: fixture component-too-large plan check is outside this recipe vector set. GAP-unresolvable-branch-amputate-size blocks planner reason component-too-large. A direct refusal for a component larger than 10000 is not this test. GAP-unresolvable-branch-amputate-payload blocks the constructed events. They carry a payload. A payload-free result is not this test. No fixture fingerprint is hashed."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_loss_sums",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. The test checks plan loss totals. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
+      "note": "GAP-unresolvable-branch-amputate-api: fixture loss-sum plan check is outside this recipe vector set. The test checks plan loss totals. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_sl203_refusal_beats_salvage",
@@ -74,7 +74,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. The test checks a fingerprint length. The empty-session apply refusal is a different test. No fingerprint is hashed."
+      "note": "GAP-unresolvable-branch-amputate-api: fixture empty-events plan check is outside this recipe vector set. The test checks a fingerprint length. The empty-session apply refusal is a different test. No fixture fingerprint is hashed."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_loss_key_injection_rejected",
@@ -123,28 +123,28 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. GAP-unresolvable-branch-amputate-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-unresolvable-branch-amputate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-unresolvable-branch-amputate-sweep blocks the loss check. A successful amputate that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
+      "note": "GAP-unresolvable-branch-amputate-api: fixture plan-and-apply sweep is outside this recipe vector set. GAP-unresolvable-branch-amputate-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-unresolvable-branch-amputate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-unresolvable-branch-amputate-sweep blocks the loss check. A successful amputate that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_amputate_resolves_index_from_root_id",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. GAP-unresolvable-branch-amputate-root-id blocks the planned int index. A params root_id success is not this test. GAP-unresolvable-branch-amputate-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-unresolvable-branch-amputate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
+      "note": "GAP-unresolvable-branch-amputate-api: fixture root-id plan-and-apply flow is outside this recipe vector set. GAP-unresolvable-branch-amputate-root-id blocks the planned int index. A params root_id success is not this test. GAP-unresolvable-branch-amputate-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-unresolvable-branch-amputate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_dual_policy_plan_merge_attempt",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks canonical_json_bytes. It is not a successful plan. The test compares fingerprints and recomputes one. No fingerprint is hashed and no fixture diff is stored."
+      "note": "GAP-unresolvable-branch-amputate-api: fixture dual-policy plan merge check is outside this recipe vector set. The test compares fingerprints and recomputes one. No fixture fingerprint is hashed and no fixture diff is stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_interacting_multi_fault_session",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. GAP-unresolvable-branch-amputate-sweep blocks two recipes. One recipe inside a sweep is not the whole test. GAP-unresolvable-branch-amputate-payload blocks the constructed events. They carry a payload. A payload-free result is not this test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
+      "note": "GAP-unresolvable-branch-amputate-api: multi-recipe fixture plan is outside this recipe vector set. GAP-unresolvable-branch-amputate-sweep blocks two recipes. One recipe inside a sweep is not the whole test. GAP-unresolvable-branch-amputate-payload blocks the constructed events. They carry a payload. A payload-free result is not this test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_orphan_result_drop_plans_and_applies",

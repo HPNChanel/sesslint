@@ -15,24 +15,16 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 PLANNER_PY_SHA256 = (
     "5021c0148210c8d0311d5c9d8feb62d275c948e8e30a85ce1b9922bf5e8564da"
 )
 PLANNER_RS_SHA256 = (
-    "a41959e3332afab236e95b4866fb57ae5447264963d751bbad2a1e6d9a4b42e1"
+    "d798786e34c3550f3c1d9439fe659e38c345c4bd33886548528293330d5745af"
 )
 MODULE = "sesslint.repair.planner"
 
-KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "GAP-planner-schema-path: get_plan_schema_path and load_plan_schema import "
-    "sesslint._resources.schema_path. Rust displays sesslint._resources.schema_path "
-    "is not available and does not read schemas/sesslint.plan.v1.json.",
-    "GAP-planner-register-all: plan after policy, source_hash, and profile checks "
-    "imports sesslint.repair.recipes_conservative.register_all. Rust displays "
-    "sesslint.repair.recipes_conservative.register_all is not available and does "
-    "not return a RepairPlan on the pin success path.",
-)
+KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = ()
 
 PIN_CLOSURE = [
     "errors.py",
@@ -200,19 +192,52 @@ def run_expected(planner: Any, construct: dict[str, Any]) -> dict[str, Any]:
     if kind == "plan_call":
         policy = construct.get("policy", "conservative")
         profile = construct.get("profile", "neutral")
-        ev_list: list[Any] = []
+        ev_list: list[Any] = [dict(ev) for ev in construct.get("events", [])]
         findings: list[Any] = []
+        if construct.get("findings"):
+            from sesslint.codes import Repairability, Severity  # noqa: WPS433
+            from sesslint.finding import Finding, SourceRef  # noqa: WPS433
+
+            for fspec in construct["findings"]:
+                rep = getattr(Repairability, fspec.get("repairability", "MANUAL"))
+                findings.append(
+                    Finding(
+                        code=fspec["code"],
+                        severity=Severity.ERROR,
+                        repairability=rep,
+                        message="synthetic target marker",
+                        source=SourceRef("<canonical>", None, fspec.get("record_id")),
+                        related_ids=(),
+                        fingerprint=fspec["fingerprint"],
+                        evidence=fspec.get("evidence"),
+                    )
+                )
         kwargs: dict[str, Any] = {"profile": profile, "policy": policy}
         if "source_hash" in construct:
             kwargs["source_hash"] = construct["source_hash"]
-        if construct.get("gap") == "register_all":
+        if construct.get("expect_ok"):
             plan = planner.plan(findings, ev_list, **kwargs)
             snap = plan.to_dict()
             return {
                 "mode": "repair_plan",
                 "version": snap["version"],
+                "source_hash": snap["source_hash"],
                 "step_count": len(snap["steps"]),
+                "steps": [
+                    {"recipe": s["recipe"], "target_finding_fp": s["target_finding_fp"]}
+                    for s in snap["steps"]
+                ],
                 "blocked_count": len(snap["blocked"]),
+                "blocked": [
+                    {
+                        "finding_fp": b["finding_fp"],
+                        "code": b["code"],
+                        "reason": b["reason"],
+                    }
+                    for b in snap["blocked"]
+                ],
+                "total_lost": plan.loss_accounting.total_lost,
+                "fingerprint": snap["fingerprint"],
                 "fingerprint_len": len(snap["fingerprint"]),
                 "profile": snap["profile"],
                 "policy": snap.get("policy"),
@@ -296,7 +321,40 @@ def vector_specs() -> list[dict[str, Any]]:
                 "type": "plan_call",
                 "policy": "conservative",
                 "profile": "neutral",
-                "gap": "register_all",
+                "expect_ok": True,
+            },
+        },
+        {
+            "id": "plan_sl203_refusal_parity",
+            "construct": {
+                "type": "plan_call",
+                "policy": "conservative",
+                "profile": "strict",
+                "findings": [
+                    {"code": "SL203", "record_id": "rec-sl203", "fingerprint": "0123456789abcdef", "repairability": "MANUAL"},
+                    {"code": "SL003", "record_id": "evt-a", "fingerprint": "fedcba9876543210", "repairability": "DETERMINISTIC", "evidence": {"index": 0}},
+                ],
+                "events": [
+                    {"id": "evt-a", "kind": "message", "content_hash": "abc"},
+                    {"id": "evt-a", "kind": "message", "content_hash": "abc"},
+                ],
+                "expect_ok": True,
+            },
+        },
+        {
+            "id": "plan_conservative_collapse_parity",
+            "construct": {
+                "type": "plan_call",
+                "policy": "conservative",
+                "profile": "neutral",
+                "findings": [
+                    {"code": "SL003", "record_id": "evt-a", "fingerprint": "fedcba9876543210", "repairability": "DETERMINISTIC", "evidence": {"index": 0}},
+                ],
+                "events": [
+                    {"id": "evt-a", "kind": "message", "content_hash": "abc"},
+                    {"id": "evt-a", "kind": "message", "content_hash": "abc"},
+                ],
+                "expect_ok": True,
             },
         },
         {

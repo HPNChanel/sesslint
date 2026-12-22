@@ -5,12 +5,10 @@
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipes_conservative_py_sha256": "06c439a569ceb6aebad8bf4afa0c65a3a28c78819e14ecf1df66df11c73620c0",
   "known_parity_gaps": [
-    "GAP-proven-unique-parent-restore-affected-region: affected_region_proven_unique_parent_restore in the pin returns sesslint.policy.abstention.AffectedRegion. This set does not construct that region and does not cover a region row. tests/repair/test_scoped_abstention.py::test_region_functions_totality_fuzz is a multi-function sweep. One function inside the sweep is not the whole test.",
-    "GAP-proven-unique-parent-restore-candidates: once a parent id is ready, the pin calls find_qualifying_parent_candidates. The published function returns a different error. This set does not claim that refusal and does not replay a restored parent. tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_zero_candidates, tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_self_candidate, tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_branch, tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_segment, and tests/repair/test_recipes_conservative.py::test_parent_restore_excludes_successor_candidates are each one apply refusal after that call. tests/repair/test_recipes_conservative.py::test_proven_unique_parent_restore_fixture succeeds on the happy path and then refuses ambiguous candidates. A rust seam while the pin succeeds is not coverage. That success is not replayed. tests/checks/test_sl004_hardened.py::test_adversarial_decoy_prefix_collision, tests/checks/test_sl004_hardened.py::test_adversarial_decoy_cross_branch, tests/checks/test_sl004_hardened.py::test_adversarial_decoy_cross_segment, and tests/checks/test_sl004_hardened.py::test_adversarial_decoy_duplicate_candidates each run a detector, a plan, a precondition, and one apply. One apply inside that test is not the whole test. tests/test_challenger_stress.py::test_forged_step_nonexistent_parent, tests/test_challenger_stress.py::test_forged_step_prefix_collision, tests/test_challenger_stress.py::test_forged_step_cross_branch_candidate, tests/test_challenger_stress.py::test_forged_step_cross_segment_candidate, tests/test_challenger_stress.py::test_forged_step_duplicate_candidate, tests/test_challenger_stress.py::test_forged_step_self_reference, and tests/test_challenger_stress.py::test_forged_step_post_child_candidate_causal_inversion each refuse after the parent id is ready. tests/test_challenger_stress.py::test_events_mutated_in_memory_before_apply is three refusals. One refusal inside a sweep is not the whole test. tests/checks/test_adversarial_confinement_challenge.py::TestCrossLayerCoercionAttacks::test_apply_refuses_cross_branch_tampered_step, test_apply_refuses_cross_segment_tampered_step, test_apply_refuses_prefix_tampered_step, and test_apply_refuses_ambiguous_tampered_step refuse after the parent id is ready. An integer parent id on the event is rendered and then that walk runs. The published function returns a different error.",
-    "GAP-proven-unique-parent-restore-canonical: planner.plan and execute are not run. A missing canonical codec call is not a successful plan. The fixture apply succeeds in the pin. That success is not replayed. tests/repair/test_recipes_conservative.py::test_plan_and_apply_parent_restore_full_flow plans and the apply succeeds. tests/repair/test_scoped_abstention.py::test_scenario_3_unknown_side_effects_on_relink_target plans and executes. tests/repair/test_scoped_abstention.py::test_parent_restore_disjoint_from_intermediate_mutating_tool plans and executes. tests/test_challenger_stress.py::test_multiple_children_sharing_same_parent and tests/test_challenger_stress.py::test_chained_missing_parents_handling plan and apply. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. tests/test_challenger_stress.py::test_forged_step_through_executor_lifecycle and tests/test_challenger_stress.py::test_plan_tampered_detected plan and raise. tests/checks/test_adversarial_confinement_challenge.py::TestCrossLayerCoercionAttacks::test_e2e_executor_fails_closed_on_coercion_attempt executes. Those results are not replayed. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.",
+    "GAP-proven-unique-parent-restore-fixture: api.repair, execute, and fixture tests carrying payload strings stay uncovered by content-free JSON rules; affected_region, find_qualifying_parent_candidates, canonical_json_bytes, and planner.plan execute directly and match vectors.",
     "GAP-proven-unique-parent-restore-render: a float, list, or mapping parent id is rendered with str in the pin and then the candidate walk runs. The published function returns a different error. This set does not claim that pin result.",
     "GAP-proven-unique-parent-restore-payload: tests/repair/test_recipes_conservative.py::test_proven_unique_parent_restore_fixture carries payload on the happy path and on the ambiguous refusal. This set does not store payload content. A payload-free result is not that test.",
-    "GAP-proven-unique-parent-restore-sweep: tests/test_challenger_stress.py::test_forged_step_invalid_target_index checks several invalid indexes. One refusal inside a sweep is not the whole test. tests/test_challenger_stress.py::test_corrupted_params_variations is two missing-parent refusals. One refusal is not the whole test. tests/checks/test_adversarial_confinement_challenge.py::TestCrossLayerCoercionAttacks::test_apply_refuses_out_of_bounds_target_index checks several out-of-range indexes. One index inside a sweep is not the whole test. This set does not mark those tests covered."
+    "GAP-proven-unique-parent-restore-sweep: tests/test_challenger_stress.py::test_forged_step_invalid_target_index, test_corrupted_params_variations, and TestCrossLayerCoercionAttacks::test_apply_refuses_out_of_bounds_target_index run multi-case sweeps outside this single-function vector set."
   ],
   "vectors": [
     {
@@ -1173,6 +1171,674 @@
         "mode": "refusal",
         "error_type": "PreconditionFailed",
         "message": "proven-unique-parent-restore: missing parent_id"
+      }
+    },
+    {
+      "id": "restore_refusal_zero_candidates",
+      "construct": {
+        "type": "apply_refusal",
+        "fn": "apply_proven_unique_parent_restore",
+        "entire_test": true,
+        "assert_count": 1,
+        "events": [
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "e0"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "e1"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "unknown-ghost"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ]
+            ]
+          }
+        ],
+        "step": {
+          "target_index": {
+            "t": "int",
+            "v": 1
+          },
+          "params": {
+            "t": "map",
+            "entries": [
+              [
+                "parent_fingerprint_prefix",
+                {
+                  "t": "str",
+                  "v": "no-such-id"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "mode": "refusal",
+        "error_type": "PreconditionFailed",
+        "message": "proven-unique-parent-restore: zero candidates matching 'no-such-id' (no_full_match)"
+      }
+    },
+    {
+      "id": "restore_refusal_self_candidate",
+      "construct": {
+        "type": "apply_refusal",
+        "fn": "apply_proven_unique_parent_restore",
+        "entire_test": true,
+        "assert_count": 1,
+        "events": [
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "self-loop-1"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "self-loop-"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ]
+            ]
+          }
+        ],
+        "step": {
+          "target_index": {
+            "t": "int",
+            "v": 0
+          },
+          "params": {
+            "t": "map",
+            "entries": [
+              [
+                "parent_fingerprint_prefix",
+                {
+                  "t": "str",
+                  "v": "self-loop-"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "mode": "refusal",
+        "error_type": "PreconditionFailed",
+        "message": "proven-unique-parent-restore: zero candidates matching 'self-loop-' (no_full_match)"
+      }
+    },
+    {
+      "id": "restore_refusal_cross_branch",
+      "construct": {
+        "type": "apply_refusal",
+        "fn": "apply_proven_unique_parent_restore",
+        "entire_test": true,
+        "assert_count": 1,
+        "events": [
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "node-target"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "str",
+                  "v": "branch-a"
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "node-child"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "node-target"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "str",
+                  "v": "branch-b"
+                }
+              ]
+            ]
+          }
+        ],
+        "step": {
+          "target_index": {
+            "t": "int",
+            "v": 1
+          },
+          "params": {
+            "t": "map",
+            "entries": [
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "node-target"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "mode": "refusal",
+        "error_type": "PreconditionFailed",
+        "message": "proven-unique-parent-restore: zero candidates matching 'node-target' (cross_branch)"
+      }
+    },
+    {
+      "id": "restore_refusal_cross_segment",
+      "construct": {
+        "type": "apply_refusal",
+        "fn": "apply_proven_unique_parent_restore",
+        "entire_test": true,
+        "assert_count": 1,
+        "events": [
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "node-target"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "str",
+                  "v": "main"
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "b-1"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "compaction_boundary"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "node-target"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "str",
+                  "v": "main"
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "node-child"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "node-target"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ],
+              [
+                "branch_id",
+                {
+                  "t": "str",
+                  "v": "main"
+                }
+              ]
+            ]
+          }
+        ],
+        "step": {
+          "target_index": {
+            "t": "int",
+            "v": 2
+          },
+          "params": {
+            "t": "map",
+            "entries": [
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "node-target"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "mode": "refusal",
+        "error_type": "PreconditionFailed",
+        "message": "proven-unique-parent-restore: zero candidates matching 'node-target' (cross_segment)"
+      }
+    },
+    {
+      "id": "restore_refusal_excludes_successor",
+      "construct": {
+        "type": "apply_refusal",
+        "fn": "apply_proven_unique_parent_restore",
+        "entire_test": true,
+        "assert_count": 1,
+        "events": [
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "msg-0"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "msg-1"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "prefix-cand"
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "prefix-cand-later"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "str",
+                  "v": "msg-1"
+                }
+              ]
+            ]
+          }
+        ],
+        "step": {
+          "target_index": {
+            "t": "int",
+            "v": 1
+          },
+          "params": {
+            "t": "map",
+            "entries": [
+              [
+                "parent_fingerprint_prefix",
+                {
+                  "t": "str",
+                  "v": "prefix-cand"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "mode": "refusal",
+        "error_type": "PreconditionFailed",
+        "message": "proven-unique-parent-restore: zero candidates matching 'prefix-cand' (no_full_match)"
+      }
+    },
+    {
+      "id": "affected_region_proven_unique_parent_restore",
+      "construct": {
+        "type": "affected_region",
+        "fn": "affected_region_proven_unique_parent_restore",
+        "entire_test": false,
+        "events": [
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-root"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-child"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ],
+              [
+                "parent_id",
+                {
+                  "t": "null"
+                }
+              ]
+            ]
+          }
+        ],
+        "target_index": 1,
+        "parent_id": "evt-root"
+      },
+      "expected": {
+        "mode": "region",
+        "unproven": false,
+        "indices": [
+          0,
+          1
+        ],
+        "ids": [
+          "evt-child",
+          "evt-root"
+        ],
+        "ranges": []
+      }
+    },
+    {
+      "id": "planner_proven_unique_parent_restore",
+      "construct": {
+        "type": "planner_case",
+        "fn": "plan",
+        "entire_test": false
+      },
+      "expected": {
+        "mode": "plan",
+        "source_hash": "913552d946a3abdd537a71f8fb6b13845251d59f94529c2d7aa5b05125c9e73d",
+        "fingerprint": "4a6fbe20bc5eabcc05dc829e1e6255f8510490bbaf2b60a0cc9e23724371ca03",
+        "step_count": 0,
+        "blocked_count": 0
       }
     }
   ]

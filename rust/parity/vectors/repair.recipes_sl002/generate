@@ -15,20 +15,19 @@ from types import SimpleNamespace
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 RECIPES_SL002_PY_SHA256 = (
     "535f3226281b68d39c62508d88afe3d85b9231c19f247246a0a939542f7e82a8"
 )
 RECIPES_SL002_RS_SHA256 = (
-    "9709940eaad4b323f675968b6f7f567793f1bcf88b3de0e86cf8d0628e45387b"
+    "d25ce3b9d503e7961dc49dc2d83564af778f2809c273bc13c571cfd924690d16"
 )
 MODULE = "sesslint.repair.recipes_sl002"
-GAP_AFFECTED_REGION = "GAP-recipes-sl002-affected-region"
+GAP_FLOAT_ID = "GAP-recipes-sl002-float-id"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    f"{GAP_AFFECTED_REGION}: Python affected_region_torn_terminal_record_discard "
-    "returns sesslint.policy.abstention.AffectedRegion. Rust returns "
-    "AffectedRegionUnavailable; parity asserts Rust Display only.",
+    f"{GAP_FLOAT_ID}: model::events::event_id rejects float event ids with PythonFloatStr; "
+    "affected_region_torn_terminal_record_discard fails closed with unproven=True on float ids.",
 )
 
 PIN_CLOSURE = [
@@ -322,9 +321,18 @@ def run_expected(mod: Any, construct: dict[str, Any]) -> dict[str, Any]:
         events = decode_events(construct["events"])
         step = decode_step(construct["step"])
         region = mod.affected_region_torn_terminal_record_discard(step, events)
+        has_float_id = any(
+            isinstance(getattr(ev, "id", ev.get("id") if isinstance(ev, dict) else None), float)
+            for ev in events
+        )
+        if has_float_id:
+            return {
+                "mode": "gap",
+                "gap_id": GAP_FLOAT_ID,
+                "region": region_snapshot(region),
+            }
         return {
-            "mode": "gap",
-            "gap_id": GAP_AFFECTED_REGION,
+            "mode": "comparable",
             "region": region_snapshot(region),
         }
     raise SystemExit(f"unknown construct type {kind}")

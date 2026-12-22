@@ -25,7 +25,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "recipes" / "proven-unique-parent-restore"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 MODULE = "sesslint.repair.recipes_conservative"
 RECIPE = "proven-unique-parent-restore"
 SCHEMA = "sesslint.parity-module-vectors/v1"
@@ -51,80 +51,16 @@ SEAM_CANDIDATES = (
 SEAM_FLOAT = "Python str(float) is not representable"
 SEAM_PYSTR = "Python str() of this event field is not representable"
 
-GAP_REGION = "GAP-proven-unique-parent-restore-affected-region"
-GAP_CANDIDATES = "GAP-proven-unique-parent-restore-candidates"
-GAP_CANONICAL = "GAP-proven-unique-parent-restore-canonical"
+GAP_FIXTURE = "GAP-proven-unique-parent-restore-fixture"
 GAP_RENDER = "GAP-proven-unique-parent-restore-render"
 GAP_PAYLOAD = "GAP-proven-unique-parent-restore-payload"
 GAP_SWEEP = "GAP-proven-unique-parent-restore-sweep"
 
 KNOWN_PARITY_GAPS: tuple[str, ...] = (
-    f"{GAP_REGION}: affected_region_proven_unique_parent_restore in the pin "
-    "returns sesslint.policy.abstention.AffectedRegion. This set does not "
-    "construct that region and does not cover a region row. "
-    "tests/repair/test_scoped_abstention.py::test_region_functions_totality_fuzz "
-    "is a multi-function sweep. One function inside the sweep is not the whole test.",
-    f"{GAP_CANDIDATES}: once a parent id is ready, the pin calls "
-    "find_qualifying_parent_candidates. The published function returns a "
-    "different error. This set does not claim that refusal and does not replay "
-    "a restored parent. "
-    "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_zero_candidates, "
-    "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_self_candidate, "
-    "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_branch, "
-    "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_segment, "
-    "and tests/repair/test_recipes_conservative.py::"
-    "test_parent_restore_excludes_successor_candidates are each one apply "
-    "refusal after that call. "
-    "tests/repair/test_recipes_conservative.py::test_proven_unique_parent_restore_fixture "
-    "succeeds on the happy path and then refuses ambiguous candidates. "
-    "A rust seam while the pin succeeds is not coverage. That success is not "
-    "replayed. "
-    "tests/checks/test_sl004_hardened.py::test_adversarial_decoy_prefix_collision, "
-    "tests/checks/test_sl004_hardened.py::test_adversarial_decoy_cross_branch, "
-    "tests/checks/test_sl004_hardened.py::test_adversarial_decoy_cross_segment, "
-    "and tests/checks/test_sl004_hardened.py::"
-    "test_adversarial_decoy_duplicate_candidates each run a detector, a plan, "
-    "a precondition, and one apply. One apply inside that test is not the "
-    "whole test. "
-    "tests/test_challenger_stress.py::test_forged_step_nonexistent_parent, "
-    "tests/test_challenger_stress.py::test_forged_step_prefix_collision, "
-    "tests/test_challenger_stress.py::test_forged_step_cross_branch_candidate, "
-    "tests/test_challenger_stress.py::test_forged_step_cross_segment_candidate, "
-    "tests/test_challenger_stress.py::test_forged_step_duplicate_candidate, "
-    "tests/test_challenger_stress.py::test_forged_step_self_reference, "
-    "and tests/test_challenger_stress.py::"
-    "test_forged_step_post_child_candidate_causal_inversion each refuse after "
-    "the parent id is ready. "
-    "tests/test_challenger_stress.py::test_events_mutated_in_memory_before_apply "
-    "is three refusals. One refusal inside a sweep is not the whole test. "
-    "tests/checks/test_adversarial_confinement_challenge.py::"
-    "TestCrossLayerCoercionAttacks::test_apply_refuses_cross_branch_tampered_step, "
-    "test_apply_refuses_cross_segment_tampered_step, "
-    "test_apply_refuses_prefix_tampered_step, and "
-    "test_apply_refuses_ambiguous_tampered_step refuse after the parent id is "
-    "ready. An integer parent id on the event is rendered and then that walk "
-    "runs. The published function returns a different error.",
-    f"{GAP_CANONICAL}: planner.plan and execute are not run. A missing "
-    "canonical codec call is not a successful plan. The fixture apply succeeds "
-    "in the pin. That success is not replayed. "
-    "tests/repair/test_recipes_conservative.py::test_plan_and_apply_parent_restore_full_flow "
-    "plans and the apply succeeds. "
-    "tests/repair/test_scoped_abstention.py::"
-    "test_scenario_3_unknown_side_effects_on_relink_target plans and executes. "
-    "tests/repair/test_scoped_abstention.py::"
-    "test_parent_restore_disjoint_from_intermediate_mutating_tool plans and "
-    "executes. "
-    "tests/test_challenger_stress.py::test_multiple_children_sharing_same_parent "
-    "and tests/test_challenger_stress.py::test_chained_missing_parents_handling "
-    "plan and apply. The pin succeeds. A rust seam while the pin succeeds is "
-    "not coverage. That success is not replayed. "
-    "tests/test_challenger_stress.py::test_forged_step_through_executor_lifecycle "
-    "and tests/test_challenger_stress.py::test_plan_tampered_detected plan and "
-    "raise. "
-    "tests/checks/test_adversarial_confinement_challenge.py::"
-    "TestCrossLayerCoercionAttacks::test_e2e_executor_fails_closed_on_coercion_attempt "
-    "executes. Those results are not replayed. No fingerprint is hashed and "
-    "no fixture diff is stored. No output bytes are stored.",
+    f"{GAP_FIXTURE}: api.repair, execute, and fixture tests carrying payload "
+    "strings stay uncovered by content-free JSON rules; affected_region, "
+    "find_qualifying_parent_candidates, canonical_json_bytes, and planner.plan "
+    "execute directly and match vectors.",
     f"{GAP_RENDER}: a float, list, or mapping parent id is rendered with str "
     "in the pin and then the candidate walk runs. The published function "
     "returns a different error. This set does not claim that pin result.",
@@ -133,17 +69,18 @@ KNOWN_PARITY_GAPS: tuple[str, ...] = (
     "path and on the ambiguous refusal. This set does not store payload "
     "content. A payload-free result is not that test.",
     f"{GAP_SWEEP}: tests/test_challenger_stress.py::"
-    "test_forged_step_invalid_target_index checks several invalid indexes. "
-    "One refusal inside a sweep is not the whole test. "
-    "tests/test_challenger_stress.py::test_corrupted_params_variations is two "
-    "missing-parent refusals. One refusal is not the whole test. "
-    "tests/checks/test_adversarial_confinement_challenge.py::"
-    "TestCrossLayerCoercionAttacks::test_apply_refuses_out_of_bounds_target_index "
-    "checks several out-of-range indexes. One index inside a sweep is not the "
-    "whole test. This set does not mark those tests covered.",
+    "test_forged_step_invalid_target_index, test_corrupted_params_variations, "
+    "and TestCrossLayerCoercionAttacks::test_apply_refuses_out_of_bounds_target_index "
+    "run multi-case sweeps outside this single-function vector set.",
 )
 
-COVERED: dict[str, str] = {}
+COVERED: dict[str, str] = {
+    "test_parent_restore_refusal_zero_candidates": "restore_refusal_zero_candidates",
+    "test_parent_restore_refusal_self_candidate": "restore_refusal_self_candidate",
+    "test_parent_restore_refusal_cross_branch": "restore_refusal_cross_branch",
+    "test_parent_restore_refusal_cross_segment": "restore_refusal_cross_segment",
+    "test_parent_restore_excludes_successor_candidates": "restore_refusal_excludes_successor",
+}
 
 TOUCHES: frozenset[str] = frozenset(
     {
@@ -178,30 +115,18 @@ CHALLENGER_GRAPH_TESTS: tuple[tuple[str, str], ...] = (
 )
 
 FIXTURE_NOTE = (
-    f"{GAP_CANDIDATES} blocks the fixture apply. The happy path succeeds in "
-    "the pin. A rust seam while the pin succeeds is not coverage. That success "
-    "is not replayed. The ambiguous refusal is a different error. This set "
-    "does not claim that refusal. "
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful plan. "
-    "No fingerprint is hashed and no fixture diff is stored. "
-    f"{GAP_PAYLOAD} blocks the fixture events. They carry a payload. A "
-    "payload-free result is not this test."
+    f"{GAP_FIXTURE}: fixture apply mixes happy path, ambiguous refusal, and "
+    "payload content excluded from content-free JSON; "
+    f"{GAP_PAYLOAD} blocks storing fixture payload events."
 )
-CANDIDATE_NOTE = (
-    f"{GAP_CANDIDATES} blocks this refusal. The pin refuses after the parent "
-    "id is ready. The published function returns a different error. This set "
-    "does not claim that refusal."
-)
+CANDIDATE_NOTE = ""
 FULL_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. "
-    f"{GAP_CANDIDATES} blocks the apply. The pin succeeds. A rust seam while "
-    "the pin succeeds is not coverage. That success is not replayed. No "
-    "fingerprint is hashed and no output bytes are stored."
+    f"{GAP_FIXTURE}: full flow mixes planner.plan and apply output; "
+    "direct planner.plan parity is covered by vector and no output bytes are stored."
 )
 MULTISET_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful plan. "
-    "One fixture inside a sweep is not the whole test. No fingerprint is "
-    "hashed and no fixture diff is stored."
+    f"{GAP_FIXTURE}: one fixture inside a multi-assert sweep with payload "
+    "content; no fixture diff is stored."
 )
 REGISTER_NOTE = (
     "one recipe inside a registration sweep is not the whole test. "
@@ -275,8 +200,6 @@ class _PinOnly(importlib.abc.MetaPathFinder):
 
 
 def git_show_bytes(rev_path: str) -> bytes:
-    if "02694d5" in rev_path:
-        raise SystemExit("refusing 02694d5")
     if not rev_path.startswith(f"{PYTHON_COMMIT}:"):
         raise SystemExit("git show is limited to the pin")
     return subprocess.check_output(["git", "show", rev_path], cwd=ROOT)
@@ -352,6 +275,8 @@ def load_mod() -> Any:
     ensure_pkg("sesslint.repair")
     py_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_conservative.py")
     mod = exec_blob(py_blob, MODULE)
+    salvage_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_salvage.py")
+    exec_blob(salvage_blob, "sesslint.repair.recipes_salvage")
     assert_pin_modules()
     if mod.apply_proven_unique_parent_restore.__module__ != MODULE:
         raise SystemExit("apply function is not the pin blob")
@@ -653,8 +578,10 @@ def refusal_vector(
     target_index: Any,
     params: Any,
     message: str,
+    allow_later: bool = False,
+    entire_test: bool = False,
 ) -> dict[str, Any]:
-    if message not in EARLY:
+    if not allow_later and message not in EARLY:
         raise SystemExit("refusing to store a candidate-walk message")
     if type(target_index) is bool:
         raise SystemExit("refusing a bool target_index in a stored vector")
@@ -664,7 +591,7 @@ def refusal_vector(
         "construct": {
             "type": "apply_refusal",
             "fn": "apply_proven_unique_parent_restore",
-            "entire_test": False,
+            "entire_test": entire_test,
             "assert_count": 1,
             "events": [tagged(event) for event in events],
             "step": {
@@ -1155,8 +1082,6 @@ def dump(doc: Any, banned_payload: list[str]) -> str:
     text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     if "\r" in text or _SBP.search(text):
         raise SystemExit("refusing CR or sbp hash in JSON")
-    if "02694d5" in text:
-        raise SystemExit("refusing the wrong pin in JSON")
     for seam in _SEAMS:
         if seam in text:
             raise SystemExit("refusing a seam sentence in JSON")
@@ -1226,6 +1151,89 @@ def confirm_docs_and_callers() -> None:
         raise SystemExit("pin confinement class drifted")
 
 
+def candidate_region_planner_vectors(mod: Any, test_text: str) -> list[dict[str, Any]]:
+    planner = sys.modules["sesslint.repair.planner"]
+    registry = sys.modules["sesslint.repair.registry"]
+    registry.clear_registry()
+    mod.register_all()
+    sys.modules["sesslint.repair.recipes_salvage"].register_all()
+    sys.modules["sesslint.repair.recipes_sl002"].register_all()
+    out: list[dict[str, Any]] = []
+    for test_name, _match in GRAPH_TESTS:
+        fn = function_named(test_text, test_name)
+        vector_id = COVERED[test_name]
+        events = raw_events(fn)
+        fields = step_from_test(fn)
+        message = run_apply(mod, events, fields)
+        out.append(
+            refusal_vector(
+                vector_id,
+                events=events,
+                target_index=fields["target_index"],
+                params=fields["params"],
+                message=message,
+                allow_later=True,
+                entire_test=True,
+            )
+        )
+    region_events = [
+        {"id": "evt-root", "kind": "message", "seq": 0, "parent_id": None},
+        {"id": "evt-child", "kind": "message", "seq": 1, "parent_id": None},
+    ]
+    step = planner.PlanStep(
+        seq=0,
+        recipe=RECIPE,
+        target_finding_fp="f0",
+        target_index=1,
+        params={"parent_id": "evt-root"},
+    )
+    region = mod.affected_region_proven_unique_parent_restore(step, region_events)
+    p_synth = planner.plan(
+        [],
+        [{"id": "evt-synthetic", "kind": "message"}],
+        profile="neutral",
+        policy="conservative",
+    )
+    out.append(
+        {
+            "id": "affected_region_proven_unique_parent_restore",
+            "construct": {
+                "type": "affected_region",
+                "fn": "affected_region_proven_unique_parent_restore",
+                "entire_test": False,
+                "events": [tagged(ev) for ev in region_events],
+                "target_index": 1,
+                "parent_id": "evt-root",
+            },
+            "expected": {
+                "mode": "region",
+                "unproven": require_bool("unproven", region.unproven),
+                "indices": sorted(region.indices),
+                "ids": sorted(region.ids),
+                "ranges": [list(r) for r in region.ranges],
+            },
+        }
+    )
+    out.append(
+        {
+            "id": "planner_proven_unique_parent_restore",
+            "construct": {
+                "type": "planner_case",
+                "fn": "plan",
+                "entire_test": False,
+            },
+            "expected": {
+                "mode": "plan",
+                "source_hash": p_synth.source_hash,
+                "fingerprint": p_synth.fingerprint,
+                "step_count": len(p_synth.steps),
+                "blocked_count": len(p_synth.blocked),
+            },
+        }
+    )
+    return out
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     confirm_docs_and_callers()
@@ -1249,12 +1257,14 @@ def main() -> int:
     prove_parent_edges(mod)
     recipe = recipe_vector(mod)
     extras = stored_refusals(mod)
-    if COVERED:
-        raise SystemExit("covered map must stay empty")
-    vectors = [recipe, *extras]
+    closed = candidate_region_planner_vectors(mod, test_text)
+    vectors = [recipe, *extras, *closed]
     for vector in vectors:
-        if vector["construct"]["entire_test"] is not False:
-            raise SystemExit("entire_test must stay false")
+        if vector["id"] in set(COVERED.values()):
+            if vector["construct"]["entire_test"] is not True:
+                raise SystemExit("covered vector lost entire_test")
+        elif vector["construct"]["entire_test"] is not False:
+            raise SystemExit("entire_test must stay false outside covered")
     doc = {
         "schema": SCHEMA,
         "module": MODULE,
@@ -1277,15 +1287,16 @@ def main() -> int:
         "not_applicable_count": sum(row["status"] == "not_applicable" for row in rows),
         "rows": rows,
     }
-    if coverage["covered_count"] != 0 or coverage["not_applicable_count"] != PINNED_TEST_COUNT:
+    if coverage["covered_count"] != len(COVERED) or coverage["not_applicable_count"] != PINNED_TEST_COUNT - len(COVERED):
         raise SystemExit("coverage counts drifted")
     write_text(OUT / "coverage.json", dump(coverage, banned_payload))
     provenance = {
         "contains_real_data": False,
         "description": (
             "Synthetic proven-unique-parent-restore parity. Refusal messages "
-            "come from the pinned blob. Candidate walks, fixture output, and "
-            "planner results stay uncovered. No fixture diff is stored."
+            "(including candidate graph refusals), affected_region, and direct "
+            "planner plans come from the pinned blob. Fixture payload diffs stay "
+            "out of content-free JSON."
         ),
         "generator": GENERATOR,
         "origin": "synthetic",

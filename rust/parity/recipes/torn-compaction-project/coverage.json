@@ -11,14 +11,14 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-compaction-project-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored."
+      "note": "GAP-torn-compaction-project-api: fixture plan sweep is outside this recipe vector set. One fixture inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_salvage_opt_in",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-compaction-project-canonical blocks canonical_json_bytes. It is not a successful plan. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
+      "note": "GAP-torn-compaction-project-api: fixture plan sweep is outside this recipe vector set. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_acknowledgement",
@@ -123,7 +123,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-compaction-project-canonical blocks the plan. It is not a successful plan. GAP-torn-compaction-project-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-compaction-project-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-torn-compaction-project-sweep blocks the loss check. A successful project that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
+      "note": "GAP-torn-compaction-project-api: fixture plan-and-apply sweep is outside this recipe vector set. GAP-torn-compaction-project-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-compaction-project-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-torn-compaction-project-sweep blocks the loss check. A successful project that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_salvage.py::test_amputate_resolves_index_from_root_id",

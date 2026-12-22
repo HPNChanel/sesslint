@@ -11,21 +11,20 @@
 //! successful discard. A reader-minted step names no event. An event that only
 //! shares an id stays. Preceding events stay.
 //!
-//! [`affected_region_torn_terminal_record_discard`] would return
-//! `sesslint.policy.abstention.AffectedRegion`. That type lives in the checks
-//! crate. This crate does not depend on checks and does not construct that
-//! type. Every path that would construct it, including empty, invalid,
-//! exception, and success, returns [`AffectedRegionUnavailable`]. Index and id
-//! checks still run, in pin order, before that error. A bool is not an int.
+//! [`affected_region_torn_terminal_record_discard`] returns
+//! `checks::abstention::AffectedRegion`: proven indices/ids/ranges for a valid
+//! cut or fallback terminal record, or `unproven = true` on empty, invalid, or
+//! failed reads. [`AffectedRegionUnavailable`] and [`AFFECTED_REGION_UNAVAILABLE`]
+//! are retained as public compatibility exports.
 //!
 //! Registration stores the two callables on the repair [`Recipe`] registry and
 //! does not call them. No I/O.
 
 use std::collections::BTreeSet;
-use std::convert::Infallible;
 use std::error::Error;
 use std::fmt;
 
+use checks::abstention::{AffectedRegion, PyInt, RangesInput};
 use model::events::{
     copy_events_as_dicts, event_id, EventError, EventField, EventMapping, EventValue,
 };
@@ -184,30 +183,24 @@ pub fn apply_torn_terminal_record_discard(
     Ok(out)
 }
 
-/// Declare the affected region, then refuse to construct it.
+/// Declare the affected region for `torn-terminal-record-discard`.
 ///
 /// Python: `affected_region_torn_terminal_record_discard`. Empty input, a
-/// non-int cut, an out-of-range cut, an `_event_id` failure, and a proven
-/// index set all return [`AffectedRegionUnavailable`]. This is not `true` and
-/// not an unproven region value.
+/// non-int cut, an out-of-range cut, or an `_event_id` failure returns
+/// `AffectedRegion(unproven=True)`. Proven cuts include the truncated suffix
+/// plus the new terminal boundary index (`max(0, cut - 1)`).
 ///
 /// Owned arguments match [`CallableId::from_fn`]. See
 /// [`apply_torn_terminal_record_discard`].
-///
-/// # Errors
-///
-/// Always returns [`AffectedRegionUnavailable`] after the checks that apply.
-/// Display is [`AFFECTED_REGION_UNAVAILABLE`]. This function does not panic.
 #[allow(clippy::needless_pass_by_value)]
 pub fn affected_region_torn_terminal_record_discard(
     step: TornTerminalStep,
     events: Vec<EventValue>,
-) -> Result<Infallible, AffectedRegionUnavailable> {
-    let error = match region_parts(&step, &events) {
-        Ok(parts) => refuse_region(parts),
-        Err(RegionFailure::Unproven | RegionFailure::Exception(_)) => AffectedRegionUnavailable,
-    };
-    Err(error)
+) -> AffectedRegion {
+    match region_parts(&step, &events) {
+        Ok(parts) => region_from_parts(parts),
+        Err(RegionFailure::Unproven | RegionFailure::Exception(_)) => unproven_region(),
+    }
 }
 
 /// Python `RECIPE_TORN_TERMINAL_RECORD_DISCARD`.
@@ -439,14 +432,17 @@ fn ids_for(
     Ok(ids)
 }
 
-fn refuse_region(parts: RegionParts) -> AffectedRegionUnavailable {
-    let _checked = (
-        parts.indices.len(),
-        parts.ids.len(),
-        parts.ranges[0].0,
-        parts.ranges[0].1,
-    );
-    AffectedRegionUnavailable
+fn unproven_region() -> AffectedRegion {
+    crate::codec_bridge::unproven_affected_region()
+}
+
+fn region_from_parts(parts: RegionParts) -> AffectedRegion {
+    let indices: Vec<PyInt> = parts.indices.into_iter().map(PyInt::Int).collect();
+    let ranges = vec![(PyInt::Int(parts.ranges[0].0), PyInt::Int(parts.ranges[0].1))];
+    match AffectedRegion::new(indices, parts.ids, RangesInput::Sequence(ranges), false) {
+        Ok(region) => region,
+        Err(_) => unproven_region(),
+    }
 }
 
 #[cfg(test)]
@@ -464,6 +460,7 @@ mod tests {
         RECIPE_TORN_TERMINAL_RECORD_DISCARD,
     };
     use crate::registry::CallableId;
+    use checks::abstention::{AffectedRegion, PyInt, RangesInput};
 
     fn bare(entries: Vec<(&str, EventField)>) -> EventMapping {
         EventMapping::new(
@@ -500,10 +497,8 @@ mod tests {
         mappings.iter().map(id_text).collect()
     }
 
-    fn seam(step: TornTerminalStep, events: Vec<EventValue>) -> String {
+    fn region_of(step: TornTerminalStep, events: Vec<EventValue>) -> AffectedRegion {
         affected_region_torn_terminal_record_discard(step, events)
-            .expect_err("AffectedRegion is not available")
-            .to_string()
     }
 
     #[test]
@@ -817,37 +812,44 @@ mod tests {
             })
         );
         assert_eq!(
-            seam(dropped, events),
-            "sesslint.policy.abstention.AffectedRegion is not available"
+            region_of(dropped, events),
+            AffectedRegion::new(
+                [PyInt::Int(0)],
+                ["evt-boundary"],
+                RangesInput::Sequence(vec![(PyInt::Int(0), PyInt::Int(0))]),
+                false,
+            )
+            .expect("boundary region")
         );
     }
 
     #[test]
-    fn every_region_path_displays_the_checks_seam() {
+    fn every_region_path_returns_proven_or_unproven_region() {
         let proven = step(
             StepScalar::Int(2),
             params(vec![("cut_index", EventField::Int(2))]),
         );
         let events = vec![named("a"), named("b"), named("c")];
-        let error = affected_region_torn_terminal_record_discard(proven, events).expect_err("seam");
+        let region = affected_region_torn_terminal_record_discard(proven, events);
+        assert!(!region.unproven());
+        assert_eq!(*region.indices(), BTreeSet::from([1, 2]));
         assert_eq!(
-            error.to_string(),
-            "sesslint.policy.abstention.AffectedRegion is not available"
+            *region.ids(),
+            BTreeSet::from(["b".to_owned(), "c".to_owned()])
         );
-        assert_eq!(error.message(), error.to_string());
-        assert!(Error::source(&error).is_none());
+        assert_eq!(region.ranges(), &[(1, 2)]);
 
         let cases = [
-            seam(step(StepScalar::Int(0), StepParams::NotMapping), Vec::new()),
-            seam(
+            region_of(step(StepScalar::Int(0), StepParams::NotMapping), Vec::new()),
+            region_of(
                 step(StepScalar::Int(4), StepParams::NotMapping),
                 vec![named("a")],
             ),
-            seam(
+            region_of(
                 step(StepScalar::Bool(true), StepParams::NotMapping),
                 vec![named("a"), named("b")],
             ),
-            seam(
+            region_of(
                 step(StepScalar::None, StepParams::NotMapping),
                 vec![EventValue::Mapping(bare(vec![(
                     "id",
@@ -855,15 +857,11 @@ mod tests {
                 )]))],
             ),
         ];
-        for text in cases {
-            assert_eq!(
-                text,
-                "sesslint.policy.abstention.AffectedRegion is not available"
-            );
-            assert!(!text.contains("float"));
-            assert!(!text.contains("representable"));
-            assert!(!text.contains("unproven"));
-            assert_ne!(text, "true");
+        for unproven in cases {
+            assert!(unproven.unproven());
+            assert!(unproven.indices().is_empty());
+            assert!(unproven.ids().is_empty());
+            assert!(unproven.ranges().is_empty());
         }
     }
 

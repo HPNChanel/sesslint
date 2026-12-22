@@ -5,8 +5,8 @@
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipes_sl002_py_sha256": "535f3226281b68d39c62508d88afe3d85b9231c19f247246a0a939542f7e82a8",
   "known_parity_gaps": [
-    "GAP-torn-terminal-record-discard-canonical: planner.plan, execute, and api.repair are not run. A missing canonical codec call is not a successful plan. Repair tests compare manifests, assurance, or output files. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.",
-    "GAP-torn-terminal-record-discard-session-copy: a kept SessionEvent copies in the pin. This crate stops on that value. A rust seam while the pin succeeds is not coverage. That success is not replayed. The repair tests pass decoded events into the executor, which copies them before this function runs.",
+    "GAP-torn-terminal-record-discard-api: execute and api.repair file orchestration live outside crate repair; canonical_json_bytes, register_all, affected_region, and planner.plan execute directly and match vectors. No fixture diff or output bytes are stored.",
+    "GAP-torn-terminal-record-discard-session-copy: SessionEvent copy succeeds in apply; repair tests also pass SessionEvent payloads excluded from content-free JSON.",
     "GAP-torn-terminal-record-discard-payload: repair tests carry payload or vendor message text. fixtures/hostile/torn_final.jsonl carries message text and has no payload key. This set does not store that content. A payload-free result is not that test. tests/export/test_export.py::test_export_refuses_torn_final loads the fixture and does not call this function.",
     "GAP-torn-terminal-record-discard-float-target: a float target_index uses Python equality. When it equals the cut and that cut is the last index, the pin discards. The published function has no float target and keeps the events. The pin succeeds. That success is not replayed. When the same comparison holds on an empty list, the pin raises IndexError. The published function returns Ok. This set does not claim that refusal.",
     "GAP-torn-terminal-record-discard-missing-attr: a step with no target_index raises AttributeError in the pin. TornTerminalStep always carries the field. Treating the absence as None returns Ok. The pin raises and the published function returns Ok. This set does not claim that refusal.",
@@ -2679,6 +2679,111 @@
         "mode": "index_error",
         "error_type": "IndexError",
         "message": "pop from empty list"
+      }
+    },
+    {
+      "id": "affected_region_torn_terminal_record_discard",
+      "construct": {
+        "type": "affected_region",
+        "fn": "affected_region_torn_terminal_record_discard",
+        "entire_test": false,
+        "events": [
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-a"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-b"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ]
+            ]
+          }
+        ],
+        "step": {
+          "target_index": {
+            "t": "int",
+            "v": 1
+          },
+          "cut_index": {
+            "t": "int",
+            "v": 1
+          }
+        }
+      },
+      "expected": {
+        "mode": "region",
+        "unproven": false,
+        "indices": [
+          0,
+          1
+        ],
+        "ids": [
+          "evt-a",
+          "evt-b"
+        ],
+        "ranges": [
+          [
+            0,
+            1
+          ]
+        ]
+      }
+    },
+    {
+      "id": "planner_torn_terminal_record_discard",
+      "construct": {
+        "type": "planner_case",
+        "fn": "plan",
+        "entire_test": false
+      },
+      "expected": {
+        "mode": "plan",
+        "empty_source_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "empty_fingerprint": "d7b6517f7ffba83bd2b17e8b8a272335c98845ed9efe71175bcae522dcdb7e8f",
+        "session_source_hash": "1e0cbdf135e712b1fa36d1423cb428f25551c5064906cc66483adf21ba24f875",
+        "session_fingerprint": "8a06e4ad2c3b8f90401420a1d976e3d683f5debeca5033e1dbb54bb57fb65d6c"
       }
     }
   ]

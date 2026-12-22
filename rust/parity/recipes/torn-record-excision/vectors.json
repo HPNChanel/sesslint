@@ -4,11 +4,11 @@
   "recipe": "torn-record-excision",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipes_salvage_py_sha256": "ad738eb553cf41d7630fa45223eaac3a21fe13c9b04d0b715f110d594fd92166",
-  "recipes_salvage_rs_sha256": "7d4e52fda15fbdc6a5d4b131ef01138132f9026553d26cf5798c479be8f7b584",
+  "recipes_salvage_rs_sha256": "2819164642babf27bedb21a5c4160278177e369c68a0b6b05c2743101ef9b672",
   "known_parity_gaps": [
-    "GAP-torn-record-excision-affected-region: RECIPE_TORN_RECORD_EXCISION.affected_region is absent. This set does not construct sesslint.policy.abstention.AffectedRegion and does not cover a region row.",
-    "GAP-torn-record-excision-planner: planner.plan and api.repair are not executed. A missing canonical codec call is not a successful plan. No fingerprint is hashed and no fixture diff is stored.",
-    "GAP-torn-record-excision-session-copy: the apply validation test copies SessionEvent records inside a multi-assert sweep. That success is not replayed as Ok. One refusal inside the sweep is not the whole test."
+    "GAP-torn-record-excision-affected-region: RECIPE_TORN_RECORD_EXCISION.affected_region is absent. Neither Python nor Rust defines affected_region for SL001.",
+    "GAP-torn-record-excision-api: api.repair E2E file write-back lives outside crate repair; planner.plan and canonical hashing execute directly and are covered by vectors.",
+    "GAP-torn-record-excision-session-copy: the apply validation test mixes SessionEvent payload copy with a multi-assert refusal sweep; apply succeeds on SessionEvent and refuses unsafe params."
   ],
   "vectors": [
     {
@@ -2268,6 +2268,217 @@
           false,
           true
         ]
+      }
+    },
+    {
+      "id": "plan_torn_record_excision",
+      "construct": {
+        "type": "planner_cases",
+        "fn": "plan",
+        "events": [
+          {
+            "t": "session",
+            "id": "msg-0",
+            "parent_id": {
+              "t": "null"
+            },
+            "seq": {
+              "t": "int",
+              "v": 0
+            },
+            "ts": "2026-09-05T12:00:00Z",
+            "actor": "user",
+            "kind": "message",
+            "payload": {
+              "t": "map",
+              "entries": []
+            }
+          },
+          {
+            "t": "session",
+            "id": "msg-2",
+            "parent_id": {
+              "t": "null"
+            },
+            "seq": {
+              "t": "int",
+              "v": 2
+            },
+            "ts": "2026-09-05T12:00:02Z",
+            "actor": "user",
+            "kind": "message",
+            "payload": {
+              "t": "map",
+              "entries": []
+            }
+          }
+        ],
+        "dep_event": {
+          "t": "session",
+          "id": "msg-3",
+          "parent_id": {
+            "t": "str",
+            "v": "msg-torn"
+          },
+          "seq": {
+            "t": "int",
+            "v": 3
+          },
+          "ts": "2026-09-05T12:00:03Z",
+          "actor": "assistant",
+          "kind": "message",
+          "payload": {
+            "t": "map",
+            "entries": []
+          }
+        },
+        "sl001_fp": "2b69c46bd448024e",
+        "size_fp": "437fd3623e2cfcec"
+      },
+      "expected": {
+        "mode": "planner_cases",
+        "empty_salvage": {
+          "source_hash": "2f0adfbd9245a4ee4986712aad6b2d23f3a8738e9b362f293051939020b84ef6",
+          "profile": "neutral",
+          "policy": "salvage",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "995b92a006b81ef47687c69e1cf66c59c913bf5111708cb4c46121ad9a9f76a9",
+          "total_lost": 0,
+          "total_kept": 1,
+          "steps": [],
+          "blocked": []
+        },
+        "salvage_ack": {
+          "source_hash": "a5b5fe850c8d13b39e6b69340a990f4495796f17b507877d2bd201b1161c7333",
+          "profile": "neutral",
+          "policy": "salvage",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "435a88c674f1800ccabfc69403d1cdf2bba3af84dd4667bf2749b5c013e26414",
+          "total_lost": 1,
+          "total_kept": 2,
+          "steps": [
+            {
+              "seq": 0,
+              "recipe": "torn-record-excision",
+              "target_finding_fp": "2b69c46bd448024e",
+              "target_index": null,
+              "params": {
+                "t": "map",
+                "entries": [
+                  [
+                    "line",
+                    {
+                      "t": "int",
+                      "v": 3
+                    }
+                  ],
+                  [
+                    "record_id",
+                    {
+                      "t": "str",
+                      "v": "msg-torn"
+                    }
+                  ],
+                  [
+                    "byte_offset",
+                    {
+                      "t": "int",
+                      "v": 120
+                    }
+                  ],
+                  [
+                    "byte_end",
+                    {
+                      "t": "int",
+                      "v": 210
+                    }
+                  ],
+                  [
+                    "record_ordinal",
+                    {
+                      "t": "int",
+                      "v": 2
+                    }
+                  ]
+                ]
+              },
+              "lossy": true,
+              "loss": {
+                "torn-record": 1
+              },
+              "min_policy": "salvage"
+            }
+          ],
+          "blocked": []
+        },
+        "conservative": {
+          "source_hash": "a5b5fe850c8d13b39e6b69340a990f4495796f17b507877d2bd201b1161c7333",
+          "profile": "neutral",
+          "policy": "conservative",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "1a1767ade3a6b1953ffa78e69da681cf0189beb0d5f03bdbad05b38da71d248f",
+          "total_lost": 0,
+          "total_kept": 2,
+          "steps": [],
+          "blocked": [
+            {
+              "finding_fp": "2b69c46bd448024e",
+              "code": "SL001",
+              "reason": "needs-salvage-policy"
+            }
+          ]
+        },
+        "no_ack": {
+          "source_hash": "a5b5fe850c8d13b39e6b69340a990f4495796f17b507877d2bd201b1161c7333",
+          "profile": "neutral",
+          "policy": "salvage",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "302a18f8f56937a19692f742b8109898d278f593840eaffe467c91b5feaf6bb2",
+          "total_lost": 0,
+          "total_kept": 2,
+          "steps": [],
+          "blocked": [
+            {
+              "finding_fp": "2b69c46bd448024e",
+              "code": "SL001",
+              "reason": "needs-acknowledgement"
+            }
+          ]
+        },
+        "dependent_blocked": {
+          "source_hash": "a33e0c8c7e3f3d490b6414adefc8c2fcdd766b5b53b8f1b2ab8ba57e364f12da",
+          "profile": "neutral",
+          "policy": "salvage",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "a3db98067eae1d7cc27e403ab4c82660bb097b90722ce8d6e25a98f9580d7cb7",
+          "total_lost": 0,
+          "total_kept": 3,
+          "steps": [],
+          "blocked": [
+            {
+              "finding_fp": "2b69c46bd448024e",
+              "code": "SL001",
+              "reason": "precondition-failed:sl001_excisable"
+            }
+          ]
+        },
+        "size_blocked": {
+          "source_hash": "a5b5fe850c8d13b39e6b69340a990f4495796f17b507877d2bd201b1161c7333",
+          "profile": "neutral",
+          "policy": "salvage",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "3ecc8e4cfca9dac28ed10459c08135dba4d9a9c015408fccda3738f7402a5732",
+          "total_lost": 0,
+          "total_kept": 2,
+          "steps": [],
+          "blocked": [
+            {
+              "finding_fp": "437fd3623e2cfcec",
+              "code": "SL001",
+              "reason": "precondition-failed:sl001_excisable"
+            }
+          ]
+        }
       }
     }
   ]

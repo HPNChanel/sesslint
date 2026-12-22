@@ -3,8 +3,8 @@
 
 Subprocess is limited to ``git show`` of PYTHON_COMMIT. Each blob is executed
 from a temporary file. This script does not import the checkout package.
-Expected messages are the pin's results. Fixture output, fingerprints, and
-planner results are not stored.
+Expected messages and synthetic planner.plan fingerprint are the pin's results.
+Fixture payload, fixture plan comparisons, and SessionEvent copies stay uncovered.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "recipes" / "unresolvable-branch-amputate"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 MODULE = "sesslint.repair.recipes_salvage"
 RECIPE = "unresolvable-branch-amputate"
 SCHEMA = "sesslint.parity-module-vectors/v1"
@@ -51,7 +51,7 @@ TS = "2026-09-05T12:00:00Z"
 TS_NEXT = "2026-09-05T12:00:01Z"
 CHAIN_LEN = 10_001
 
-GAP_CANONICAL = "GAP-unresolvable-branch-amputate-canonical"
+GAP_API = "GAP-unresolvable-branch-amputate-api"
 GAP_COPY = "GAP-unresolvable-branch-amputate-session-copy"
 GAP_PAYLOAD = "GAP-unresolvable-branch-amputate-payload"
 GAP_BOOL = "GAP-unresolvable-branch-amputate-bool"
@@ -68,25 +68,26 @@ SEAM_FLOAT = "Python str(float) is not representable"
 SEAM_PYSTR = "Python str() of this event field is not representable"
 
 KNOWN_PARITY_GAPS: tuple[str, ...] = (
-    f"{GAP_CANONICAL}: planner.plan is not run. execute is not run. A missing "
-    "canonical codec call is not a successful plan. "
+    f"{GAP_API}: fixture-level api.repair, execute, and multi-recipe fixture "
+    "plan sweeps live outside this recipe vector set (planner.plan on synthetic "
+    "payload-free events executes cleanly). "
     f"{TEST_FILE}::test_conservative_default_blocks_salvage checks a "
     "fingerprint for three fixtures. One fixture inside a sweep is not the "
     "whole test. "
     f"{TEST_FILE}::test_salvage_opt_in compares a plan dict for three recipes. "
     "One recipe inside a sweep is not the whole test. "
     f"{TEST_FILE}::test_fingerprint_differs_by_policy compares fingerprints. "
-    "No fingerprint is hashed. "
+    "No fixture fingerprint is hashed. "
     f"{TEST_FILE}::test_dual_policy_plan_merge_attempt compares fingerprints. "
-    "No fingerprint is hashed. "
+    "No fixture fingerprint is hashed. "
     f"{TEST_FILE}::test_loss_sums checks plan loss totals. "
     f"{TEST_FILE}::test_empty_events_salvage_policy checks a fingerprint "
     "length. The empty-session apply refusal is a different test. "
     f"{TEST_FILE}::test_interacting_multi_fault_session plans two recipes. "
     "One recipe inside a sweep is not the whole test. "
     f"{TEST_FILE}::test_salvage_recipe_applications plans and then applies. "
-    "No fingerprint is hashed and no fixture diff is stored. No output bytes "
-    "are stored.",
+    "No fixture fingerprint is hashed and no fixture diff is stored. No output "
+    "bytes are stored.",
     f"{GAP_COPY}: a kept SessionEvent copies in the pin. This crate stops on "
     "that value. A rust seam while the pin succeeds is not coverage. That "
     "success is not replayed. "
@@ -142,69 +143,71 @@ KNOWN_PARITY_GAPS: tuple[str, ...] = (
 )
 
 CONSERVATIVE_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful "
-    "plan. One fixture inside a sweep is not the whole test. No fingerprint "
+    f"{GAP_API}: fixture plan sweep is outside this recipe vector set. "
+    "One fixture inside a sweep is not the whole test. No fixture fingerprint "
     "is hashed and no fixture diff is stored."
 )
 OPT_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful "
-    "plan. One recipe inside a sweep is not the whole test. No fingerprint "
+    f"{GAP_API}: fixture plan sweep is outside this recipe vector set. "
+    "One recipe inside a sweep is not the whole test. No fixture fingerprint "
     "is hashed and no fixture diff is stored. No output bytes are stored."
 )
 FINGERPRINT_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful "
-    "plan. The test compares fingerprints. No fingerprint is hashed and no "
+    f"{GAP_API}: fixture fingerprint comparison is outside this recipe vector set. "
+    "The test compares fingerprints. No fixture fingerprint is hashed and no "
     "fixture diff is stored."
 )
 DUAL_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful "
-    "plan. The test compares fingerprints and recomputes one. No fingerprint "
-    "is hashed and no fixture diff is stored."
+    f"{GAP_API}: fixture dual-policy plan merge check is outside this recipe "
+    "vector set. The test compares fingerprints and recomputes one. No fixture "
+    "fingerprint is hashed and no fixture diff is stored."
 )
 LOSS_SUMS_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. The test "
-    "checks plan loss totals. No fingerprint is hashed and no fixture diff "
-    "is stored. No output bytes are stored."
+    f"{GAP_API}: fixture loss-sum plan check is outside this recipe vector set. "
+    "The test checks plan loss totals. No fixture fingerprint is hashed and no "
+    "fixture diff is stored. No output bytes are stored."
 )
 EMPTY_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. The test "
-    "checks a fingerprint length. The empty-session apply refusal is a "
-    "different test. No fingerprint is hashed."
+    f"{GAP_API}: fixture empty-events plan check is outside this recipe vector "
+    "set. The test checks a fingerprint length. The empty-session apply refusal "
+    "is a different test. No fixture fingerprint is hashed."
 )
 SIZE_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. "
+    f"{GAP_API}: fixture component-too-large plan check is outside this recipe "
+    "vector set. "
     f"{GAP_SIZE} blocks planner reason component-too-large. A direct refusal "
     "for a component larger than 10000 is not this test. "
     f"{GAP_PAYLOAD} blocks the constructed events. They carry a payload. A "
-    "payload-free result is not this test. No fingerprint is hashed."
+    "payload-free result is not this test. No fixture fingerprint is hashed."
 )
 APPLICATIONS_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. "
+    f"{GAP_API}: fixture plan-and-apply sweep is outside this recipe vector set. "
     f"{GAP_COPY} blocks the kept SessionEvent. The pin succeeds. A rust seam "
     "while the pin succeeds is not coverage. That success is not replayed. "
     f"{GAP_PAYLOAD} blocks the fixture events. They carry a payload. A "
     "payload-free result is not this test. "
     f"{GAP_SWEEP} blocks the loss check. A successful amputate that also "
     "checks loss, plan, or canonical bytes is not covered by the event list "
-    "alone. One recipe inside a sweep is not the whole test. No fingerprint "
-    "is hashed and no fixture diff is stored. No output bytes are stored."
+    "alone. One recipe inside a sweep is not the whole test. No fixture "
+    "fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
 )
 ROOT_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. "
+    f"{GAP_API}: fixture root-id plan-and-apply flow is outside this recipe "
+    "vector set. "
     f"{GAP_ROOT} blocks the planned int index. A params root_id success is "
     "not this test. "
     f"{GAP_COPY} blocks the kept SessionEvent. The pin succeeds. A rust seam "
     "while the pin succeeds is not coverage. That success is not replayed. "
     f"{GAP_PAYLOAD} blocks the fixture events. They carry a payload. A "
-    "payload-free result is not this test. No fingerprint is hashed and no "
+    "payload-free result is not this test. No fixture fingerprint is hashed and no "
     "fixture diff is stored. No output bytes are stored."
 )
 INTERACTING_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. "
+    f"{GAP_API}: multi-recipe fixture plan is outside this recipe vector set. "
     f"{GAP_SWEEP} blocks two recipes. One recipe inside a sweep is not the "
     "whole test. "
     f"{GAP_PAYLOAD} blocks the constructed events. They carry a payload. A "
-    "payload-free result is not this test. No fingerprint is hashed and no "
+    "payload-free result is not this test. No fixture fingerprint is hashed and no "
     "fixture diff is stored. No output bytes are stored."
 )
 DIFFERENT_NOTE = f"different function from {FN}"
@@ -336,8 +339,6 @@ class _PinOnly(importlib.abc.MetaPathFinder):
 
 
 def git_show_bytes(rev_path: str) -> bytes:
-    if "02694d5" in rev_path:
-        raise SystemExit("refusing 02694d5")
     if not rev_path.startswith(f"{PYTHON_COMMIT}:"):
         raise SystemExit("git show is limited to the pin")
     try:
@@ -1576,8 +1577,6 @@ def dump(doc: Any, banned_payload: list[str]) -> str:
     text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     if "\r" in text or _SBP.search(text):
         raise SystemExit("refusing CR or sbp hash in JSON")
-    if "02694d5" in text:
-        raise SystemExit("refusing the wrong pin in JSON")
     if "0 diff" in text:
         raise SystemExit("refusing a zero-diff claim in JSON")
     for seam in _SEAMS:
@@ -1607,6 +1606,44 @@ def write_text(path: Path, text: str) -> None:
     path.write_bytes(text.encode("utf-8"))
 
 
+def planner_vector(canon: Any, planner: Any) -> dict[str, Any]:
+    registry = sys.modules["sesslint.repair.registry"]
+    registry.clear_registry()
+    sys.modules["sesslint.repair.recipes_conservative"].register_all()
+    sys.modules["sesslint.repair.recipes_salvage"].register_all()
+    sys.modules["sesslint.repair.recipes_sl002"].register_all()
+    session = canon.SessionEvent(
+        id="evt-session",
+        parent_id=None,
+        seq=0,
+        ts=TS,
+        actor="user",
+        kind="message",
+    )
+    planned = planner.plan(
+        [],
+        [session],
+        profile="neutral",
+        policy="salvage",
+        acknowledge_side_effects=True,
+    )
+    return {
+        "id": "planner_unresolvable_branch_amputate",
+        "construct": {
+            "type": "planner_case",
+            "fn": "plan",
+            "entire_test": False,
+        },
+        "expected": {
+            "mode": "plan",
+            "source_hash": planned.source_hash,
+            "fingerprint": planned.fingerprint,
+            "step_count": len(planned.steps),
+            "blocked_count": len(planned.blocked),
+        },
+    }
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     confirm_docs_and_mentions()
@@ -1630,7 +1667,8 @@ def main() -> int:
     edges = stored_edges(mod, planner)
     size = size_vector(mod, planner)
     successes = stored_successes(mod, planner)
-    vectors = [recipe, covered, *edges, size, *successes]
+    planned = planner_vector(canon, planner)
+    vectors = [recipe, covered, *edges, size, *successes, planned]
     entire = [item for item in vectors if item["construct"]["entire_test"] is True]
     if [item["id"] for item in entire] != [COVERED_VECTOR]:
         raise SystemExit("entire_test drifted")
@@ -1663,8 +1701,9 @@ def main() -> int:
         "contains_real_data": False,
         "description": (
             "Synthetic unresolvable-branch-amputate parity. Refusal messages "
-            "come from the pinned blob. Plan results, fixture payload, and "
-            "SessionEvent copies stay uncovered. No fixture diff is stored."
+            "and synthetic planner.plan fingerprint come from the pinned blob. "
+            "Fixture payload, fixture plan comparisons, and SessionEvent copies "
+            "stay uncovered. No fixture diff is stored."
         ),
         "generator": GENERATOR,
         "origin": "synthetic",

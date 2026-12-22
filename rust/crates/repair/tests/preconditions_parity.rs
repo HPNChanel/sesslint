@@ -11,7 +11,6 @@ use repair::preconditions::{
     repairability_is_salvage, salvage_policy, side_effects_known, single_boundary_split,
     sl003_identical_duplicate, sl108_present, source_hash_pinned, torn_terminal_record,
     unique_parent_candidate, PreconditionContext, PreconditionError,
-    FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE, MUST_ABSTAIN_UNAVAILABLE,
 };
 use std::collections::BTreeSet;
 use std::fmt;
@@ -20,7 +19,7 @@ use std::path::PathBuf;
 const VECTORS_REL: &str = "../../parity/vectors/repair.preconditions/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 37;
 const EXPECTED_VECTORS_SHA256: &str =
-    "fb9f2683e3b7a5132e18998c5f041c4a588872e9f50fd20d4d55fa0929cb1cff";
+    "ab4e65871c948476cf2922fd778d6c620c36bebba8f5e94cd0f58509fe028f6c";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -280,46 +279,12 @@ fn assert_predicate(case: &VectorCase) {
     let ctx = owned.context();
     let mode = string_field(&case.expected, "mode").expect("mode");
     match mode.as_str() {
-        "gap" => {
-            let gap_id = string_field(&case.expected, "gap_id").expect("gap_id");
-            let result = call_predicate(name.as_str(), &ctx);
-            let err = result.expect_err(&case.id);
-            assert_gap(&gap_id, &err, &case.id);
-        }
         "bool" => {
             let want = bool_field(&case.expected, "value").expect("value");
             let got = call_predicate(name.as_str(), &ctx).expect(&case.id);
             assert_eq!(got, want, "{}", case.id);
         }
         other => panic!("{}: unsupported expected mode {other}", case.id),
-    }
-}
-
-fn assert_gap(gap_id: &str, err: &PreconditionError, id: &str) {
-    match gap_id {
-        "GAP-preconditions-must-abstain" => {
-            assert_eq!(err.to_string(), MUST_ABSTAIN_UNAVAILABLE, "{id}");
-        }
-        "GAP-preconditions-parent-candidates" => {
-            assert_eq!(
-                err.to_string(),
-                FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE,
-                "{id}"
-            );
-        }
-        "GAP-preconditions-canonical-json-bytes" => {
-            assert!(
-                err.to_string().contains("canonical_json_bytes"),
-                "{id}: {err}"
-            );
-        }
-        "GAP-preconditions-payload-content-hash" => {
-            assert!(
-                err.to_string().contains("payload_content_hash"),
-                "{id}: {err}"
-            );
-        }
-        other => panic!("{id}: unknown gap_id {other}"),
     }
 }
 

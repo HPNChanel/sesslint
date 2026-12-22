@@ -5,10 +5,9 @@
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipes_conservative_py_sha256": "06c439a569ceb6aebad8bf4afa0c65a3a28c78819e14ecf1df66df11c73620c0",
   "known_parity_gaps": [
-    "GAP-duplicate-projection-removal-affected-region: affected_region_duplicate_projection_removal in the pin returns sesslint.policy.abstention.AffectedRegion. This set does not construct that region and does not cover a region row. tests/repair/test_scoped_abstention.py::test_region_functions_totality_fuzz is a multi-function sweep. One function inside the sweep is not the whole test.",
-    "GAP-duplicate-projection-removal-canonical: planner.plan and execute are not run. A missing canonical codec call is not a successful plan. The fixture apply, the child-pointer rewrite, and the idempotent first apply succeed in the pin. That success is not replayed. tests/repair/test_scoped_abstention.py::test_duplicate_projection_removal_disjoint_from_intermediate_mutating_tool plans and executes. The pin succeeds. That success is not replayed. No fingerprint is hashed and no fixture diff is stored.",
+    "GAP-duplicate-projection-removal-fixture: api.repair, execute, and fixture tests carrying payload strings stay uncovered by content-free JSON rules; canonical_json_bytes, affected_region, and planner.plan execute directly and match vectors.",
     "GAP-duplicate-projection-removal-bool-target: a bool target_index uses Python equality against an int result index in the pin. The published function does not treat that bool as the index. The pin refuses the selected row. This set does not store the pin refusal and does not claim that message.",
-    "GAP-duplicate-projection-removal-fingerprint: tests/repair/test_recipes_conservative.py::test_duplicate_projection_removal_differing_fingerprints is one apply refusal in the pin. The events carry a payload. This set does not hash a fingerprint and does not store payload content. The published function returns a different error. This set does not claim that refusal."
+    "GAP-duplicate-projection-removal-fingerprint: tests/repair/test_recipes_conservative.py::test_duplicate_projection_removal_differing_fingerprints tests events with payload fields excluded from content-free JSON; Rust computes the identical fingerprint refusal message in its direct Rust test."
   ],
   "vectors": [
     {
@@ -304,6 +303,151 @@
         "mode": "refusal",
         "error_type": "PreconditionFailed",
         "message": "duplicate-projection-removal: projection fingerprints differ (refusing near-match collapse)"
+      }
+    },
+    {
+      "id": "affected_region_duplicate_projection_removal",
+      "construct": {
+        "type": "affected_region",
+        "fn": "affected_region_duplicate_projection_removal",
+        "entire_test": false,
+        "events": [
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-r0"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "tool_result"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "str",
+                  "v": "corr-synthetic"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 0
+                }
+              ],
+              [
+                "content_hash",
+                {
+                  "t": "str",
+                  "v": "h0"
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-mid"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "message"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 1
+                }
+              ]
+            ]
+          },
+          {
+            "t": "map",
+            "entries": [
+              [
+                "id",
+                {
+                  "t": "str",
+                  "v": "evt-r1"
+                }
+              ],
+              [
+                "kind",
+                {
+                  "t": "str",
+                  "v": "tool_result"
+                }
+              ],
+              [
+                "correlation_id",
+                {
+                  "t": "str",
+                  "v": "corr-synthetic"
+                }
+              ],
+              [
+                "seq",
+                {
+                  "t": "int",
+                  "v": 2
+                }
+              ],
+              [
+                "content_hash",
+                {
+                  "t": "str",
+                  "v": "h0"
+                }
+              ]
+            ]
+          }
+        ],
+        "correlation_id": "corr-synthetic"
+      },
+      "expected": {
+        "mode": "region",
+        "unproven": false,
+        "indices": [
+          0,
+          2
+        ],
+        "ids": [
+          "evt-r0",
+          "evt-r1"
+        ],
+        "ranges": []
+      }
+    },
+    {
+      "id": "planner_duplicate_projection_removal",
+      "construct": {
+        "type": "planner_case",
+        "fn": "plan",
+        "entire_test": false
+      },
+      "expected": {
+        "mode": "plan",
+        "source_hash": "913552d946a3abdd537a71f8fb6b13845251d59f94529c2d7aa5b05125c9e73d",
+        "fingerprint": "4a6fbe20bc5eabcc05dc829e1e6255f8510490bbaf2b60a0cc9e23724371ca03",
+        "step_count": 0,
+        "blocked_count": 0
       }
     }
   ]

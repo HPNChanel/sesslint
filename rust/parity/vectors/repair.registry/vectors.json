@@ -3,7 +3,7 @@
   "module": "sesslint.repair.registry",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "registry_py_sha256": "75a8a40148901f2b63a9525c9ff559624fa4d84a6af2464a0ec862354d58e126",
-  "registry_rs_sha256": "7cd1985df01024b59df044c55bef79adffab0fe7e369ec55c08ce22a93ab8acb",
+  "registry_rs_sha256": "c4c9a952c5c4521ca035cc6891e57c1640f13bf72f9bfb3944bfa0325edf3925",
   "known_parity_gaps": [
     "GAP-registry-live-map: Python __all__ exports REGISTRY as a live dict alias of the in-process table. Rust exposes ALL and lookup via get_recipe and list_recipes instead of handing out the map.",
     "GAP-registry-non-string-name: Python Recipe.__post_init__ raises ValueError when name is not a str. Rust Recipe::try_new takes &str and documents NON_STRING_NAME_UNREPRESENTABLE — parity not required on that branch."

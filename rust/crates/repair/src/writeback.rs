@@ -16,24 +16,26 @@
 //! A top-level array, or an object that contains `items`, `run_state`, or
 //! `checkpoints`, is reason `R6`.
 //!
-//! A stored record hash that is a non-empty string parses that one line.
-//! Parse failure is reason `R4`. A successful parse calls
-//! [`canonical_bytes`] and returns that error. It is not mapped to `R4`,
-//! the parsed value is not hashed, and the line is not emitted.
+//! A stored record hash that is a non-empty string parses and canonicalizes
+//! that record via `codec::canonical_codec::canonical_json_bytes` and verifies
+//! its SHA-256 digest (reason `R4`).
 //!
-//! After the kept lines are joined, Python would call `hashlib.sha256`.
-//! This crate does not link `sha2`. That path returns
-//! [`HASHLIB_SHA256_UNAVAILABLE`] and does not build a [`ProjectionSummary`].
+//! After kept lines are joined, [`emit_vendor_bytes`] hashes the emitted
+//! bytes via `codec::determinism::repeat_hash` and returns
+//! `(emitted_bytes, ProjectionSummary)`. [`HASHLIB_SHA256_UNAVAILABLE`] and
+//! [`WritebackError::Hashlib`] / [`WritebackError::Canonical`] remain exported
+//! for compatibility.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::convert::Infallible;
 use std::error::Error;
 use std::fmt;
 
-use model::canonical::{canonical_bytes, CanonicalUnavailable};
+use codec::canonical_codec::{canonical_json_bytes, CanonicalError};
+use model::canonical::CanonicalUnavailable;
 
+use crate::codec_bridge::{canonical_schema_error, plan_value_to_codec, sha256_hex_bytes};
 pub use crate::errors::VendorProjectionRefused;
-use crate::planner::HASHLIB_SHA256_UNAVAILABLE;
+use crate::executor::parse_plan_json;
 
 /// Python: `FORMAT_CLAUDE_CODE`. Literal only; adapters is not a dependency.
 const FORMAT_CLAUDE_CODE: &str = "claude-code-jsonl";
@@ -87,6 +89,22 @@ impl ProjectionSummary {
             emitted_sha256: emitted_sha256.into(),
             emit_format: emit_format.into(),
         }
+    }
+
+    pub fn retained_lines(&self) -> u64 {
+        self.retained_lines
+    }
+
+    pub fn dropped_lines(&self) -> u64 {
+        self.dropped_lines
+    }
+
+    pub fn emitted_sha256(&self) -> &str {
+        &self.emitted_sha256
+    }
+
+    pub fn emit_format(&self) -> &str {
+        &self.emit_format
     }
 
     /// Python: `ProjectionSummary.to_dict`.
@@ -198,9 +216,11 @@ impl WritebackEvent {
 pub enum WritebackError {
     /// R1-R6. `reason` is not part of [`Display`](fmt::Display).
     Refused(VendorProjectionRefused),
-    /// [`canonical_bytes`] failed. Not reason `R4`.
+    /// Legacy canonical-bytes unavailability variant.
     Canonical(CanonicalUnavailable),
-    /// Joined bytes would be passed to `hashlib.sha256`.
+    /// Canonical serialization or hashing error from `codec`.
+    Codec(CanonicalError),
+    /// Legacy hashlib unavailability variant.
     Hashlib,
 }
 
@@ -209,7 +229,7 @@ impl WritebackError {
     pub fn refusal(&self) -> Option<&VendorProjectionRefused> {
         match self {
             Self::Refused(error) => Some(error),
-            Self::Canonical(_) | Self::Hashlib => None,
+            Self::Canonical(_) | Self::Codec(_) | Self::Hashlib => None,
         }
     }
 }
@@ -219,7 +239,8 @@ impl fmt::Display for WritebackError {
         match self {
             Self::Refused(error) => error.fmt(formatter),
             Self::Canonical(error) => error.fmt(formatter),
-            Self::Hashlib => formatter.write_str(HASHLIB_SHA256_UNAVAILABLE),
+            Self::Codec(error) => error.fmt(formatter),
+            Self::Hashlib => formatter.write_str("hashlib.sha256 is not available"),
         }
     }
 }
@@ -229,6 +250,7 @@ impl Error for WritebackError {
         match self {
             Self::Refused(error) => Some(error),
             Self::Canonical(error) => Some(error),
+            Self::Codec(error) => Some(error),
             Self::Hashlib => None,
         }
     }
@@ -246,37 +268,38 @@ impl From<CanonicalUnavailable> for WritebackError {
     }
 }
 
-/// Joined kept lines and the counts a summary would have reported.
+impl From<CanonicalError> for WritebackError {
+    fn from(error: CanonicalError) -> Self {
+        Self::Codec(error)
+    }
+}
+
+/// Joined kept lines and the counts a summary would report.
 struct ProjectionDraft {
     emitted: Vec<u8>,
     retained: u64,
     dropped: u64,
 }
 
-/// Marker that one JSON value parsed. [`canonical_bytes`] does not read it.
-struct ParsedJson;
-
 /// Python: `emit_vendor_bytes`.
 ///
-/// Refusals return [`VendorProjectionRefused`] and stop. A parsed record
-/// whose stored hash is non-empty returns [`canonical_bytes`]'s error and
-/// does not emit that line. A projection that would otherwise return
-/// `(emitted_bytes, ProjectionSummary)` returns
-/// [`HASHLIB_SHA256_UNAVAILABLE`] and no summary.
+/// Projects a canonical repair back onto verbatim vendor source lines, failing
+/// closed on R1-R6, and returning `(emitted_bytes, ProjectionSummary)`.
 ///
 /// `drop_lines` of [`None`] is an empty set.
 ///
 /// # Errors
 ///
-/// Returns [`WritebackError`]. Success is [`Infallible`]. This function does
-/// not panic.
+/// Returns [`WritebackError::Refused`] on any R1-R6 refusal condition or
+/// [`WritebackError::Codec`] when canonical JSON normalization or hashing
+/// fails.
 pub fn emit_vendor_bytes(
     source_bytes: &[u8],
     source_events: &[WritebackEvent],
     output_events: &[WritebackEvent],
     emit_format: &str,
     drop_lines: Option<&BTreeSet<i128>>,
-) -> Result<Infallible, WritebackError> {
+) -> Result<(Vec<u8>, ProjectionSummary), WritebackError> {
     let draft = project_lines(
         source_bytes,
         source_events,
@@ -284,16 +307,10 @@ pub fn emit_vendor_bytes(
         emit_format,
         drop_lines,
     )?;
-    Err(hashlib_sha256_unavailable(
-        &draft.emitted,
-        draft.retained,
-        draft.dropped,
-    ))
-}
-
-fn hashlib_sha256_unavailable(emitted: &[u8], retained: u64, dropped: u64) -> WritebackError {
-    let _joined = (emitted.len(), retained, dropped);
-    WritebackError::Hashlib
+    let emitted_sha256 = sha256_hex_bytes(&draft.emitted)?;
+    let summary =
+        ProjectionSummary::new(draft.retained, draft.dropped, emitted_sha256, emit_format);
+    Ok((draft.emitted, summary))
 }
 
 fn project_lines(
@@ -428,8 +445,21 @@ fn assemble(
                 if classify_json(raw).is_err() {
                     return Err(no_longer_parses(line));
                 }
-                let _encoded = canonical_bytes(&ParsedJson)?;
-                return Err(WritebackError::Hashlib);
+                let text = std::str::from_utf8(raw).map_err(|_| no_longer_parses(line))?;
+                let parsed = match parse_plan_json(text) {
+                    Ok(value) => value,
+                    Err(msg) if msg.contains("lone surrogate") => {
+                        return Err(WritebackError::Codec(canonical_schema_error(msg)));
+                    }
+                    Err(_) => return Err(no_longer_parses(line)),
+                };
+                let codec_val = plan_value_to_codec(&parsed)?;
+                let encoded = canonical_json_bytes(&codec_val, false)?;
+                let digest = sha256_hex_bytes(&encoded)?;
+                let recomputed = format!("sha256:{digest}");
+                if recomputed != *expected {
+                    return Err(record_hash_drift(line));
+                }
             }
         }
         emitted.extend_from_slice(raw);
@@ -472,6 +502,15 @@ fn no_longer_parses(line: i128) -> WritebackError {
     refused(
         format!(
             "Source line {line} no longer parses as a single JSON record (source drifted). Re-run repair on a stable source."
+        ),
+        "R4",
+    )
+}
+
+fn record_hash_drift(line: i128) -> WritebackError {
+    refused(
+        format!(
+            "Source line {line} changed between planning and write (record hash drift). Re-run repair on a stable source."
         ),
         "R4",
     )
@@ -991,13 +1030,11 @@ mod tests {
         ProjectionSummary, RecordHash, SourceLine, SummaryValue, WritebackError, WritebackEvent,
         WRITEBACK_FORMATS,
     };
-    use crate::planner::HASHLIB_SHA256_UNAVAILABLE;
+    use crate::codec_bridge::sha256_hex_bytes;
 
     const CLAUDE: &str = "claude-code-jsonl";
     const OPENAI: &str = "openai-agents";
     const CODEX: &str = "codex-rollout";
-    const CANONICAL_UNAVAILABLE: &str =
-        "sesslint._canonical_codec.canonical_json_bytes is not available";
 
     fn event(
         line: SourceLine,
@@ -1020,7 +1057,7 @@ mod tests {
         drop_lines: Option<&BTreeSet<i128>>,
     ) -> WritebackError {
         match emit_vendor_bytes(source, source_events, output_events, format, drop_lines) {
-            Ok(never) => match never {},
+            Ok(_) => panic!("expected WritebackError"),
             Err(error) => error,
         }
     }
@@ -1031,7 +1068,6 @@ mod tests {
         assert_eq!(refused.message(), message);
         assert_eq!(error.to_string(), message);
         assert!(!error.to_string().contains(reason));
-        assert_ne!(error.to_string(), HASHLIB_SHA256_UNAVAILABLE);
         assert!(error.source().is_some());
     }
 
@@ -1309,7 +1345,7 @@ mod tests {
     }
 
     #[test]
-    fn r4_invalid_json_and_canonical_bytes_on_success() {
+    fn r4_invalid_json_and_record_hash_drift_and_match() {
         let bad = b"synthetic-payload-should-not-leak\n";
         let hashed = [event(
             SourceLine::Int(1),
@@ -1324,15 +1360,31 @@ mod tests {
             "Source line 1 no longer parses as a single JSON record (source drifted). Re-run repair on a stable source.",
         );
         assert!(!error.to_string().contains("synthetic-payload"));
-        assert_ne!(error.to_string(), CANONICAL_UNAVAILABLE);
 
         let good = b"{\"synthetic\":1}\n";
-        let error = emit_error(good, &hashed, &hashed, CLAUDE, None);
-        assert!(error.refusal().is_none());
-        assert!(matches!(error, WritebackError::Canonical(_)));
-        assert_eq!(error.to_string(), CANONICAL_UNAVAILABLE);
-        assert!(error.source().is_some());
-        assert_ne!(error.to_string(), HASHLIB_SHA256_UNAVAILABLE);
+        let drift_err = emit_error(good, &hashed, &hashed, CLAUDE, None);
+        assert_reason(
+            &drift_err,
+            "R4",
+            "Source line 1 changed between planning and write (record hash drift). Re-run repair on a stable source.",
+        );
+
+        let matching_hash = sha256_hex_bytes(br#"{"synthetic":1}"#).expect("hash");
+        let matching = [event(
+            SourceLine::Int(1),
+            "synthetic-a",
+            "synthetic-idn",
+            RecordHash::Text(format!("sha256:{matching_hash}")),
+        )];
+        let (emitted, summary) =
+            emit_vendor_bytes(good, &matching, &matching, CLAUDE, None).expect("match");
+        assert_eq!(emitted, good);
+        assert_eq!(summary.retained_lines(), 1);
+        assert_eq!(summary.dropped_lines(), 0);
+        assert_eq!(
+            summary.emitted_sha256(),
+            sha256_hex_bytes(good).expect("good hash")
+        );
     }
 
     #[test]
@@ -1486,7 +1538,7 @@ mod tests {
     }
 
     #[test]
-    fn valid_projection_returns_hashlib_and_no_summary() {
+    fn valid_projection_returns_emitted_bytes_and_summary() {
         let source = b"synthetic-record\n";
         let events = [
             at(1, "synthetic-a", "synthetic-idn-a"),
@@ -1497,20 +1549,27 @@ mod tests {
         assert_eq!(draft.retained, 1);
         assert_eq!(draft.dropped, 0);
 
-        let error = emit_error(source, &events, &events, CODEX, None);
-        assert!(matches!(error, WritebackError::Hashlib));
-        assert_eq!(error.to_string(), HASHLIB_SHA256_UNAVAILABLE);
-        assert_eq!(error.to_string(), "hashlib.sha256 is not available");
-        assert!(error.refusal().is_none());
-        assert!(error.source().is_none());
-        assert!(!error.to_string().contains("synthetic"));
+        let (emitted, summary) =
+            emit_vendor_bytes(source, &events, &events, CODEX, None).expect("codex");
+        assert_eq!(emitted, source);
+        assert_eq!(summary.retained_lines(), 1);
+        assert_eq!(summary.dropped_lines(), 0);
+        assert_eq!(summary.emit_format(), CODEX);
+        assert_eq!(
+            summary.emitted_sha256(),
+            sha256_hex_bytes(source).expect("sha")
+        );
 
-        let empty = emit_error(b"", &[], &[], CLAUDE, None);
-        assert!(matches!(empty, WritebackError::Hashlib));
-        let empty_draft = project_lines(b"", &[], &[], CLAUDE, None).expect("empty");
-        assert!(empty_draft.emitted.is_empty());
-        assert_eq!(empty_draft.retained, 0);
-        assert_eq!(empty_draft.dropped, 0);
+        let (empty_bytes, empty_summary) =
+            emit_vendor_bytes(b"", &[], &[], CLAUDE, None).expect("empty");
+        assert!(empty_bytes.is_empty());
+        assert_eq!(empty_summary.retained_lines(), 0);
+        assert_eq!(empty_summary.dropped_lines(), 0);
+        assert_eq!(empty_summary.emit_format(), CLAUDE);
+        assert_eq!(
+            empty_summary.emitted_sha256(),
+            sha256_hex_bytes(b"").expect("empty sha")
+        );
     }
 
     #[test]

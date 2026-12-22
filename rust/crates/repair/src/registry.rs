@@ -345,20 +345,25 @@ fn with_registry<T>(body: impl FnOnce(&mut Vec<Recipe>) -> T) -> T {
 }
 
 #[cfg(test)]
+pub(crate) fn test_registry_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
 mod tests {
     use std::error::Error;
-    use std::sync::{Mutex, MutexGuard};
+    use std::sync::MutexGuard;
 
     use crate::preconditions::precondition_func_names;
 
     use super::{
-        clear_registry, get_recipe, list_recipes, recipes_for, register_recipe, CallableId, Recipe,
-        RecipeSpec, RegistryError, ALL, NON_STRING_NAME_UNREPRESENTABLE,
+        clear_registry, get_recipe, list_recipes, recipes_for, register_recipe, test_registry_lock,
+        CallableId, Recipe, RecipeSpec, RegistryError, ALL, NON_STRING_NAME_UNREPRESENTABLE,
     };
 
     fn isolate() -> MutexGuard<'static, ()> {
-        static LOCK: Mutex<()> = Mutex::new(());
-        let guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let guard = test_registry_lock();
         clear_registry();
         guard
     }

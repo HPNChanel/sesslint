@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 const VECTORS_REL: &str = "../../parity/vectors/repair.registry/vectors.json";
 const EXPECTED_VECTOR_COUNT: usize = 16;
 const EXPECTED_VECTORS_SHA256: &str =
-    "e5fd7d22460106868d1feac849c847736dba1ba71c3194f9cb0b7e3d68223cf9";
+    "7a8dac8622d2d8938beac35c0bfb5e07ddf3a362c66b3bb2b1f9d3dbd62208f9";
 
 #[derive(Debug, Clone)]
 struct VectorCase {

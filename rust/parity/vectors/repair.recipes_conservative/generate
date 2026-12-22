@@ -16,12 +16,11 @@ from typing import Any, Final
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "vectors" / "repair.recipes_conservative"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 PY_SHA = "06c439a569ceb6aebad8bf4afa0c65a3a28c78819e14ecf1df66df11c73620c0"
-RS_SHA = "28bde31641473e6e70dc5a184b49b9ac7f91f7fc3122074229f68f25ac59b267"
+RS_SHA = "4dd65d02ca6b5f96bae83638722ee9a8da30356aaec67a1e41c794f20eb9c6d1"
 MODULE = "sesslint.repair.recipes_conservative"
 SCHEMA = "sesslint.parity-module-vectors/v1"
-GAP = "GAP-recipes-conservative-affected-region"
 TEST_FILE = "tests/repair/test_recipes_conservative.py"
 
 COVERED: Final[dict[str, str]] = {
@@ -214,6 +213,8 @@ def _decode(node: Any) -> Any:
         return node["v"]
     if k == "map":
         return {a: _decode(b) for a, b in node["entries"]}
+    if k == "list":
+        return [_decode(x) for x in node["items"]]
     return node.get("v")
 
 
@@ -479,7 +480,107 @@ def vector_specs() -> list[dict[str, Any]]:
     ]
     for vid, fn, evs, st in more:
         specs.append({"id": vid, "construct": {"type": "apply", "fn": fn, "events": evs, "step": st}})
+    specs.append(
+        {
+            "id": "affected_region_matrix",
+            "construct": {
+                "type": "affected_region_matrix",
+                "cases": [
+                    {
+                        "fn": "affected_region_identical_duplicate_collapse",
+                        "events": [
+                            {"id": "d1", "kind": "message", "content_hash": "h1"},
+                            {"id": "d2", "kind": "message", "content_hash": "h1"},
+                        ],
+                        "step": step_dict(
+                            recipe="identical-duplicate-collapse",
+                            target_index=0,
+                            params={},
+                        ),
+                    },
+                    {
+                        "fn": "affected_region_proven_unique_parent_restore",
+                        "events": [
+                            {"id": "root", "kind": "message", "seq": 0},
+                            {"id": "child", "kind": "message", "seq": 1, "parent_id": "missing"},
+                        ],
+                        "step": step_dict(
+                            recipe="proven-unique-parent-restore",
+                            target_index=1,
+                            params={"parent_id": "root"},
+                        ),
+                    },
+                    {
+                        "fn": "affected_region_compaction_projection_reunion",
+                        "events": [
+                            {"id": "c1", "kind": "tool_call", "correlation_id": "corr-1", "seq": 0},
+                            {"id": "b1", "kind": "compaction_boundary", "seq": 1},
+                            {"id": "r1", "kind": "tool_result", "correlation_id": "corr-1", "seq": 2},
+                        ],
+                        "step": step_dict(
+                            recipe="compaction-projection-reunion",
+                            target_index=0,
+                            params={"correlation_id": "corr-1", "boundary_index": 1},
+                        ),
+                    },
+                    {
+                        "fn": "affected_region_duplicate_projection_removal",
+                        "events": [
+                            {"id": "c1", "kind": "tool_call", "correlation_id": "corr-1", "seq": 0},
+                            {"id": "r1", "kind": "tool_result", "correlation_id": "corr-1", "seq": 1, "content_hash": "h1"},
+                            {"id": "r2", "kind": "tool_result", "correlation_id": "corr-1", "seq": 2, "content_hash": "h1"},
+                        ],
+                        "step": step_dict(
+                            recipe="duplicate-projection-removal",
+                            target_index=2,
+                            params={"result_indexes": [1, 2]},
+                        ),
+                    },
+                    {
+                        "fn": "affected_region_identical_duplicate_drop",
+                        "events": [
+                            {"id": "d1", "kind": "message", "content_hash": "h1"},
+                            {"id": "d2", "kind": "message", "content_hash": "h1"},
+                        ],
+                        "step": step_dict(
+                            recipe="identical-duplicate-drop",
+                            target_index=0,
+                            params={},
+                        ),
+                    },
+                    {
+                        "fn": "affected_region_seq_renumber",
+                        "events": [{"id": "a", "kind": "message", "seq": 5}],
+                        "step": step_dict(
+                            recipe="seq-renumber",
+                            target_index=None,
+                            params={},
+                        ),
+                    },
+                ],
+            },
+        }
+    )
     return specs
+
+
+def run_region_matrix(cons: Any, cases: list[dict[str, Any]]) -> dict[str, Any]:
+    rows = []
+    for item in cases:
+        fn = getattr(cons, item["fn"])
+        events = events_from_json(item["events"])
+        step = plan_step_from(item["step"])
+        reg = fn(step, events)
+        rows.append(
+            {
+                "fn": item["fn"],
+                "unproven": bool(reg.unproven),
+                "indices": sorted(reg.indices) if reg.indices is not None else [],
+                "ids": sorted(reg.ids) if reg.ids is not None else [],
+                "ranges": [list(pair) for pair in reg.ranges] if reg.ranges else [],
+            }
+        )
+    return {"mode": "comparable", "pin": {"rows": rows}}
 
 
 def run_expected(cons: Any, construct: dict[str, Any]) -> dict[str, Any]:
@@ -503,6 +604,8 @@ def run_expected(cons: Any, construct: dict[str, Any]) -> dict[str, Any]:
     if kind == "apply":
         spec = dict(construct)
         return run_apply(cons, spec)
+    if kind == "affected_region_matrix":
+        return run_region_matrix(cons, construct["cases"])
     raise SystemExit(f"unknown {kind}")
 
 
@@ -542,10 +645,7 @@ def main() -> int:
         "python_commit": PYTHON_COMMIT,
         "recipes_conservative_py_sha256": PY_SHA,
         "recipes_conservative_rs_sha256": RS_SHA,
-        "known_parity_gaps": [
-            f"{GAP}: Python affected_region_* returns sesslint.policy.abstention.AffectedRegion. "
-            "Rust returns AffectedRegionUnavailable; parity asserts the seam only.",
-        ],
+        "known_parity_gaps": [],
         "vectors": vectors,
     }
     payload = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"

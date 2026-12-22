@@ -11,7 +11,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. The test writes an inline torn session and does not load fixtures/hostile/torn_final.jsonl."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. The test writes an inline torn session and does not load fixtures/hostile/torn_final.jsonl."
     },
     {
       "test": "tests/io/test_hostile.py::test_hostile_repair_refusal_on_non_repairable",
@@ -25,91 +25,91 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. The executed plan also names seq-renumber."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. The executed plan also names seq-renumber."
     },
     {
       "test": "tests/test_e2e_cycle.py::test_e2e_cycle_canonical_torn_terminal_record",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. verify is a different function."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. verify is a different function."
     },
     {
       "test": "tests/test_e2e_cycle.py::test_e2e_vendor_format_writeback",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. The test compares emitted vendor lines."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. The test compares emitted vendor lines."
     },
     {
       "test": "tests/cli/test_repair_cli.py::test_repair_cli_sl002_success",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored."
     },
     {
       "test": "tests/repair/test_torn_tail_identity.py::test_canonical_torn_tail_keeps_event_with_same_id",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. The test compares output bytes. Those bytes are not stored. The plan target_index is None, so this function keeps every decoded event."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. The test compares output bytes. Those bytes are not stored. The plan target_index is None, so this function keeps every decoded event."
     },
     {
       "test": "tests/repair/test_torn_tail_identity.py::test_vendor_torn_tail_keeps_line_with_same_id",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. The test compares output bytes. Those bytes are not stored. The vendor fixture is not stored."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. The test compares output bytes. Those bytes are not stored. The vendor fixture is not stored."
     },
     {
       "test": "tests/fuzz/test_repair_invariants.py::test_conservative_torn_tail_preserves_every_unique_decodable_record",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. One example inside a hypothesis sweep is not the whole test."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. One example inside a hypothesis sweep is not the whole test."
     },
     {
       "test": "tests/repair/test_scoped_abstention.py::test_positive_e2e_realistic_tool_session_repaired",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. The executed plan also names seq-renumber."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. The executed plan also names seq-renumber."
     },
     {
       "test": "tests/adapters/test_codex_rollout.py::test_repair_auto_emits_vendor_writeback",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. The recipe name is one assert. The test also checks the manifest and the emitted record."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. The recipe name is one assert. The test also checks the manifest and the emitted record."
     },
     {
       "test": "tests/repair/test_writeback.py::test_api_repair_vendor_torn_writeback",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. The test compares output bytes. Those bytes are not stored. The healthy vendor bytes are not stored."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. The test compares output bytes. Those bytes are not stored. The healthy vendor bytes are not stored."
     },
     {
       "test": "tests/repair/test_writeback.py::test_api_repair_vendor_emit_canonical",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. emit canonical is a different writer."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. emit canonical is a different writer."
     },
     {
       "test": "tests/repair/test_writeback.py::test_api_verify_vendor_pair",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks planner.plan and the repair writer. It is not a successful plan. GAP-torn-terminal-record-discard-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored. verify is a different function."
+      "note": "GAP-torn-terminal-record-discard-api: execute and api.repair live outside crate repair. GAP-torn-terminal-record-discard-session-copy: SessionEvent copy runs directly without payload. GAP-torn-terminal-record-discard-payload blocks event content. A payload-free result is not this test. GAP-torn-terminal-record-discard-sweep blocks the rest of the test. One recipe inside a sweep is not the whole test. No fixture diff is stored and no output bytes are stored. verify is a different function."
     },
     {
       "test": "tests/repair/test_snapshot_consistency.py::test_write_back_keeps_line_the_current_bytes_no_longer_flag",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-terminal-record-discard-canonical blocks the plan. It is not a successful plan. execute is allowed to refuse after the tail is completed. A success path compares output bytes. One path is not the whole test. No output bytes are stored."
+      "note": "GAP-torn-terminal-record-discard-api: execute is outside crate repair and compares output bytes not stored in content-free JSON; planner.plan runs directly."
     },
     {
       "test": "tests/repair/test_scoped_abstention.py::test_scenario_2_dangling_call_in_truncated_region",

@@ -12,13 +12,13 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 REPAIR_INIT_PATH = "src/sesslint/repair/__init__.py"
 REPAIR_INIT_PY_SHA256 = (
     "7f8ffb2a4432851dd2e2bf1f36ec754bf8d23221e8d8f148456a53ac2d2a9f5d"
 )
 REPAIR_LIB_RS_SHA256 = (
-    "b0a2919bee3bc0b12fb0100cc0d6264e8354086ddc768c017b47ec3e1a622138"
+    "3756f3d261334aa00b707077960a119a2e92b8f41a8efc52417f80f3687cabd1"
 )
 MODULE = "sesslint.repair"
 

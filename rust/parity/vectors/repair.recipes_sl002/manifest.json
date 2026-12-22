@@ -2,11 +2,11 @@
   "schema": "sesslint.parity-module-vectors/v1",
   "module": "sesslint.repair.recipes_sl002",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "recipes_sl002_rs_sha256": "9709940eaad4b323f675968b6f7f567793f1bcf88b3de0e86cf8d0628e45387b",
+  "recipes_sl002_rs_sha256": "d25ce3b9d503e7961dc49dc2d83564af778f2809c273bc13c571cfd924690d16",
   "vector_count": 24,
-  "vectors_sha256": "4463b6fb35d7306b9210c4389b33fc59541968259b512f41bd5bb4bac4e7a00d",
+  "vectors_sha256": "c1dafc6ee43ee9efd559477ed8afbfd98ddd22bf2d7573a95d78697bd278eaf5",
   "generator": "rust/parity/vectors/repair.recipes_sl002/generate",
   "known_parity_gaps": [
-    "GAP-recipes-sl002-affected-region: Python affected_region_torn_terminal_record_discard returns sesslint.policy.abstention.AffectedRegion. Rust returns AffectedRegionUnavailable; parity asserts Rust Display only."
+    "GAP-recipes-sl002-float-id: model::events::event_id rejects float event ids with PythonFloatStr; affected_region_torn_terminal_record_discard fails closed with unproven=True on float ids."
   ]
 }

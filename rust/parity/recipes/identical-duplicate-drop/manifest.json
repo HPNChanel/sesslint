@@ -1,14 +1,13 @@
 {
   "generator": "rust/parity/recipes/identical-duplicate-drop/generate",
   "known_parity_gaps": [
-    "GAP-identical-duplicate-drop-affected-region: affected_region_identical_duplicate_drop in the pin returns sesslint.policy.abstention.AffectedRegion. This set does not cover a region result.",
-    "GAP-identical-duplicate-drop-planner: api.plan, api.repair, and planner.plan are not executed. No plan, fingerprint, or fixture diff is stored.",
-    "GAP-identical-duplicate-drop-payload-fingerprint: mappings without a non-empty content_hash string are not pinned. test_drop_fails_closed_on_content_drift and fixtures/repair/t04_identical_duplicate_drop/source.jsonl stay not_applicable."
+    "GAP-identical-duplicate-drop-api: api.plan and api.repair file orchestration live outside crate repair; planner.plan and affected_region execute directly and match vectors.",
+    "GAP-identical-duplicate-drop-payload-fingerprint: mappings without a non-empty content_hash string are not pinned in content-free JSON. test_drop_fails_closed_on_content_drift and fixtures/repair/t04_identical_duplicate_drop/source.jsonl stay not_applicable."
   ],
   "module": "sesslint.repair.recipes_conservative",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipe": "identical-duplicate-drop",
   "schema": "sesslint.parity-module-vectors/v1",
-  "vector_count": 15,
-  "vectors_sha256": "c85fd740e7f6678d11c42b66acbb884005d23f549791eae1bfbe18a58ab20b38"
+  "vector_count": 17,
+  "vectors_sha256": "2324abbc7a172687727c8592c430126e05a41ed27f5643c467fc947bccfaa509"
 }

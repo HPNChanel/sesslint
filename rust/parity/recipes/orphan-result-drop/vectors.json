@@ -4,11 +4,8 @@
   "recipe": "orphan-result-drop",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipes_salvage_py_sha256": "ad738eb553cf41d7630fa45223eaac3a21fe13c9b04d0b715f110d594fd92166",
-  "recipes_salvage_rs_sha256": "7d4e52fda15fbdc6a5d4b131ef01138132f9026553d26cf5798c479be8f7b584",
-  "known_parity_gaps": [
-    "GAP-orphan-result-drop-affected-region: Python affected_region_orphan_result_drop returns a sesslint.policy.abstention.AffectedRegion. Rust does not construct that type. The seam is not covered.",
-    "GAP-orphan-result-drop-planner: plan is not executed. A missing canonical_json_bytes call is not a successful plan. No fingerprint is stored. Zero steps are not a diff."
-  ],
+  "recipes_salvage_rs_sha256": "2819164642babf27bedb21a5c4160278177e369c68a0b6b05c2743101ef9b672",
+  "known_parity_gaps": [],
   "vectors": [
     {
       "id": "recipe_orphan_result_drop",
@@ -842,8 +839,7 @@
         }
       },
       "expected": {
-        "mode": "python_region",
-        "gap_id": "GAP-orphan-result-drop-affected-region",
+        "mode": "region",
         "region": {
           "unproven": false,
           "indices": [
@@ -853,6 +849,195 @@
             "tr_orph"
           ],
           "ranges": []
+        }
+      }
+    },
+    {
+      "id": "orphan_result_drop_planner_cases",
+      "construct": {
+        "type": "planner_cases",
+        "fn": "plan",
+        "events": [
+          {
+            "t": "session",
+            "id": "m0",
+            "parent_id": {
+              "t": "null"
+            },
+            "seq": {
+              "t": "int",
+              "v": 0
+            },
+            "ts": "2026-09-05T12:00:00Z",
+            "actor": "user",
+            "kind": "message",
+            "correlation_id": {
+              "t": "null"
+            }
+          },
+          {
+            "t": "session",
+            "id": "tc1",
+            "parent_id": {
+              "t": "str",
+              "v": "m0"
+            },
+            "seq": {
+              "t": "int",
+              "v": 1
+            },
+            "ts": "2026-09-05T12:00:00Z",
+            "actor": "assistant",
+            "kind": "tool_call",
+            "correlation_id": {
+              "t": "str",
+              "v": "corr-ok"
+            }
+          },
+          {
+            "t": "session",
+            "id": "tr1",
+            "parent_id": {
+              "t": "str",
+              "v": "tc1"
+            },
+            "seq": {
+              "t": "int",
+              "v": 2
+            },
+            "ts": "2026-09-05T12:00:00Z",
+            "actor": "tool",
+            "kind": "tool_result",
+            "correlation_id": {
+              "t": "str",
+              "v": "corr-ok"
+            }
+          },
+          {
+            "t": "session",
+            "id": "tr_orph",
+            "parent_id": {
+              "t": "str",
+              "v": "m0"
+            },
+            "seq": {
+              "t": "int",
+              "v": 3
+            },
+            "ts": "2026-09-05T12:00:00Z",
+            "actor": "tool",
+            "kind": "tool_result",
+            "correlation_id": {
+              "t": "str",
+              "v": "corr-orphan"
+            }
+          }
+        ],
+        "finding": {
+          "code": "SL101",
+          "line": 4,
+          "record_id": "tr_orph",
+          "fingerprint": "18a66562e59a0b4a",
+          "correlation_id": "corr-orphan",
+          "index": 3
+        }
+      },
+      "expected": {
+        "mode": "planner_cases",
+        "empty_salvage": {
+          "source_hash": "8f30e03d1e457dcc9cf184c7b18951d4e546011df6a0ca6afa867dc47784e1ee",
+          "profile": "neutral",
+          "policy": "salvage",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "7a3d7ff453418f6b4d0c0ee905d143de041fd997ec9c23e25d815485f6cc3b03",
+          "total_lost": 0,
+          "total_kept": 4,
+          "steps": [],
+          "blocked": []
+        },
+        "salvage_ack": {
+          "source_hash": "8f30e03d1e457dcc9cf184c7b18951d4e546011df6a0ca6afa867dc47784e1ee",
+          "profile": "neutral",
+          "policy": "salvage",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "453c05110304f7a524123ea733363a5853e04fc9563510106c06ddc0a34799e8",
+          "total_lost": 1,
+          "total_kept": 3,
+          "steps": [
+            {
+              "seq": 0,
+              "recipe": "orphan-result-drop",
+              "target_finding_fp": "18a66562e59a0b4a",
+              "target_index": 3,
+              "params": {
+                "t": "map",
+                "entries": [
+                  [
+                    "correlation_id",
+                    {
+                      "t": "str",
+                      "v": "corr-orphan"
+                    }
+                  ],
+                  [
+                    "result_id",
+                    {
+                      "t": "str",
+                      "v": "tr_orph"
+                    }
+                  ]
+                ]
+              },
+              "lossy": true,
+              "loss": {
+                "orphan-result": 1
+              },
+              "min_policy": "salvage"
+            }
+          ],
+          "blocked": []
+        },
+        "conservative": {
+          "source_hash": "8f30e03d1e457dcc9cf184c7b18951d4e546011df6a0ca6afa867dc47784e1ee",
+          "profile": "neutral",
+          "policy": "conservative",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "00ce1582ea4bd9e1a2898c97430b5ca253d308c01ecf28ae664c75c11f2e20bd",
+          "total_lost": 0,
+          "total_kept": 4,
+          "steps": [],
+          "blocked": [
+            {
+              "finding_fp": "18a66562e59a0b4a",
+              "code": "SL101",
+              "reason": "needs-salvage-policy"
+            }
+          ]
+        },
+        "no_ack": {
+          "source_hash": "8f30e03d1e457dcc9cf184c7b18951d4e546011df6a0ca6afa867dc47784e1ee",
+          "profile": "neutral",
+          "policy": "salvage",
+          "version": "sesslint.plan/v1",
+          "fingerprint": "9759bc08b7fb0259548400520bde2d33409e136b0f8cc768b782a4c8e38952ae",
+          "total_lost": 0,
+          "total_kept": 4,
+          "steps": [],
+          "blocked": [
+            {
+              "finding_fp": "18a66562e59a0b4a",
+              "code": "SL101",
+              "reason": "needs-acknowledgement"
+            }
+          ]
+        },
+        "applied_ids": [
+          "m0",
+          "tc1",
+          "tr1"
+        ],
+        "applied_loss": {
+          "orphan-result": 1
         }
       }
     }

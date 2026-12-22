@@ -1,11 +1,10 @@
 {
   "contains_real_data": false,
-  "description": "Synthetic seq-renumber parity. Apply expected values come from the pinned blob. The planner seam stays uncovered.",
+  "description": "Synthetic seq-renumber parity. Apply expected values, affected_region, and planner_input_format_default_off come from the pinned blob.",
   "generator": "rust/parity/recipes/seq-renumber/generate",
   "origin": "synthetic",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "known_parity_gaps": [
-    "GAP-seq-renumber-affected-region: Python affected_region_seq_renumber returns an empty sesslint.policy.abstention.AffectedRegion. Rust does not construct that type. The seam is not covered.",
-    "GAP-seq-renumber-planner: the planner seam blocks a full plan. Vendor input stays skipped and is not renumbered. fixtures/repair/t04_seq_renumber/source.jsonl is not applied."
+    "GAP-seq-renumber-api: tests calling sesslint.api.plan or api.repair (including vendor fixture skipping on fixtures/repair/t04_seq_renumber/source.jsonl) require scan/checks/api orchestration outside crate repair; repair::planner::plan executes directly and is covered."
   ]
 }

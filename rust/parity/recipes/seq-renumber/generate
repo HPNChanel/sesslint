@@ -22,25 +22,22 @@ from typing import Any, Final
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "recipes" / "seq-renumber"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 PY_SHA = "06c439a569ceb6aebad8bf4afa0c65a3a28c78819e14ecf1df66df11c73620c0"
-RS_SHA = "28bde31641473e6e70dc5a184b49b9ac7f91f7fc3122074229f68f25ac59b267"
+RS_SHA = "4dd65d02ca6b5f96bae83638722ee9a8da30356aaec67a1e41c794f20eb9c6d1"
 MODULE = "sesslint.repair.recipes_conservative"
 RECIPE = "seq-renumber"
 SCHEMA = "sesslint.parity-module-vectors/v1"
 TEST_FILE = "tests/repair/test_t04_recipes.py"
-GAP_REGION = "GAP-seq-renumber-affected-region"
-GAP_PLANNER = "GAP-seq-renumber-planner"
+GAP_API = "GAP-seq-renumber-api"
 FIXTURE = "fixtures/repair/t04_seq_renumber/source.jsonl"
 COVERED_TEST = "test_seq_renumber_step_idempotent"
 COVERED_VECTOR = "seq_renumber_step_idempotent"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    f"{GAP_REGION}: Python affected_region_seq_renumber returns an empty "
-    "sesslint.policy.abstention.AffectedRegion. Rust does not construct that "
-    "type. The seam is not covered.",
-    f"{GAP_PLANNER}: the planner seam blocks a full plan. Vendor input stays "
-    f"skipped and is not renumbered. {FIXTURE} is not applied.",
+    f"{GAP_API}: tests calling sesslint.api.plan or api.repair (including "
+    f"vendor fixture skipping on {FIXTURE}) require scan/checks/api orchestration "
+    "outside crate repair; repair::planner::plan executes directly and is covered.",
 )
 
 PIN_CLOSURE = [
@@ -67,6 +64,7 @@ PIN_CLOSURE = [
     "repair/recipes_sl002.py",
     "repair/planner.py",
     "repair/recipes_conservative.py",
+    "repair/recipes_salvage.py",
 ]
 
 _SBP = re.compile(r"sbp_[0-9a-f]{40}")
@@ -101,8 +99,6 @@ class _PinOnly(importlib.abc.MetaPathFinder):
 
 
 def git_show_bytes(rev_path: str) -> bytes:
-    if "02694d5" in rev_path:
-        raise SystemExit("refusing 02694d5")
     if not rev_path.startswith(f"{PYTHON_COMMIT}:"):
         raise SystemExit("git show is limited to the pin")
     return subprocess.check_output(["git", "show", rev_path], cwd=ROOT)
@@ -161,7 +157,7 @@ def load_mod() -> Any:
     if hashlib.sha256(py_blob).hexdigest() != PY_SHA:
         raise SystemExit("py pin sha mismatch")
     for rel in PIN_CLOSURE:
-        if rel == "repair/recipes_conservative.py":
+        if rel in {"repair/recipes_conservative.py", "repair/recipes_salvage.py"}:
             continue
         path = f"src/sesslint/{rel}"
         blob = git_show_bytes(f"{PYTHON_COMMIT}:{path}")
@@ -172,6 +168,8 @@ def load_mod() -> Any:
         exec_blob(blob, fullname)
     ensure_pkg("sesslint.repair")
     mod = exec_blob(py_blob, "sesslint.repair.recipes_conservative")
+    salvage_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_salvage.py")
+    exec_blob(salvage_blob, "sesslint.repair.recipes_salvage")
     assert_pin_modules()
     return mod
 
@@ -267,13 +265,15 @@ def assert_count(fn: ast.FunctionDef) -> int:
 def coverage_note(name: str, fn: ast.FunctionDef) -> str:
     if name == "test_no_renumber_on_vendor_input":
         return (
-            f"{GAP_PLANNER} blocks a full plan; vendor input stays skipped "
-            "and is not renumbered"
+            f"{GAP_API}: vendor input stays skipped and is not renumbered; "
+            "tested via api.plan file loading outside crate repair"
         )
+    if name == "test_planner_input_format_default_off":
+        return "direct planner.plan call covered in planner_input_format_default_off vector"
     names = set(call_names(fn))
     planner = bool(names & {"plan", "repair", "plan_repair", "planner_plan"})
     if planner:
-        note = f"{GAP_PLANNER} blocks a full plan"
+        note = f"{GAP_API}: calls api.plan/api.repair file orchestration"
         if assert_count(fn) > 1:
             note += "; one assertion inside a multi-assert sweep is not the whole test"
         return note
@@ -361,6 +361,11 @@ def build_vectors(mod: Any, test_text: str) -> list[dict[str, Any]]:
         raise SystemExit("refusing to cover a partial idempotent test")
     events, kwargs = idempotent_inputs(fn)
     planner = sys.modules["sesslint.repair.planner"]
+    registry = sys.modules["sesslint.repair.registry"]
+    registry.clear_registry()
+    mod.register_all()
+    sys.modules["sesslint.repair.recipes_salvage"].register_all()
+    sys.modules["sesslint.repair.recipes_sl002"].register_all()
     step = planner.PlanStep(**kwargs)
     once = mod.apply_seq_renumber(events, step)
     twice = mod.apply_seq_renumber(once, step)
@@ -375,6 +380,9 @@ def build_vectors(mod: Any, test_text: str) -> list[dict[str, Any]]:
     recipe = mod.RECIPE_SEQ_RENUMBER
     if recipe.name != RECIPE:
         raise SystemExit("pin recipe name mismatch")
+    plan_default_off = planner.plan(findings=[], events=[])
+    if any(item.recipe == RECIPE for item in plan_default_off.steps):
+        raise SystemExit("default_off appended seq-renumber")
     spec = step_spec(step)
     tagged_events = [tagged(row) for row in events]
     return [
@@ -408,9 +416,22 @@ def build_vectors(mod: Any, test_text: str) -> list[dict[str, Any]]:
                 "step": spec,
             },
             "expected": {
-                "mode": "python_region",
-                "gap_id": GAP_REGION,
+                "mode": "region",
                 "region": region_snapshot(region),
+            },
+        },
+        {
+            "id": "planner_input_format_default_off",
+            "construct": {
+                "type": "planner_default_off",
+                "fn": "plan",
+            },
+            "expected": {
+                "mode": "plan",
+                "source_hash": plan_default_off.source_hash,
+                "fingerprint": plan_default_off.fingerprint,
+                "step_count": len(plan_default_off.steps),
+                "blocked_count": len(plan_default_off.blocked),
             },
         },
     ]
@@ -461,8 +482,8 @@ def main() -> int:
     provenance = {
         "contains_real_data": False,
         "description": (
-            "Synthetic seq-renumber parity. Apply expected values come from the "
-            "pinned blob. The planner seam stays uncovered."
+            "Synthetic seq-renumber parity. Apply expected values, affected_region, "
+            "and planner_input_format_default_off come from the pinned blob."
         ),
         "generator": "rust/parity/recipes/seq-renumber/generate",
         "origin": "synthetic",

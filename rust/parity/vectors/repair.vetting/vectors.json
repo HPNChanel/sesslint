@@ -3,12 +3,8 @@
   "module": "sesslint.repair.vetting",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "vetting_py_sha256": "401497d2da95769599ed736fbbde1e90b6cb898a623661d3f8babdae95bdc609",
-  "vetting_rs_sha256": "e64b6535612bcb2cca3e2d183e4aa5fa17d57d61987e358d6b6cf3e3c46a1938",
-  "known_parity_gaps": [
-    "GAP-vetting-json-dumps: _plan_step_identity calls json.dumps(sort_keys=True, separators=(',', ':')). Rust returns json.dumps is not available and does not emit canonical JSON text.",
-    "GAP-vetting-register-all: vet_plan calls planner_plan, which imports sesslint.repair.recipes_conservative.register_all. Rust stops at that seam and does not compare supplied steps to the derived plan.",
-    "GAP-vetting-step-comparison: after planner_plan returns, Python compares each supplied step via _plan_step_identity and may raise RepairRefused. Rust never reaches step comparison because register_all is unavailable."
-  ],
+  "vetting_rs_sha256": "14e87a8288f84fe7786f1e331298b35f309f759e30a6bb76a5212965e529004a",
+  "known_parity_gaps": [],
   "vectors": [
     {
       "id": "plan_step_identity_seq_one",
@@ -27,8 +23,7 @@
         }
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "json.dumps is not available",
+        "mode": "comparable",
         "pin": {
           "mode": "identity",
           "identity": "{\"min_policy\":\"conservative\",\"params\":{},\"recipe\":\"synthetic-recipe\",\"recipe_version\":\"1.0.0\",\"target_finding_fp\":\"0123456789abcdef\",\"target_index\":0}"
@@ -52,8 +47,7 @@
         }
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "json.dumps is not available",
+        "mode": "comparable",
         "pin": {
           "mode": "identity",
           "identity": "{\"min_policy\":\"conservative\",\"params\":{},\"recipe\":\"synthetic-recipe\",\"recipe_version\":\"1.0.0\",\"target_finding_fp\":\"0123456789abcdef\",\"target_index\":0}"
@@ -79,8 +73,7 @@
         }
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "json.dumps is not available",
+        "mode": "comparable",
         "pin": {
           "mode": "identity",
           "identity": "{\"loss\":{\"discarded-suffix\":2},\"lossy\":true,\"min_policy\":\"conservative\",\"params\":{},\"recipe\":\"synthetic-recipe\",\"recipe_version\":\"1.0.0\",\"target_finding_fp\":\"0123456789abcdef\",\"target_index\":0}"
@@ -189,12 +182,12 @@
           }
         ],
         "acknowledge_side_effects": true,
-        "input_format": "canonical",
-        "gap": "register_all"
+        "input_format": "canonical"
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "sesslint.repair.recipes_conservative.register_all is not available",
+        "mode": "comparable",
+        "error_type": "RepairRefused",
+        "message": "Plan step 41 (recipe 'synthetic-recipe') is not a repair sesslint derives for this source now; export the plan from this exact file (same name and bytes) with this sesslint version",
         "pin": {
           "outcome": "error",
           "error_type": "RepairRefused",
@@ -216,12 +209,12 @@
           }
         ],
         "acknowledge_side_effects": false,
-        "input_format": "canonical",
-        "gap": "register_all"
+        "input_format": "canonical"
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "sesslint.repair.recipes_conservative.register_all is not available",
+        "mode": "comparable",
+        "error_type": "RepairRefused",
+        "message": "Plan step 41 (recipe 'synthetic-recipe') is not a repair sesslint derives for this source now; export the plan from this exact file (same name and bytes) with this sesslint version",
         "pin": {
           "outcome": "error",
           "error_type": "RepairRefused",
@@ -243,12 +236,12 @@
           }
         ],
         "acknowledge_side_effects": false,
-        "input_format": "not-a-format",
-        "gap": "register_all"
+        "input_format": "not-a-format"
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "sesslint.repair.recipes_conservative.register_all is not available",
+        "mode": "comparable",
+        "error_type": "RepairRefused",
+        "message": "Plan step 41 (recipe 'synthetic-recipe') is not a repair sesslint derives for this source now; export the plan from this exact file (same name and bytes) with this sesslint version",
         "pin": {
           "outcome": "error",
           "error_type": "RepairRefused",
@@ -270,16 +263,42 @@
           }
         ],
         "acknowledge_side_effects": true,
-        "input_format": "canonical",
-        "gap": "register_all"
+        "input_format": "canonical"
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "sesslint.repair.recipes_conservative.register_all is not available",
+        "mode": "comparable",
+        "error_type": "RepairRefused",
+        "message": "Plan step 41 (recipe 'synthetic-recipe') is not a repair sesslint derives for this source now; export the plan from this exact file (same name and bytes) with this sesslint version",
         "pin": {
           "outcome": "error",
           "error_type": "RepairRefused",
           "message": "Plan step 41 (recipe 'synthetic-recipe') is not a repair sesslint derives for this source now; export the plan from this exact file (same name and bytes) with this sesslint version"
+        }
+      }
+    },
+    {
+      "id": "vet_plan_matching_empty_sl203_refusal_ok",
+      "construct": {
+        "type": "vet_plan",
+        "plan_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "profile": "neutral",
+        "policy": "conservative",
+        "caller_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "events": [
+          {
+            "kind": "empty"
+          }
+        ],
+        "acknowledge_side_effects": false,
+        "input_format": "canonical",
+        "empty_steps": true
+      },
+      "expected": {
+        "mode": "comparable",
+        "error_type": "Ok",
+        "message": "",
+        "pin": {
+          "outcome": "ok"
         }
       }
     },
@@ -323,11 +342,12 @@
           }
         ],
         "acknowledge_side_effects": true,
-        "input_format": "canonical",
-        "gap": "source_hash_rust_only"
+        "input_format": "canonical"
       },
       "expected": {
-        "mode": "rust_source_hash",
+        "mode": "comparable",
+        "error_type": "RepairRefused",
+        "message": "Plan step 41 (recipe 'synthetic-recipe') is not a repair sesslint derives for this source now; export the plan from this exact file (same name and bytes) with this sesslint version",
         "pin": {
           "outcome": "error",
           "error_type": "RepairRefused",
@@ -353,16 +373,12 @@
           }
         ],
         "acknowledge_side_effects": true,
-        "input_format": "canonical",
-        "gap": "source_hash_rust_only"
+        "input_format": "canonical"
       },
       "expected": {
-        "mode": "rust_source_hash",
-        "pin": {
-          "outcome": "error",
-          "error_type": "PlanSourceMismatch",
-          "message": "Plan source_hash mismatch: plan 'plan-synthetic-hash' matches neither source file SHA-256 ('caller-synthetic-hash') nor the source events hash"
-        }
+        "mode": "comparable",
+        "error_type": "PlanSourceMismatch",
+        "message": "Plan source_hash mismatch: plan 'plan-synthetic-hash' matches neither source file SHA-256 ('caller-synthetic-hash') nor the source events hash"
       }
     },
     {
@@ -434,11 +450,12 @@
           }
         ],
         "acknowledge_side_effects": true,
-        "input_format": "canonical",
-        "gap": "source_hash_rust_only"
+        "input_format": "canonical"
       },
       "expected": {
-        "mode": "rust_source_hash",
+        "mode": "comparable",
+        "error_type": "RepairRefused",
+        "message": "Plan step 41 (recipe 'synthetic-recipe') is not a repair sesslint derives for this source now; export the plan from this exact file (same name and bytes) with this sesslint version",
         "pin": {
           "outcome": "error",
           "error_type": "RepairRefused",
@@ -463,16 +480,12 @@
           }
         ],
         "acknowledge_side_effects": true,
-        "input_format": "canonical",
-        "gap": "source_hash_rust_only"
+        "input_format": "canonical"
       },
       "expected": {
-        "mode": "rust_source_hash",
-        "pin": {
-          "outcome": "error",
-          "error_type": "PlanSourceMismatch",
-          "message": "Plan source_hash mismatch: plan 'plan-synthetic-hash' matches neither source file SHA-256 ('caller-synthetic-hash') nor the source events hash"
-        }
+        "mode": "comparable",
+        "error_type": "PlanSourceMismatch",
+        "message": "Plan source_hash mismatch: plan 'plan-synthetic-hash' matches neither source file SHA-256 ('caller-synthetic-hash') nor the source events hash"
       }
     },
     {
@@ -489,11 +502,12 @@
           }
         ],
         "acknowledge_side_effects": true,
-        "input_format": "canonical",
-        "gap": "source_hash_rust_only"
+        "input_format": "canonical"
       },
       "expected": {
-        "mode": "rust_source_hash",
+        "mode": "comparable",
+        "error_type": "RepairRefused",
+        "message": "Plan step 41 (recipe 'synthetic-recipe') is not a repair sesslint derives for this source now; export the plan from this exact file (same name and bytes) with this sesslint version",
         "pin": {
           "outcome": "error",
           "error_type": "RepairRefused",
@@ -515,16 +529,12 @@
           }
         ],
         "acknowledge_side_effects": true,
-        "input_format": "canonical",
-        "gap": "source_hash_rust_only"
+        "input_format": "canonical"
       },
       "expected": {
-        "mode": "rust_source_hash",
-        "pin": {
-          "outcome": "error",
-          "error_type": "PlanSourceMismatch",
-          "message": "Plan source_hash mismatch: plan 'plan-synthetic-hash' matches neither source file SHA-256 ('caller-synthetic-hash') nor the source events hash"
-        }
+        "mode": "comparable",
+        "error_type": "PlanSourceMismatch",
+        "message": "Plan source_hash mismatch: plan 'plan-synthetic-hash' matches neither source file SHA-256 ('caller-synthetic-hash') nor the source events hash"
       }
     }
   ]

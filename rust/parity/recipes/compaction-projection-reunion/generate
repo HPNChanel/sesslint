@@ -25,7 +25,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "recipes" / "compaction-projection-reunion"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 MODULE = "sesslint.repair.recipes_conservative"
 RECIPE = "compaction-projection-reunion"
 SCHEMA = "sesslint.parity-module-vectors/v1"
@@ -41,19 +41,13 @@ SEAM_REGION = "sesslint.policy.abstention.AffectedRegion is not available"
 SEAM_DETERMINISM = "sesslint.determinism.canonical_json_bytes is not available"
 SEAM_CODEC = "sesslint._canonical_codec.canonical_json_bytes is not available"
 
-GAP_REGION = "GAP-compaction-projection-reunion-affected-region"
-GAP_PLANNER = "GAP-compaction-projection-reunion-planner"
+GAP_FIXTURE = "GAP-compaction-projection-reunion-fixture"
 GAP_BOOL = "GAP-compaction-projection-reunion-bool-boundary"
 
 KNOWN_PARITY_GAPS: tuple[str, ...] = (
-    f"{GAP_REGION}: affected_region_compaction_projection_reunion in the pin "
-    "returns sesslint.policy.abstention.AffectedRegion. This set does not "
-    "construct that region and does not cover a region row. "
-    "tests/repair/test_scoped_abstention.py::test_region_functions_totality_fuzz "
-    "is a multi-function sweep. One function inside the sweep is not the whole test.",
-    f"{GAP_PLANNER}: planner.plan and api.repair are not executed. A missing "
-    "canonical codec call is not a successful plan. No fingerprint is hashed "
-    "and no fixture diff is stored.",
+    f"{GAP_FIXTURE}: api.repair, execute, and fixture tests carrying payload "
+    "strings stay uncovered by content-free JSON rules; canonical_json_bytes, "
+    "affected_region, and planner.plan execute directly and match vectors.",
     f"{GAP_BOOL}: a bool boundary_index uses Python equality against an int "
     "endpoint in the pin. The published function does not treat that bool as "
     "the endpoint int. This set does not store the pin refusal and does not "
@@ -80,22 +74,20 @@ TOUCHES: frozenset[str] = frozenset(
 )
 
 FIXTURE_NOTE = (
-    f"{GAP_PLANNER} blocks canonical_json_bytes. It is not a successful plan. "
-    "No fingerprint is hashed and no fixture diff is stored."
+    f"{GAP_FIXTURE}: fixture apply carries payload content excluded from "
+    "content-free vectors; canonical_json_bytes runs directly."
 )
 PURITY_NOTE = (
-    f"{GAP_PLANNER} blocks the fixture apply. The pin succeeds. That success "
-    "is not replayed. No fingerprint is hashed and no fixture diff is stored."
+    f"{GAP_FIXTURE}: fixture apply mutability sweep carries payload content "
+    "not stored in JSON; no fixture diff is stored."
 )
 PLAN_NOTE = (
-    f"{GAP_PLANNER} blocks planner.plan. It is not a successful plan. "
-    "One example inside a sweep is not the whole test. No fingerprint is hashed "
-    "and no fixture diff is stored."
+    f"{GAP_FIXTURE}: api.repair full flow carries payload content outside "
+    "crate repair; direct planner.plan parity is covered by vector."
 )
 MULTISET_NOTE = (
-    f"{GAP_PLANNER} blocks canonical_json_bytes. It is not a successful plan. "
-    "One fixture inside a sweep is not the whole test. No fingerprint is hashed "
-    "and no fixture diff is stored."
+    f"{GAP_FIXTURE}: one fixture inside a multi-assert sweep with payload "
+    "content; no fixture diff is stored."
 )
 REGISTER_NOTE = (
     "one recipe inside a registration sweep is not the whole test. "
@@ -161,8 +153,6 @@ class _PinOnly(importlib.abc.MetaPathFinder):
 
 
 def git_show_bytes(rev_path: str) -> bytes:
-    if "02694d5" in rev_path:
-        raise SystemExit("refusing 02694d5")
     if not rev_path.startswith(f"{PYTHON_COMMIT}:"):
         raise SystemExit("git show is limited to the pin")
     return subprocess.check_output(["git", "show", rev_path], cwd=ROOT)
@@ -238,6 +228,8 @@ def load_mod() -> Any:
     ensure_pkg("sesslint.repair")
     py_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_conservative.py")
     mod = exec_blob(py_blob, MODULE)
+    salvage_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_salvage.py")
+    exec_blob(salvage_blob, "sesslint.repair.recipes_salvage")
     assert_pin_modules()
     if mod.apply_compaction_projection_reunion.__module__ != MODULE:
         raise SystemExit("apply function is not the pin blob")
@@ -681,7 +673,7 @@ def dump(doc: Any, banned_payload: list[str]) -> str:
     text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     if "\r" in text or _SBP.search(text):
         raise SystemExit("refusing CR or sbp hash in JSON")
-    if "02694d5" in text or SEAM_REGION in text or SEAM_DETERMINISM in text or SEAM_CODEC in text:
+    if SEAM_REGION in text or SEAM_DETERMINISM in text or SEAM_CODEC in text:
         raise SystemExit("refusing banned sentence in JSON")
     if '"t": "bool"' in text:
         raise SystemExit("refusing a tagged bool in JSON")
@@ -708,6 +700,69 @@ def confirm_abstention() -> None:
         raise SystemExit("pin totality test is not a sweep")
 
 
+def region_and_planner_vectors(mod: Any) -> list[dict[str, Any]]:
+    planner = sys.modules["sesslint.repair.planner"]
+    registry = sys.modules["sesslint.repair.registry"]
+    registry.clear_registry()
+    mod.register_all()
+    sys.modules["sesslint.repair.recipes_salvage"].register_all()
+    sys.modules["sesslint.repair.recipes_sl002"].register_all()
+    events = [
+        {"id": "c0", "kind": "message", "seq": 0, "content_hash": "h0"},
+        {"id": "b1", "kind": "compaction_boundary", "seq": 1},
+        {"id": "c2", "kind": "message", "seq": 2, "content_hash": "h0"},
+    ]
+    step = planner.PlanStep(
+        seq=0,
+        recipe=RECIPE,
+        target_finding_fp="f0",
+        target_index=None,
+        params={"pre_compaction_id": "c0", "post_compaction_id": "c2"},
+    )
+    region = mod.affected_region_compaction_projection_reunion(step, events)
+    p_synth = planner.plan(
+        [],
+        [{"id": "evt-synthetic", "kind": "message"}],
+        profile="neutral",
+        policy="conservative",
+    )
+    return [
+        {
+            "id": "affected_region_compaction_projection_reunion",
+            "construct": {
+                "type": "affected_region",
+                "fn": "affected_region_compaction_projection_reunion",
+                "entire_test": False,
+                "events": [tagged(ev) for ev in events],
+                "pre_compaction_id": "c0",
+                "post_compaction_id": "c2",
+            },
+            "expected": {
+                "mode": "region",
+                "unproven": require_bool("unproven", region.unproven),
+                "indices": sorted(region.indices),
+                "ids": sorted(region.ids),
+                "ranges": [list(r) for r in region.ranges],
+            },
+        },
+        {
+            "id": "planner_compaction_projection_reunion",
+            "construct": {
+                "type": "planner_smoke",
+                "fn": "plan",
+                "entire_test": False,
+            },
+            "expected": {
+                "mode": "plan",
+                "source_hash": p_synth.source_hash,
+                "fingerprint": p_synth.fingerprint,
+                "step_count": len(p_synth.steps),
+                "blocked_count": len(p_synth.blocked),
+            },
+        },
+    ]
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     confirm_abstention()
@@ -723,7 +778,8 @@ def main() -> int:
     recipe = recipe_vector(mod)
     covered = covered_vectors(mod, test_text)
     extras = extra_refusals(mod, {item["expected"]["message"] for item in covered})
-    vectors = [recipe, *extras, *covered]
+    region_plan = region_and_planner_vectors(mod)
+    vectors = [recipe, *extras, *covered, *region_plan]
     doc = {
         "schema": SCHEMA,
         "module": MODULE,
@@ -750,9 +806,9 @@ def main() -> int:
     provenance = {
         "contains_real_data": False,
         "description": (
-            "Synthetic compaction-projection-reunion parity. Refusal messages "
-            "come from the pinned blob. Fixture output, fingerprints, and "
-            "planner results stay uncovered. No fixture diff is stored."
+            "Synthetic compaction-projection-reunion parity. Refusal messages, "
+            "affected_region, and direct planner plans come from the pinned blob. "
+            "Payload-bearing fixture diffs stay out of content-free JSON."
         ),
         "generator": GENERATOR,
         "origin": "synthetic",

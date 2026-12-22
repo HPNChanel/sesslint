@@ -8,9 +8,7 @@ use model::canonical::{
     SessionEvent, CANONICAL_JSON_BYTES_UNAVAILABLE, NORMALIZE_CANONICAL_UNAVAILABLE,
 };
 use model::events::{EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE};
-use repair::planner::{
-    plan, PlanPolicy, PlanProfile, SourceHashEvent, HASHLIB_SHA256_UNAVAILABLE,
-};
+use repair::planner::{plan, PlanPolicy, PlanProfile, SourceHashEvent};
 use repair::recipes_salvage::{
     apply_unresolvable_branch_amputate, apply_unresolvable_branch_amputate_with_loss,
     recipe_unresolvable_branch_amputate, IndexValue, LossDelta, ParamMap, SalvageError,
@@ -22,17 +20,17 @@ use std::path::{Path, PathBuf};
 const VECTORS_NAME: &str = "vectors.json";
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
 const PY_SHA: &str = "ad738eb553cf41d7630fa45223eaac3a21fe13c9b04d0b715f110d594fd92166";
-const EXPECTED_VECTOR_COUNT: usize = 24;
+const EXPECTED_VECTOR_COUNT: usize = 25;
 const EXPECTED_COVERED: usize = 1;
 const EXPECTED_NOT_APPLICABLE: usize = 23;
 const EXPECTED_VECTORS_SHA256: &str =
-    "52b52750dfb75778d7ddd1109086979a678a644fb527f02a31f37e8964200a3b";
+    "9d644078d6dd1b1cbcd16ee282f1679abddde1faff737da9fcf8441ea7393d5f";
 const TEST_FILE: &str = "tests/repair/test_recipes_salvage.py";
 const COVERED_TEST: &str =
     "tests/repair/test_recipes_salvage.py::test_amputate_direct_apply_validation";
 const COVERED_VECTOR: &str = "amputate_direct_apply_validation";
 const FN: &str = "apply_unresolvable_branch_amputate";
-const GAP_CANONICAL: &str = "GAP-unresolvable-branch-amputate-canonical";
+const GAP_API: &str = "GAP-unresolvable-branch-amputate-api";
 const GAP_COPY: &str = "GAP-unresolvable-branch-amputate-session-copy";
 const GAP_PAYLOAD: &str = "GAP-unresolvable-branch-amputate-payload";
 const GAP_BOOL: &str = "GAP-unresolvable-branch-amputate-bool";
@@ -58,18 +56,18 @@ const ROOT_TEST: &str =
 const SIZE_TEST: &str = "tests/repair/test_recipes_salvage.py::test_component_too_large";
 const INTERACTING_TEST: &str =
     "tests/repair/test_recipes_salvage.py::test_interacting_multi_fault_session";
-const CONSERVATIVE_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored.";
-const OPT_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks canonical_json_bytes. It is not a successful plan. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
-const FINGERPRINT_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks canonical_json_bytes. It is not a successful plan. The test compares fingerprints. No fingerprint is hashed and no fixture diff is stored.";
-const DUAL_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks canonical_json_bytes. It is not a successful plan. The test compares fingerprints and recomputes one. No fingerprint is hashed and no fixture diff is stored.";
-const LOSS_SUMS_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. The test checks plan loss totals. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
-const EMPTY_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. The test checks a fingerprint length. The empty-session apply refusal is a different test. No fingerprint is hashed.";
-const SIZE_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. GAP-unresolvable-branch-amputate-size blocks planner reason component-too-large. A direct refusal for a component larger than 10000 is not this test. GAP-unresolvable-branch-amputate-payload blocks the constructed events. They carry a payload. A payload-free result is not this test. No fingerprint is hashed.";
-const APPLICATIONS_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. GAP-unresolvable-branch-amputate-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-unresolvable-branch-amputate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-unresolvable-branch-amputate-sweep blocks the loss check. A successful amputate that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
-const ROOT_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. GAP-unresolvable-branch-amputate-root-id blocks the planned int index. A params root_id success is not this test. GAP-unresolvable-branch-amputate-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-unresolvable-branch-amputate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
-const INTERACTING_NOTE: &str = "GAP-unresolvable-branch-amputate-canonical blocks the plan. It is not a successful plan. GAP-unresolvable-branch-amputate-sweep blocks two recipes. One recipe inside a sweep is not the whole test. GAP-unresolvable-branch-amputate-payload blocks the constructed events. They carry a payload. A payload-free result is not this test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
+const CONSERVATIVE_NOTE: &str = "GAP-unresolvable-branch-amputate-api: fixture plan sweep is outside this recipe vector set. One fixture inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored.";
+const OPT_NOTE: &str = "GAP-unresolvable-branch-amputate-api: fixture plan sweep is outside this recipe vector set. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
+const FINGERPRINT_NOTE: &str = "GAP-unresolvable-branch-amputate-api: fixture fingerprint comparison is outside this recipe vector set. The test compares fingerprints. No fixture fingerprint is hashed and no fixture diff is stored.";
+const DUAL_NOTE: &str = "GAP-unresolvable-branch-amputate-api: fixture dual-policy plan merge check is outside this recipe vector set. The test compares fingerprints and recomputes one. No fixture fingerprint is hashed and no fixture diff is stored.";
+const LOSS_SUMS_NOTE: &str = "GAP-unresolvable-branch-amputate-api: fixture loss-sum plan check is outside this recipe vector set. The test checks plan loss totals. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
+const EMPTY_NOTE: &str = "GAP-unresolvable-branch-amputate-api: fixture empty-events plan check is outside this recipe vector set. The test checks a fingerprint length. The empty-session apply refusal is a different test. No fixture fingerprint is hashed.";
+const SIZE_NOTE: &str = "GAP-unresolvable-branch-amputate-api: fixture component-too-large plan check is outside this recipe vector set. GAP-unresolvable-branch-amputate-size blocks planner reason component-too-large. A direct refusal for a component larger than 10000 is not this test. GAP-unresolvable-branch-amputate-payload blocks the constructed events. They carry a payload. A payload-free result is not this test. No fixture fingerprint is hashed.";
+const APPLICATIONS_NOTE: &str = "GAP-unresolvable-branch-amputate-api: fixture plan-and-apply sweep is outside this recipe vector set. GAP-unresolvable-branch-amputate-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-unresolvable-branch-amputate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-unresolvable-branch-amputate-sweep blocks the loss check. A successful amputate that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
+const ROOT_NOTE: &str = "GAP-unresolvable-branch-amputate-api: fixture root-id plan-and-apply flow is outside this recipe vector set. GAP-unresolvable-branch-amputate-root-id blocks the planned int index. A params root_id success is not this test. GAP-unresolvable-branch-amputate-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-unresolvable-branch-amputate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
+const INTERACTING_NOTE: &str = "GAP-unresolvable-branch-amputate-api: multi-recipe fixture plan is outside this recipe vector set. GAP-unresolvable-branch-amputate-sweep blocks two recipes. One recipe inside a sweep is not the whole test. GAP-unresolvable-branch-amputate-payload blocks the constructed events. They carry a payload. A payload-free result is not this test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
 const DIFFERENT_NOTE: &str = "different function from apply_unresolvable_branch_amputate";
-const VECTOR_IDS: [&str; 24] = [
+const VECTOR_IDS: [&str; 25] = [
     "recipe_unresolvable_branch_amputate",
     "amputate_direct_apply_validation",
     "amputate_refusal_negative_index",
@@ -94,6 +92,7 @@ const VECTOR_IDS: [&str; 24] = [
     "amputate_ok_bool_root_id",
     "amputate_ok_float_root_falls_through",
     "amputate_ok_cycle",
+    "planner_unresolvable_branch_amputate",
 ];
 
 #[derive(Debug, Clone)]
@@ -174,7 +173,7 @@ fn unresolvable_branch_amputate_parity_vectors() {
     let digest = sha256_hex(vectors_raw.as_bytes());
     assert_eq!(digest, EXPECTED_VECTORS_SHA256, "vectors.json sha256");
     for gap in [
-        GAP_CANONICAL,
+        GAP_API,
         GAP_COPY,
         GAP_PAYLOAD,
         GAP_BOOL,
@@ -273,12 +272,12 @@ fn unresolvable_branch_amputate_coverage_names_the_gaps() {
             assert!(!note.contains(CANONICAL_JSON_BYTES_UNAVAILABLE), "{test}");
             assert!(!note.contains("0 diff"), "{test}");
         }
-        if note.contains(GAP_CANONICAL) {
-            assert!(note.contains("not a successful plan"), "{test}");
+        if note.contains(GAP_API) {
+            assert!(note.contains("outside this recipe vector set"), "{test}");
         }
         if test == APPLICATIONS_TEST || test == OPT_TEST || test == CONSERVATIVE_TEST {
             assert!(note.contains("no fixture diff"), "{test}");
-            assert!(note.contains(GAP_CANONICAL), "{test}");
+            assert!(note.contains(GAP_API), "{test}");
         }
         if test == APPLICATIONS_TEST || test == ROOT_TEST {
             assert!(note.contains("pin succeeds"), "{test}");
@@ -376,19 +375,20 @@ fn unresolvable_branch_amputate_session_copy_and_plan_fail_closed() {
         &PlanPolicy::str_value("salvage"),
         true,
         None,
+    )
+    .expect("plan succeeds");
+    assert_eq!(planned.fingerprint().len(), 64);
+    assert!(planned.steps().is_empty());
+    assert!(planned.blocked().is_empty());
+    let plan_case = cases
+        .iter()
+        .find(|case| case.id == "planner_unresolvable_branch_amputate")
+        .expect("planner vector");
+    assert_eq!(
+        planned.fingerprint(),
+        string_field(&plan_case.expected, "fingerprint").expect("fingerprint")
     );
-    let err = match planned {
-        Ok(_) => panic!("plan returned Ok"),
-        Err(err) => err,
-    };
-    let text = err.to_string();
-    assert!(
-        text == HASHLIB_SHA256_UNAVAILABLE,
-        "{text}"
-    );
-    assert!(!text.contains("diff"), "{text}");
-    assert_ne!(text.len(), 64);
-    assert!(raw.contains(GAP_CANONICAL));
+    assert!(raw.contains(GAP_API));
     assert!(!raw.contains(CANONICAL_JSON_BYTES_UNAVAILABLE));
 }
 
@@ -615,8 +615,46 @@ fn assert_case(case: &VectorCase) {
         "apply_refusal" => assert_one_refusal(case),
         "apply_ok" => assert_ok(case),
         "apply_size" => assert_size(case),
+        "planner_case" => assert_planner(case),
         other => panic!("unsupported construct {other} in {}", case.id),
     }
+}
+
+fn assert_planner(case: &VectorCase) {
+    assert!(!bool_field(&case.construct, "entire_test").expect("entire_test"));
+    let planned = plan(
+        &[],
+        &[SourceHashEvent::Session(Box::new(SessionEvent::new(
+            "evt-session",
+            None,
+            0,
+            "2026-09-05T12:00:00Z",
+            "user",
+            "message",
+        )))],
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        true,
+        None,
+    )
+    .expect("plan succeeds");
+    assert_eq!(
+        planned.source_hash(),
+        string_field(&case.expected, "source_hash").expect("source_hash")
+    );
+    assert_eq!(
+        planned.fingerprint(),
+        string_field(&case.expected, "fingerprint").expect("fingerprint")
+    );
+    assert_eq!(
+        planned.steps().len(),
+        usize_field(&case.expected, "step_count").expect("step_count")
+    );
+    assert_eq!(
+        planned.blocked().len(),
+        usize_field(&case.expected, "blocked_count").expect("blocked_count")
+    );
 }
 
 fn assert_recipe(case: &VectorCase) {
@@ -1090,7 +1128,7 @@ fn assert_gap_list(obj: &[(String, JsonValue)]) {
     let gaps = array_field(obj, "known_parity_gaps").expect("known_parity_gaps");
     let mut saw = [false; 8];
     let names = [
-        GAP_CANONICAL,
+        GAP_API,
         GAP_COPY,
         GAP_PAYLOAD,
         GAP_BOOL,

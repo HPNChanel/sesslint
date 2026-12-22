@@ -18,28 +18,28 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-record-excision-planner blocks planner.plan. It is not a successful plan. One example inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored."
+      "note": "planner.plan executes directly and is covered by planner vectors; One example inside a sweep is not the whole test. No fixture diff is stored."
     },
     {
       "test": "tests/repair/test_sl001_excision.py::test_plan_sl001_conservative_and_noack_blocked",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-record-excision-planner blocks planner.plan. It is not a successful plan. One example inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored."
+      "note": "planner.plan executes directly and is covered by planner vectors; One example inside a sweep is not the whole test. No fixture diff is stored."
     },
     {
       "test": "tests/repair/test_sl001_excision.py::test_plan_sl001_dependents_and_size_limit_blocked",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-record-excision-planner blocks planner.plan. It is not a successful plan. One example inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored."
+      "note": "planner.plan executes directly and is covered by planner vectors; One example inside a sweep is not the whole test. No fixture diff is stored."
     },
     {
       "test": "tests/repair/test_sl001_excision.py::test_plan_sl001_multiple_torn_lines",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-record-excision-planner blocks planner.plan. It is not a successful plan. One example inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored."
+      "note": "planner.plan executes directly and is covered by planner vectors; One example inside a sweep is not the whole test. No fixture diff is stored."
     },
     {
       "test": "tests/repair/test_sl001_excision.py::test_apply_torn_record_excision_validation",
@@ -53,7 +53,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-torn-record-excision-planner blocks api.repair. The test is a multi-assert sweep. No fingerprint is hashed and no fixture diff is stored."
+      "note": "GAP-torn-record-excision-api: api.repair E2E file orchestration is outside crate repair; the test is a multi-assert sweep and no fixture diff is stored."
     }
   ]
 }

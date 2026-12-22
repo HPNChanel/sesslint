@@ -10,56 +10,56 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan; one assertion inside a multi-assert sweep is not the whole test"
+      "note": "GAP-seq-renumber-api: calls api.plan/api.repair file orchestration; one assertion inside a multi-assert sweep is not the whole test"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_adjacent_dup_still_collapses",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan; one assertion inside a multi-assert sweep is not the whole test"
+      "note": "GAP-seq-renumber-api: calls api.plan/api.repair file orchestration; one assertion inside a multi-assert sweep is not the whole test"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_conflicting_dup_blocked_manual",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan"
+      "note": "GAP-seq-renumber-api: calls api.plan/api.repair file orchestration"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_drop_removes_only_later_identicals",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan"
+      "note": "GAP-seq-renumber-api: calls api.plan/api.repair file orchestration"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_renumbered_seq_contiguous",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan"
+      "note": "GAP-seq-renumber-api: calls api.plan/api.repair file orchestration"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_no_renumber_without_drops",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan"
+      "note": "GAP-seq-renumber-api: calls api.plan/api.repair file orchestration"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_no_renumber_on_vendor_input",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan; vendor input stays skipped and is not renumbered"
+      "note": "GAP-seq-renumber-api: vendor input stays skipped and is not renumbered; tested via api.plan file loading outside crate repair"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_repair_output_idempotent",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan; one assertion inside a multi-assert sweep is not the whole test"
+      "note": "GAP-seq-renumber-api: calls api.plan/api.repair file orchestration; one assertion inside a multi-assert sweep is not the whole test"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_seq_renumber_step_idempotent",
@@ -87,21 +87,21 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan"
+      "note": "GAP-seq-renumber-api: calls api.plan/api.repair file orchestration"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_seq_renumber_absent_when_no_steps",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan"
+      "note": "GAP-seq-renumber-api: calls api.plan/api.repair file orchestration"
     },
     {
       "test": "tests/repair/test_t04_recipes.py::test_planner_input_format_default_off",
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-seq-renumber-planner blocks a full plan"
+      "note": "direct planner.plan call covered in planner_input_format_default_off vector"
     }
   ]
 }

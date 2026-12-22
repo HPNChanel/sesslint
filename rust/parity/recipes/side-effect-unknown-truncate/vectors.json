@@ -5,7 +5,7 @@
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipes_salvage_py_sha256": "ad738eb553cf41d7630fa45223eaac3a21fe13c9b04d0b715f110d594fd92166",
   "known_parity_gaps": [
-    "GAP-side-effect-unknown-truncate-canonical: planner.plan is not run. A missing canonical codec call is not a successful plan. tests/repair/test_recipes_salvage.py::test_conservative_default_blocks_salvage checks a fingerprint for three fixtures. One fixture inside a sweep is not the whole test. tests/repair/test_recipes_salvage.py::test_salvage_opt_in compares a plan dict for three recipes. One recipe inside a sweep is not the whole test. tests/repair/test_recipes_salvage.py::test_acknowledgement compares plan dicts. tests/repair/test_recipes_salvage.py::test_salvage_recipe_applications plans and then applies. tests/repair/test_recipes_salvage.py::test_interacting_multi_fault_session plans two recipes. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.",
+    "GAP-side-effect-unknown-truncate-api: fixture-level api.repair, execute, and multi-recipe fixture plan sweeps live outside this recipe vector set (planner.plan on synthetic payload-free events executes cleanly). tests/repair/test_recipes_salvage.py::test_conservative_default_blocks_salvage checks a fingerprint for three fixtures. One fixture inside a sweep is not the whole test. tests/repair/test_recipes_salvage.py::test_salvage_opt_in compares a plan dict for three recipes. One recipe inside a sweep is not the whole test. tests/repair/test_recipes_salvage.py::test_acknowledgement compares plan dicts. tests/repair/test_recipes_salvage.py::test_salvage_recipe_applications plans and then applies. tests/repair/test_recipes_salvage.py::test_interacting_multi_fault_session plans two recipes. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.",
     "GAP-side-effect-unknown-truncate-session-copy: a SessionEvent prefix copies in the pin. This crate stops on that value. A rust seam while the pin succeeds is not coverage. That success is not replayed. tests/repair/test_recipes_salvage.py::test_salvage_recipe_applications uses SessionEvent records from the fixture. One recipe inside a sweep is not the whole test.",
     "GAP-side-effect-unknown-truncate-payload: tests/repair/test_recipes_salvage.py::test_salvage_recipe_applications and tests/repair/test_recipes_salvage.py::test_interacting_multi_fault_session carry payload on the events. This set does not store payload content. A payload-free result is not that test. tests/repair/test_recipes_salvage.py::test_salvage_opt_in, tests/repair/test_recipes_salvage.py::test_acknowledgement, and tests/repair/test_recipes_salvage.py::test_conservative_default_blocks_salvage load the same fixture.",
     "GAP-side-effect-unknown-truncate-bool: a True cut slices in the pin when the session length is greater than one. The published function returns a different error. This set does not claim that success. A rust seam while the pin succeeds is not coverage. That success is not replayed.",
@@ -2279,6 +2279,21 @@
             ]
           ]
         }
+      }
+    },
+    {
+      "id": "planner_side_effect_unknown_truncate",
+      "construct": {
+        "type": "planner_case",
+        "fn": "plan",
+        "entire_test": false
+      },
+      "expected": {
+        "mode": "plan",
+        "source_hash": "6c2282650f6ab9aad2731e94451cf432fbbd88e3aa01c63b8b38bbc4c4e834f6",
+        "fingerprint": "03c201dda81cfe676b28de0d4fd0ec9d09a93f9a3a6c702253cbf8e42a9fca0e",
+        "step_count": 0,
+        "blocked_count": 0
       }
     }
   ]

@@ -1,23 +1,27 @@
 //! Parity for `sesslint.repair.recipes_conservative` against pinned Python vectors.
 
+use checks::abstention::AffectedRegion;
 use model::codes::{SL003, SL004, SL005, SL101, SL104, SL108, SL203};
 use model::events::{EventField, EventMapping, EventValue};
 use repair::recipes_conservative::{
+    affected_region_compaction_projection_reunion, affected_region_duplicate_projection_removal,
+    affected_region_identical_duplicate_collapse, affected_region_identical_duplicate_drop,
+    affected_region_proven_unique_parent_restore, affected_region_seq_renumber,
     apply_compaction_projection_reunion, apply_duplicate_projection_removal,
     apply_identical_duplicate_collapse, apply_proven_unique_parent_restore,
     apply_terminal_suffix_discard, register_all, ConservativeError, IndexValue, ParamMap,
     RecipeStep, ALL,
 };
 use repair::registry::{clear_registry, get_recipe, list_recipes, recipes_for};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
 const VECTORS_REL: &str = "../../parity/vectors/repair.recipes_conservative/vectors.json";
-const EXPECTED_VECTOR_COUNT: usize = 12;
+const EXPECTED_VECTOR_COUNT: usize = 13;
 const EXPECTED_VECTORS_SHA256: &str =
-    "ea4ae0f5c9e9f043f29acfca69f79b5a00e2f3856f854d5e0d046ba569e8ffb7";
-const GAP_AFFECTED_REGION: &str = "GAP-recipes-conservative-affected-region";
+    "48664d5a1879140da388fedbb51f32a3453ef1816e4427dbcd0babdd2f0b00cf";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -48,10 +52,6 @@ fn recipes_conservative_module_parity_vectors() {
         .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
     let normalized = raw.replace("\r\n", "\n");
     let digest = sha256_hex(normalized.as_bytes());
-    assert!(
-        normalized.contains(GAP_AFFECTED_REGION),
-        "vectors must record the affected-region gap"
-    );
     assert_eq!(
         digest, EXPECTED_VECTORS_SHA256,
         "vectors.json sha256 must match generator"
@@ -77,6 +77,7 @@ fn assert_case(case: &VectorCase) {
         "fixture_apply" => assert_fixture_apply(case),
         "fixture_parent_restore" => assert_fixture_parent_restore(case),
         "apply" => assert_apply(case),
+        "affected_region_matrix" => assert_affected_region_matrix(case),
         other => panic!("unsupported construct {other} in {}", case.id),
     }
 }
@@ -221,6 +222,100 @@ fn assert_apply(case: &VectorCase) {
     let out =
         dispatch_apply(&fn_name, &events, &step).unwrap_or_else(|err| panic!("{}: {err}", case.id));
     assert_pin_ok(&case.id, &out, pin);
+}
+
+fn dispatch_affected_region(
+    fn_name: &str,
+    step: &RecipeStep,
+    events: &[EventValue],
+) -> AffectedRegion {
+    match fn_name {
+        "affected_region_identical_duplicate_collapse" => {
+            affected_region_identical_duplicate_collapse(step, events)
+        }
+        "affected_region_proven_unique_parent_restore" => {
+            affected_region_proven_unique_parent_restore(step, events)
+        }
+        "affected_region_compaction_projection_reunion" => {
+            affected_region_compaction_projection_reunion(step, events)
+        }
+        "affected_region_duplicate_projection_removal" => {
+            affected_region_duplicate_projection_removal(step, events)
+        }
+        "affected_region_identical_duplicate_drop" => {
+            affected_region_identical_duplicate_drop(step, events)
+        }
+        "affected_region_seq_renumber" => affected_region_seq_renumber(step, events),
+        other => panic!("unknown affected_region fn {other}"),
+    }
+}
+
+fn assert_affected_region_matrix(case: &VectorCase) {
+    let cases = array_field(&case.construct, "cases").expect("cases");
+    let pin = object_field(&case.expected, "pin").expect("pin");
+    let want_rows = array_field(pin, "rows").expect("rows");
+    assert_eq!(cases.len(), want_rows.len(), "{}", case.id);
+    for (spec_node, want_node) in cases.iter().zip(want_rows.iter()) {
+        let spec = as_object(spec_node, "case").expect("case object");
+        let want = as_object(want_node, "row").expect("row object");
+        let fn_name = string_field(spec, "fn").expect("fn");
+        assert_eq!(
+            fn_name,
+            string_field(want, "fn").expect("want fn"),
+            "{}",
+            case.id
+        );
+        let events = plain_events_from_json(
+            spec.iter()
+                .find(|(k, _)| k == "events")
+                .map(|(_, v)| v)
+                .expect("events"),
+        )
+        .expect("events");
+        let step_obj = object_field(spec, "step").expect("step");
+        let step = recipe_step_from_tagged(step_obj).expect("step");
+        let region = dispatch_affected_region(&fn_name, &step, &events);
+        assert_eq!(
+            region.unproven(),
+            bool_field(want, "unproven").expect("unproven"),
+            "{} {fn_name}",
+            case.id
+        );
+        let want_indices: BTreeSet<i64> = array_field(want, "indices")
+            .expect("indices")
+            .iter()
+            .map(|val| match val {
+                JsonValue::Number(raw) => raw.parse::<i64>().expect("index"),
+                _ => panic!("index int"),
+            })
+            .collect();
+        assert_eq!(region.indices(), &want_indices, "{} {fn_name}", case.id);
+        let want_ids: BTreeSet<String> = string_array(want, "ids")
+            .expect("ids")
+            .into_iter()
+            .collect();
+        assert_eq!(region.ids(), &want_ids, "{} {fn_name}", case.id);
+        let want_ranges: Vec<(i64, i64)> = array_field(want, "ranges")
+            .expect("ranges")
+            .iter()
+            .map(|pair| match pair {
+                JsonValue::Array(items) if items.len() == 2 => match (&items[0], &items[1]) {
+                    (JsonValue::Number(a), JsonValue::Number(b)) => (
+                        a.parse::<i64>().expect("start"),
+                        b.parse::<i64>().expect("end"),
+                    ),
+                    _ => panic!("range ints"),
+                },
+                _ => panic!("range pair"),
+            })
+            .collect();
+        assert_eq!(
+            region.ranges(),
+            want_ranges.as_slice(),
+            "{} {fn_name}",
+            case.id
+        );
+    }
 }
 
 fn assert_precondition_display(err: &ConservativeError, want: &str, case_id: &str) {
@@ -505,6 +600,12 @@ fn decode_tagged_field(value: &JsonValue) -> Result<EventField, ParseError> {
             let entries = array_field(obj, "entries")?;
             let pairs = decode_tagged_mapping_entries(entries)?;
             Ok(EventField::Mapping(EventMapping::new(pairs)))
+        }
+        "list" => {
+            let items = array_field(obj, "items")?;
+            let mapped: Result<Vec<EventField>, ParseError> =
+                items.iter().map(decode_tagged_field).collect();
+            Ok(EventField::List(mapped?))
         }
         _ => Err(ParseError {
             message: format!("tag {tag}"),

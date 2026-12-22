@@ -3,7 +3,7 @@
   "module": "sesslint.repair",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "repair_init_py_sha256": "7f8ffb2a4432851dd2e2bf1f36ec754bf8d23221e8d8f148456a53ac2d2a9f5d",
-  "repair_lib_rs_sha256": "0d57187b4d4c97cf83eceafe3381aa7c6d7b233d25cb71d585db317fe10de765",
+  "repair_lib_rs_sha256": "3756f3d261334aa00b707077960a119a2e92b8f41a8efc52417f80f3687cabd1",
   "python_all": [
     "ALLOWED_LOSS_CLASSES",
     "ASSURANCE_CEILING_TABLE",

@@ -4,10 +4,9 @@
   "recipe": "seq-renumber",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipes_conservative_py_sha256": "06c439a569ceb6aebad8bf4afa0c65a3a28c78819e14ecf1df66df11c73620c0",
-  "recipes_conservative_rs_sha256": "28bde31641473e6e70dc5a184b49b9ac7f91f7fc3122074229f68f25ac59b267",
+  "recipes_conservative_rs_sha256": "4dd65d02ca6b5f96bae83638722ee9a8da30356aaec67a1e41c794f20eb9c6d1",
   "known_parity_gaps": [
-    "GAP-seq-renumber-affected-region: Python affected_region_seq_renumber returns an empty sesslint.policy.abstention.AffectedRegion. Rust does not construct that type. The seam is not covered.",
-    "GAP-seq-renumber-planner: the planner seam blocks a full plan. Vendor input stays skipped and is not renumbered. fixtures/repair/t04_seq_renumber/source.jsonl is not applied."
+    "GAP-seq-renumber-api: tests calling sesslint.api.plan or api.repair (including vendor fixture skipping on fixtures/repair/t04_seq_renumber/source.jsonl) require scan/checks/api orchestration outside crate repair; repair::planner::plan executes directly and is covered."
   ],
   "vectors": [
     {
@@ -303,14 +302,27 @@
         }
       },
       "expected": {
-        "mode": "python_region",
-        "gap_id": "GAP-seq-renumber-affected-region",
+        "mode": "region",
         "region": {
           "unproven": false,
           "indices": [],
           "ids": [],
           "ranges": []
         }
+      }
+    },
+    {
+      "id": "planner_input_format_default_off",
+      "construct": {
+        "type": "planner_default_off",
+        "fn": "plan"
+      },
+      "expected": {
+        "mode": "plan",
+        "source_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "fingerprint": "d7b6517f7ffba83bd2b17e8b8a272335c98845ed9efe71175bcae522dcdb7e8f",
+        "step_count": 0,
+        "blocked_count": 0
       }
     }
   ]

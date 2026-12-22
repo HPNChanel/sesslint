@@ -15,21 +15,16 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 RECIPES_SALVAGE_PY_SHA256 = (
     "ad738eb553cf41d7630fa45223eaac3a21fe13c9b04d0b715f110d594fd92166"
 )
 RECIPES_SALVAGE_RS_SHA256 = (
-    "7d4e52fda15fbdc6a5d4b131ef01138132f9026553d26cf5798c479be8f7b584"
+    "2819164642babf27bedb21a5c4160278177e369c68a0b6b05c2743101ef9b672"
 )
 MODULE = "sesslint.repair.recipes_salvage"
-GAP_ORPHAN_REGION = "GAP-recipes-salvage-affected-region-orphan"
 
-KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    f"{GAP_ORPHAN_REGION}: Python affected_region_orphan_result_drop returns "
-    "sesslint.policy.abstention.AffectedRegion. Rust returns AffectedRegionUnavailable; "
-    "parity asserts Rust Display only.",
-)
+KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = ()
 
 PIN_CLOSURE = [
     "errors.py",
@@ -815,8 +810,7 @@ def run_affected_region_gap(mod: Any, events: list[dict[str, Any]], step: dict[s
     ids = sorted(region.ids) if region.ids is not None else []
     ranges = [list(pair) for pair in region.ranges] if region.ranges else []
     return {
-        "mode": "gap",
-        "gap_id": GAP_ORPHAN_REGION,
+        "mode": "comparable",
         "region": {
             "unproven": bool(region.unproven),
             "indices": indices,

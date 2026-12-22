@@ -15,30 +15,16 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 VETTING_PY_SHA256 = (
     "401497d2da95769599ed736fbbde1e90b6cb898a623661d3f8babdae95bdc609"
 )
 VETTING_RS_SHA256 = (
-    "e64b6535612bcb2cca3e2d183e4aa5fa17d57d61987e358d6b6cf3e3c46a1938"
+    "14e87a8288f84fe7786f1e331298b35f309f759e30a6bb76a5212965e529004a"
 )
 MODULE = "sesslint.repair.vetting"
-JSON_DUMPS_SEAM = "json.dumps is not available"
-REGISTER_ALL_SEAM = (
-    "sesslint.repair.recipes_conservative.register_all is not available"
-)
 
-KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "GAP-vetting-json-dumps: _plan_step_identity calls json.dumps(sort_keys=True, "
-    "separators=(',', ':')). Rust returns json.dumps is not available and does not "
-    "emit canonical JSON text.",
-    "GAP-vetting-register-all: vet_plan calls planner_plan, which imports "
-    "sesslint.repair.recipes_conservative.register_all. Rust stops at that seam and "
-    "does not compare supplied steps to the derived plan.",
-    "GAP-vetting-step-comparison: after planner_plan returns, Python compares each "
-    "supplied step via _plan_step_identity and may raise RepairRefused. Rust never "
-    "reaches step comparison because register_all is unavailable.",
-)
+KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = ()
 
 PIN_CLOSURE = [
     "errors.py",
@@ -242,7 +228,7 @@ def build_events(canonical: Any, spec: list[dict[str, Any]]) -> list[Any]:
                 )
             )
         elif kind == "mapping_placeholder":
-            out.append(object())
+            out.append({"id": "evt-a"})
         else:
             raise SystemExit(f"unknown event kind {kind!r}")
     return out
@@ -253,8 +239,7 @@ def run_plan_step_identity(vetting: Any, planner: Any, construct: dict[str, Any]
     step = step_from_dict(planner, data)
     identity = vetting._plan_step_identity(step)
     return {
-        "mode": "rust_seam",
-        "seam": JSON_DUMPS_SEAM,
+        "mode": "comparable",
         "pin": {"mode": "identity", "identity": identity},
     }
 
@@ -267,12 +252,24 @@ def run_vet_plan(
     canonical: Any,
     construct: dict[str, Any],
 ) -> dict[str, Any]:
-    supplied = supplied_plan_direct(
-        planner,
-        construct["plan_hash"],
-        construct["profile"],
-        construct["policy"],
-    )
+    if construct.get("empty_steps"):
+        supplied = planner.RepairPlan(
+            source_hash=construct["plan_hash"],
+            profile=construct["profile"],
+            policy=construct["policy"],
+            steps=(),
+            blocked=(),
+            loss_accounting=planner.Loss(),
+            fingerprint="synthetic-fingerprint",
+            version=planner.PLAN_VERSION,
+        )
+    else:
+        supplied = supplied_plan_direct(
+            planner,
+            construct["plan_hash"],
+            construct["profile"],
+            construct["policy"],
+        )
     events = build_events(canonical, construct.get("events", [{"kind": "empty"}]))
     findings = [marker_finding(finding, codes)]
     info = exc_info(
@@ -285,16 +282,16 @@ def run_vet_plan(
             input_format=construct.get("input_format", "canonical"),
         )
     )
-    gap = construct.get("gap")
-    if gap == "register_all":
-        return {
-            "mode": "rust_seam",
-            "seam": REGISTER_ALL_SEAM,
-            "pin": info,
-        }
-    if gap == "source_hash_rust_only":
+    if construct.get("gap") == "source_hash_rust_only":
         return {
             "mode": "rust_source_hash",
+            "pin": info,
+        }
+    if info["outcome"] == "ok":
+        return {
+            "mode": "comparable",
+            "error_type": "Ok",
+            "message": "",
             "pin": info,
         }
     if info["outcome"] == "error" and info["error_type"] == "PlanSourceMismatch":
@@ -377,7 +374,6 @@ def vector_specs(planner: Any) -> list[dict[str, Any]]:
                     "events": empty_events,
                     "acknowledge_side_effects": True,
                     "input_format": "canonical",
-                    "gap": "register_all",
                 },
             },
             {
@@ -391,7 +387,6 @@ def vector_specs(planner: Any) -> list[dict[str, Any]]:
                     "events": empty_events,
                     "acknowledge_side_effects": False,
                     "input_format": "canonical",
-                    "gap": "register_all",
                 },
             },
             {
@@ -405,7 +400,6 @@ def vector_specs(planner: Any) -> list[dict[str, Any]]:
                     "events": empty_events,
                     "acknowledge_side_effects": False,
                     "input_format": "not-a-format",
-                    "gap": "register_all",
                 },
             },
             {
@@ -419,7 +413,20 @@ def vector_specs(planner: Any) -> list[dict[str, Any]]:
                     "events": empty_events,
                     "acknowledge_side_effects": True,
                     "input_format": "canonical",
-                    "gap": "register_all",
+                },
+            },
+            {
+                "id": "vet_plan_matching_empty_sl203_refusal_ok",
+                "construct": {
+                    "type": "vet_plan",
+                    "plan_hash": planner.EMPTY_EVENTS_HASH,
+                    "profile": "neutral",
+                    "policy": "conservative",
+                    "caller_hash": planner.EMPTY_EVENTS_HASH,
+                    "events": empty_events,
+                    "acknowledge_side_effects": False,
+                    "input_format": "canonical",
+                    "empty_steps": True,
                 },
             },
             {
@@ -457,20 +464,22 @@ def vector_specs(planner: Any) -> list[dict[str, Any]]:
             ("same", "same-synthetic-hash", "same-synthetic-hash"),
             ("split", "plan-synthetic-hash", "caller-synthetic-hash"),
         ):
+            construct: dict[str, Any] = {
+                "type": "vet_plan",
+                "plan_hash": plan_hash,
+                "profile": "strict",
+                "policy": "conservative",
+                "caller_hash": caller,
+                "events": event_spec,
+                "acknowledge_side_effects": True,
+                "input_format": "canonical",
+            }
+            if label == "unrenderable":
+                construct["gap"] = "source_hash_rust_only"
             specs.append(
                 {
                     "id": f"vet_plan_events_hash_{label}_{pair}",
-                    "construct": {
-                        "type": "vet_plan",
-                        "plan_hash": plan_hash,
-                        "profile": "strict",
-                        "policy": "conservative",
-                        "caller_hash": caller,
-                        "events": event_spec,
-                        "acknowledge_side_effects": True,
-                        "input_format": "canonical",
-                        "gap": "source_hash_rust_only",
-                    },
+                    "construct": construct,
                 }
             )
     return specs

@@ -15,13 +15,11 @@ use std::fmt;
 use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/repair.executor/vectors.json";
-const EXPECTED_VECTOR_COUNT: usize = 17;
+const EXPECTED_VECTOR_COUNT: usize = 19;
 const EXPECTED_VECTORS_SHA256: &str =
-    "936c649d708ca852ddb67a866571ed34fdb40c163f0923c13a48a366c2d02296";
+    "bdbac807b4e4ee1aa7e7c1316ce946879095c5677056488e197ec571e9a66556";
 
-const SNAPSHOT_INPUT: &str = "sesslint.adapters.load.snapshot_input is not available";
-const VENDOR_FORMAT: &str = "sesslint.adapters.load.is_vendor_format is not available";
-const FINGERPRINT: &str = "sesslint.repair.fingerprint.compute_plan_fingerprint is not available";
+const ITER_EVENTS: &str = "sesslint.io.iter_events is not available";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -251,17 +249,15 @@ fn assert_case(case: &VectorCase) {
                 "{}",
                 case.id
             );
-            assert_gap_mode(
-                &case.expected,
-                "snapshot",
-                "snapshot_input_unavailable",
-                &case.id,
-            );
+            assert_gap_mode(&case.expected, "snapshot", "read_header_ran", &case.id);
             let fixture = string_field(&case.construct, "fixture").expect("fixture");
             let path = vector_root().join("fixtures").join(fixture);
             let err = load_session_source(&path).expect_err(&case.id);
-            assert_eq!(err.to_string(), SNAPSHOT_INPUT, "{}", case.id);
-            assert!(matches!(err, LoadSessionError::SnapshotInput));
+            assert!(
+                matches!(err, LoadSessionError::ReadHeader(_)),
+                "{}",
+                case.id
+            );
         }
         "load_source_for_format_gap" => {
             assert!(
@@ -269,17 +265,61 @@ fn assert_case(case: &VectorCase) {
                 "{}",
                 case.id
             );
+            assert_gap_mode(&case.expected, "vendor", "read_header_ran", &case.id);
+            let fixture = string_field(&case.construct, "fixture").expect("fixture");
+            let path = vector_root().join("fixtures").join(fixture);
+            let err = load_source_for_format(&path, None, None).expect_err(&case.id);
+            assert!(
+                matches!(err, LoadSessionError::ReadHeader(_)),
+                "{}",
+                case.id
+            );
+        }
+        "load_session_valid_header_iter_events_gap" => {
             assert_gap_mode(
                 &case.expected,
-                "vendor",
-                "is_vendor_format_unavailable",
+                "iter_events",
+                "iter_events_unavailable",
                 &case.id,
             );
             let fixture = string_field(&case.construct, "fixture").expect("fixture");
             let path = vector_root().join("fixtures").join(fixture);
-            let err = load_source_for_format(&path, None, None).expect_err(&case.id);
-            assert_eq!(err.to_string(), VENDOR_FORMAT, "{}", case.id);
-            assert!(matches!(err, LoadSessionError::VendorFormat));
+            let err = load_session_source(&path).expect_err(&case.id);
+            assert_eq!(err.to_string(), ITER_EVENTS, "{}", case.id);
+            assert!(matches!(err, LoadSessionError::IterEventsUnavailable));
+        }
+        "load_source_for_format_codex_ok" => {
+            let fixture = string_field(&case.construct, "fixture").expect("fixture");
+            let format = string_field(&case.construct, "format").expect("format");
+            let path = vector_root().join("fixtures").join(fixture);
+            let (hdr, events, findings) = load_source_for_format(&path, Some(&format), None)
+                .unwrap_or_else(|err| panic!("{}: {err}", case.id));
+            assert_eq!(
+                hdr.is_none(),
+                bool_field(&case.expected, "header_none").expect("header_none"),
+                "{}",
+                case.id
+            );
+            let want_ids: Vec<String> = array_field(&case.expected, "event_ids")
+                .expect("event_ids")
+                .iter()
+                .map(|val| match val {
+                    JsonValue::Str(s) => s.clone(),
+                    _ => panic!("event_id string"),
+                })
+                .collect();
+            let got_ids: Vec<String> = events.iter().map(|ev| ev.id.clone()).collect();
+            assert_eq!(got_ids, want_ids, "{}", case.id);
+            let want_findings = match case
+                .expected
+                .iter()
+                .find(|(k, _)| k == "finding_count")
+                .map(|(_, v)| v)
+            {
+                Some(JsonValue::Number(raw)) => raw.parse::<usize>().expect("finding_count"),
+                other => panic!("finding_count number, got {other:?}"),
+            };
+            assert_eq!(findings.len(), want_findings, "{}", case.id);
         }
         "execute_cap" => {
             let want = string_field(&case.expected, "message").expect("message");
@@ -289,20 +329,33 @@ fn assert_case(case: &VectorCase) {
         }
         "execute_fingerprint_gap" => {
             assert_eq!(
+                string_field(&case.expected, "mode").expect("mode"),
+                "comparable",
+                "{}",
+                case.id
+            );
+            assert_eq!(
                 string_field(&case.expected, "pin_exception").expect("pin_exception"),
                 "PlanTampered",
                 "{}",
                 case.id
             );
-            assert_gap_mode(
-                &case.expected,
-                "fingerprint",
-                "fingerprint_unavailable",
-                &case.id,
-            );
-            let err = execute(&synthetic_plan(1, "conservative")).expect_err(&case.id);
-            assert_eq!(err.to_string(), FINGERPRINT, "{}", case.id);
-            assert!(matches!(err, ExecuteError::FingerprintUnavailable));
+            let step = PlanStep::try_new(PlanStepFields::new(0, "drop-record", "fp", Some(0)))
+                .expect("step");
+            let plan = RepairPlan::new(RepairPlanFields {
+                source_hash: "synthetic".to_owned(),
+                profile: "neutral".to_owned(),
+                steps: vec![step],
+                blocked: Vec::new(),
+                loss_accounting: Loss::new(Vec::new(), 0, 0),
+                fingerprint: "deadbeef".to_owned(),
+                version: PLAN_VERSION.to_owned(),
+                policy: "conservative".to_owned(),
+            });
+            let want = string_field(&case.expected, "message").expect("message");
+            let err = execute(&plan).expect_err(&case.id);
+            assert!(matches!(err, ExecuteError::PlanTampered(_)), "{}", case.id);
+            assert_eq!(err.to_string(), want, "{}", case.id);
         }
         "source_positions_duplicate" => {
             let want = string_field(&case.expected, "message").expect("message");
@@ -382,8 +435,9 @@ fn executor_module_parity_vectors() {
     let normalized = raw.replace("\r\n", "\n");
     let digest = sha256_hex(normalized.as_bytes());
     assert!(
-        normalized.contains("GAP-repair-executor-import-stops"),
-        "vectors must record the executor import-stop gap"
+        normalized.contains("GAP-repair-executor-downstream-io")
+            && !normalized.contains("GAP-repair-executor-import-stops"),
+        "vectors must record downstream boundary note instead of closed import-stop gap"
     );
     assert_eq!(
         digest, EXPECTED_VECTORS_SHA256,

@@ -3,12 +3,8 @@
   "module": "sesslint.repair.writeback",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "writeback_py_sha256": "b03898de0ad01063e56535a345dad5e2a8d9c36988d74560a213b1094f05b31d",
-  "writeback_rs_sha256": "5da293060ede3fc4fe2acfdbfa33b75be77da599238acfc402d1beb771f41e79",
+  "writeback_rs_sha256": "db94ebafbdc8ec812a826409a8a6e7169196fe02711a0c2e2670858c9ce9788a",
   "known_parity_gaps": [
-    "GAP-writeback-hashlib: Python hashes emitted bytes with hashlib.sha256 for ProjectionSummary; Rust returns hashlib.sha256 is not available and does not construct ProjectionSummary.",
-    "GAP-writeback-canonical-record-hash: When source_record_hash is non-empty and the line parses, Python recomputes canonical_bytes and compares; Rust returns sesslint._canonical_codec.canonical_json_bytes is not available without hashing.",
-    "GAP-writeback-r4-record-drift: Python R4 after a successful re-parse compares recomputed sha256 to stored hash (record hash drift message); Rust does not perform that comparison after the canonical seam.",
-    "GAP-writeback-r3-with-record-hash: Python R3 on a later line while earlier lines carry source_record_hash; Rust stops at canonical_json_bytes on the first hashed line and does not reach line-level R3.",
     "GAP-writeback-api-integration: tests/repair/test_writeback.py api.repair and api.verify paths are outside repair::writeback."
   ],
   "vectors": [
@@ -316,8 +312,7 @@
         "drop_lines": null
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "sesslint._canonical_codec.canonical_json_bytes is not available",
+        "mode": "comparable",
         "pin": {
           "mode": "success",
           "emitted_b64": "eyJpZCI6Im1zZ18wMSIsInR5cGUiOiJ1c2VyX21lc3NhZ2UiLCJtZXNzYWdlIjoiUGxlYXNlIHJlYWQgZGF0YSBmaWxlIiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMFoifQp7ImlkIjoibXNnXzAyIiwicGFyZW50SWQiOiJtc2dfMDEiLCJ0eXBlIjoiYXNzaXN0YW50X21lc3NhZ2UiLCJtZXNzYWdlIjoiUmVhZGluZyBkYXRhIGZpbGUgbm93IiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMVoifQp7ImlkIjoibXNnXzAzIiwicGFyZW50SWQiOiJtc2dfMDIiLCJ0eXBlIjoidG9vbF91c2UiLCJuYW1lIjoicmVhZF9maWxlIiwidG9vbFVzZUlkIjoiY2FsbF8wMSIsImlucHV0Ijp7InBhdGgiOiJkYXRhLnR4dCJ9LCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAyWiJ9CnsiaWQiOiJtc2dfMDQiLCJwYXJlbnRJZCI6Im1zZ18wMyIsInR5cGUiOiJ0b29sX3Jlc3VsdCIsInRvb2xVc2VJZCI6ImNhbGxfMDEiLCJjb250ZW50IjoiZmlsZSBjb250ZW50cyBzdW1tYXJ5IiwiaXNfZXJyb3IiOmZhbHNlLCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAzWiJ9CnsiaWQiOiJtc2dfMDUiLCJwYXJlbnRJZCI6Im1zZ18wNCIsInR5cGUiOiJhc3Npc3RhbnRfbWVzc2FnZSIsIm1lc3NhZ2UiOiJGaWxlIGNvbnRhaW5zIHN1bW1hcnkgZGF0YSIsInRpbWVzdGFtcCI6IjIwMjUtMDEtMDFUMTI6MDA6MDRaIn0K",
@@ -395,8 +390,7 @@
         "drop_lines": null
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "sesslint._canonical_codec.canonical_json_bytes is not available",
+        "mode": "comparable",
         "pin": {
           "mode": "success",
           "emitted_b64": "eyJpZCI6Im1zZ18wMSIsInR5cGUiOiJ1c2VyX21lc3NhZ2UiLCJtZXNzYWdlIjoiUGxlYXNlIHJlYWQgZGF0YSBmaWxlIiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMFoifQp7ImlkIjoibXNnXzAyIiwicGFyZW50SWQiOiJtc2dfMDEiLCJ0eXBlIjoiYXNzaXN0YW50X21lc3NhZ2UiLCJtZXNzYWdlIjoiUmVhZGluZyBkYXRhIGZpbGUgbm93IiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMVoifQp7ImlkIjoibXNnXzAzIiwicGFyZW50SWQiOiJtc2dfMDIiLCJ0eXBlIjoidG9vbF91c2UiLCJuYW1lIjoicmVhZF9maWxlIiwidG9vbFVzZUlkIjoiY2FsbF8wMSIsImlucHV0Ijp7InBhdGgiOiJkYXRhLnR4dCJ9LCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAyWiJ9CnsiaWQiOiJtc2dfMDQiLCJwYXJlbnRJZCI6Im1zZ18wMyIsInR5cGUiOiJ0b29sX3Jlc3VsdCIsInRvb2xVc2VJZCI6ImNhbGxfMDEiLCJjb250ZW50IjoiZmlsZSBjb250ZW50cyBzdW1tYXJ5IiwiaXNfZXJyb3IiOmZhbHNlLCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAzWiJ9Cg==",
@@ -419,8 +413,7 @@
             "emit_format": "claude-code-jsonl",
             "drop_lines": null,
             "expected": {
-              "mode": "rust_seam",
-              "seam": "hashlib.sha256 is not available",
+              "mode": "comparable",
               "pin": {
                 "mode": "success",
                 "emitted_b64": "eyJ0eXBlIjoidXNlciIsInV1aWQiOiJvbmUiLCJtZXNzYWdlIjp7InJvbGUiOiJ1c2VyIiwiY29udGVudCI6IngifX0K",
@@ -438,8 +431,7 @@
             "emit_format": "claude-code-jsonl",
             "drop_lines": null,
             "expected": {
-              "mode": "rust_seam",
-              "seam": "hashlib.sha256 is not available",
+              "mode": "comparable",
               "pin": {
                 "mode": "success",
                 "emitted_b64": "ew0idHlwZSI6InVzZXIiLCJ1dWlkIjoib25lIiwibWVzc2FnZSI6eyJyb2xlIjoidXNlciIsImNvbnRlbnQiOiJ4In19Cg==",
@@ -531,8 +523,7 @@
         ]
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "sesslint._canonical_codec.canonical_json_bytes is not available",
+        "mode": "comparable",
         "pin": {
           "mode": "success",
           "emitted_b64": "eyJpZCI6Im1zZ18wMSIsInR5cGUiOiJ1c2VyX21lc3NhZ2UiLCJtZXNzYWdlIjoiUGxlYXNlIHJlYWQgZGF0YSBmaWxlIiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMFoifQp7ImlkIjoibXNnXzAyIiwicGFyZW50SWQiOiJtc2dfMDEiLCJ0eXBlIjoiYXNzaXN0YW50X21lc3NhZ2UiLCJtZXNzYWdlIjoiUmVhZGluZyBkYXRhIGZpbGUgbm93IiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMVoifQp7ImlkIjoibXNnXzAzIiwicGFyZW50SWQiOiJtc2dfMDIiLCJ0eXBlIjoidG9vbF91c2UiLCJuYW1lIjoicmVhZF9maWxlIiwidG9vbFVzZUlkIjoiY2FsbF8wMSIsImlucHV0Ijp7InBhdGgiOiJkYXRhLnR4dCJ9LCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAyWiJ9CnsiaWQiOiJtc2dfMDQiLCJwYXJlbnRJZCI6Im1zZ18wMyIsInR5cGUiOiJ0b29sX3Jlc3VsdCIsInRvb2xVc2VJZCI6ImNhbGxfMDEiLCJjb250ZW50IjoiZmlsZSBjb250ZW50cyBzdW1tYXJ5IiwiaXNfZXJyb3IiOmZhbHNlLCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAzWiJ9CnsiaWQiOiJtc2dfMDUiLCJwYXJlbnRJZCI6Im1zZ18wNCIsInR5cGUiOiJhc3Npc3RhbnRfbWVzc2FnZSIsIm1lc3NhZ2UiOiJGaWxlIGNvbnRhaW5zIHN1bW1hcnkgZGF0YSIsInRpbWVzdGFtcCI6IjIwMjUtMDEtMDFUMTI6MDA6MDRaIn0K",
@@ -616,8 +607,7 @@
         "drop_lines": null
       },
       "expected": {
-        "mode": "rust_seam",
-        "seam": "sesslint._canonical_codec.canonical_json_bytes is not available",
+        "mode": "comparable",
         "pin": {
           "mode": "success",
           "emitted_b64": "eyJpZCI6Im1zZ18wMSIsInR5cGUiOiJ1c2VyX21lc3NhZ2UiLCJtZXNzYWdlIjoiUGxlYXNlIHJlYWQgZGF0YSBmaWxlIiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMFoifQp7ImlkIjoibXNnXzAyIiwicGFyZW50SWQiOiJtc2dfMDEiLCJ0eXBlIjoiYXNzaXN0YW50X21lc3NhZ2UiLCJtZXNzYWdlIjoiUmVhZGluZyBkYXRhIGZpbGUgbm93IiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMVoifQp7ImlkIjoibXNnXzAzIiwicGFyZW50SWQiOiJtc2dfMDIiLCJ0eXBlIjoidG9vbF91c2UiLCJuYW1lIjoicmVhZF9maWxlIiwidG9vbFVzZUlkIjoiY2FsbF8wMSIsImlucHV0Ijp7InBhdGgiOiJkYXRhLnR4dCJ9LCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAyWiJ9CnsiaWQiOiJtc2dfMDQiLCJwYXJlbnRJZCI6Im1zZ18wMyIsInR5cGUiOiJ0b29sX3Jlc3VsdCIsInRvb2xVc2VJZCI6ImNhbGxfMDEiLCJjb250ZW50IjoiZmlsZSBjb250ZW50cyBzdW1tYXJ5IiwiaXNfZXJyb3IiOmZhbHNlLCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAzWiJ9CnsiaWQiOiJtc2dfMDUiLCJwYXJlbnRJZCI6Im1zZ18wNCIsInR5cGUiOiJhc3Npc3RhbnRfbWVzc2FnZSIsIm1lc3NhZ2UiOiJGaWxlIGNvbnRhaW5zIHN1bW1hcnkgZGF0YSIsInRpbWVzdGFtcCI6IjIwMjUtMDEtMDFUMTI6MDA6MDRaIn0KCg==",
@@ -625,6 +615,170 @@
           "dropped_lines": 0,
           "emitted_sha256": "90e51a45f0422d7edc82f0bfb97fc79d08a3b35e4424f0a409c56733bbe64c5f",
           "emit_format": "claude-code-jsonl"
+        }
+      }
+    },
+    {
+      "id": "refuses_rewritten_event_r3",
+      "construct": {
+        "type": "emit_vendor_bytes",
+        "source_b64": "eyJpZCI6Im1zZ18wMSIsInR5cGUiOiJ1c2VyX21lc3NhZ2UiLCJtZXNzYWdlIjoiUGxlYXNlIHJlYWQgZGF0YSBmaWxlIiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMFoifQp7ImlkIjoibXNnXzAyIiwicGFyZW50SWQiOiJtc2dfMDEiLCJ0eXBlIjoiYXNzaXN0YW50X21lc3NhZ2UiLCJtZXNzYWdlIjoiUmVhZGluZyBkYXRhIGZpbGUgbm93IiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMVoifQp7ImlkIjoibXNnXzAzIiwicGFyZW50SWQiOiJtc2dfMDIiLCJ0eXBlIjoidG9vbF91c2UiLCJuYW1lIjoicmVhZF9maWxlIiwidG9vbFVzZUlkIjoiY2FsbF8wMSIsImlucHV0Ijp7InBhdGgiOiJkYXRhLnR4dCJ9LCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAyWiJ9CnsiaWQiOiJtc2dfMDQiLCJwYXJlbnRJZCI6Im1zZ18wMyIsInR5cGUiOiJ0b29sX3Jlc3VsdCIsInRvb2xVc2VJZCI6ImNhbGxfMDEiLCJjb250ZW50IjoiZmlsZSBjb250ZW50cyBzdW1tYXJ5IiwiaXNfZXJyb3IiOmZhbHNlLCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAzWiJ9CnsiaWQiOiJtc2dfMDUiLCJwYXJlbnRJZCI6Im1zZ18wNCIsInR5cGUiOiJhc3Npc3RhbnRfbWVzc2FnZSIsIm1lc3NhZ2UiOiJGaWxlIGNvbnRhaW5zIHN1bW1hcnkgZGF0YSIsInRpbWVzdGFtcCI6IjIwMjUtMDEtMDFUMTI6MDA6MDRaIn0K",
+        "source_events": [
+          {
+            "source_line": 1,
+            "id": "msg_01",
+            "identity": "e82d1587a31eca705b7123e3c55e25b47207b62b1f5cf03b445a865883e58bef",
+            "source_record_hash": "sha256:475393b31f8a87af45861149c71fd6096e15c1955d9f8b2f3585b2aec57306f7"
+          },
+          {
+            "source_line": 2,
+            "id": "msg_02",
+            "identity": "9806ba88a90d2113d7a32134bc3ce45d2847afd316149fd2a36e19a65b0e4686",
+            "source_record_hash": "sha256:6f80bea2d257e3d914838331dc988681ae9c8582dd9fec42f95f4642f676c5bf"
+          },
+          {
+            "source_line": 3,
+            "id": "msg_03",
+            "identity": "aefc4b4f069bc0c7b7d724e2f2106859aa4903889e757fd1b06dc136a76c4603",
+            "source_record_hash": "sha256:638bb145fcb8f231f1d326b005af1011ee250504a55abd4e64cbdad295794736"
+          },
+          {
+            "source_line": 4,
+            "id": "msg_04",
+            "identity": "4ebcea4c2f242a4212aa5d79c64df3e8fd17d83941b1bb259ffc0c9ae0f912ae",
+            "source_record_hash": "sha256:1eee253a7738dad5b57942eb1191697974c8c64b9a5f2a6c31356f8d913752ec"
+          },
+          {
+            "source_line": 5,
+            "id": "msg_05",
+            "identity": "437fc874660313c9e01dd0111d755f4770b26df81125775eee0fbbb03881c2eb",
+            "source_record_hash": "sha256:de3d7764d6dd2e040ecdfe82013fac7103bfe9513f4b2f655d587ac8f179e2ea"
+          }
+        ],
+        "output_events": [
+          {
+            "source_line": 1,
+            "id": "msg_01",
+            "identity": "e82d1587a31eca705b7123e3c55e25b47207b62b1f5cf03b445a865883e58bef",
+            "source_record_hash": "sha256:475393b31f8a87af45861149c71fd6096e15c1955d9f8b2f3585b2aec57306f7"
+          },
+          {
+            "source_line": 2,
+            "id": "msg_02",
+            "identity": "9806ba88a90d2113d7a32134bc3ce45d2847afd316149fd2a36e19a65b0e4686",
+            "source_record_hash": "sha256:6f80bea2d257e3d914838331dc988681ae9c8582dd9fec42f95f4642f676c5bf"
+          },
+          {
+            "source_line": 3,
+            "id": "msg_03",
+            "identity": "aefc4b4f069bc0c7b7d724e2f2106859aa4903889e757fd1b06dc136a76c4603",
+            "source_record_hash": "sha256:638bb145fcb8f231f1d326b005af1011ee250504a55abd4e64cbdad295794736"
+          },
+          {
+            "source_line": 4,
+            "id": "msg_04",
+            "identity": "4ebcea4c2f242a4212aa5d79c64df3e8fd17d83941b1bb259ffc0c9ae0f912ae",
+            "source_record_hash": "sha256:1eee253a7738dad5b57942eb1191697974c8c64b9a5f2a6c31356f8d913752ec"
+          },
+          {
+            "source_line": 5,
+            "id": "synthetic-rewritten-r3",
+            "identity": "83751821cf97a1dd19dce7d30288095993dd25835dbfe5b2953d9fa9ff97656a",
+            "source_record_hash": "sha256:de3d7764d6dd2e040ecdfe82013fac7103bfe9513f4b2f655d587ac8f179e2ea"
+          }
+        ],
+        "emit_format": "claude-code-jsonl",
+        "drop_lines": null
+      },
+      "expected": {
+        "mode": "comparable",
+        "reason": "R3",
+        "message": "A surviving event on source line 5 was rewritten by a recipe (content identity changed); cannot emit the line verbatim. Use '--emit canonical'.",
+        "pin": {
+          "mode": "refusal",
+          "reason": "R3"
+        }
+      }
+    },
+    {
+      "id": "refuses_source_drift_r4",
+      "construct": {
+        "type": "emit_vendor_bytes",
+        "source_b64": "eyJpZCI6Im1zZ18wMSIsInR5cGUiOiJ1c2VyX21lc3NhZ2UiLCJtZXNzYWdlIjoiUGxlYXNlIHJlYWQgZGF0YSBmaWxlIiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowMFoiLCJzeW50aGV0aWNfZHJpZnQiOnRydWV9CnsiaWQiOiJtc2dfMDIiLCJwYXJlbnRJZCI6Im1zZ18wMSIsInR5cGUiOiJhc3Npc3RhbnRfbWVzc2FnZSIsIm1lc3NhZ2UiOiJSZWFkaW5nIGRhdGEgZmlsZSBub3ciLCJ0aW1lc3RhbXAiOiIyMDI1LTAxLTAxVDEyOjAwOjAxWiJ9CnsiaWQiOiJtc2dfMDMiLCJwYXJlbnRJZCI6Im1zZ18wMiIsInR5cGUiOiJ0b29sX3VzZSIsIm5hbWUiOiJyZWFkX2ZpbGUiLCJ0b29sVXNlSWQiOiJjYWxsXzAxIiwiaW5wdXQiOnsicGF0aCI6ImRhdGEudHh0In0sInRpbWVzdGFtcCI6IjIwMjUtMDEtMDFUMTI6MDA6MDJaIn0KeyJpZCI6Im1zZ18wNCIsInBhcmVudElkIjoibXNnXzAzIiwidHlwZSI6InRvb2xfcmVzdWx0IiwidG9vbFVzZUlkIjoiY2FsbF8wMSIsImNvbnRlbnQiOiJmaWxlIGNvbnRlbnRzIHN1bW1hcnkiLCJpc19lcnJvciI6ZmFsc2UsInRpbWVzdGFtcCI6IjIwMjUtMDEtMDFUMTI6MDA6MDNaIn0KeyJpZCI6Im1zZ18wNSIsInBhcmVudElkIjoibXNnXzA0IiwidHlwZSI6ImFzc2lzdGFudF9tZXNzYWdlIiwibWVzc2FnZSI6IkZpbGUgY29udGFpbnMgc3VtbWFyeSBkYXRhIiwidGltZXN0YW1wIjoiMjAyNS0wMS0wMVQxMjowMDowNFoifQo=",
+        "source_events": [
+          {
+            "source_line": 1,
+            "id": "msg_01",
+            "identity": "e82d1587a31eca705b7123e3c55e25b47207b62b1f5cf03b445a865883e58bef",
+            "source_record_hash": "sha256:475393b31f8a87af45861149c71fd6096e15c1955d9f8b2f3585b2aec57306f7"
+          },
+          {
+            "source_line": 2,
+            "id": "msg_02",
+            "identity": "9806ba88a90d2113d7a32134bc3ce45d2847afd316149fd2a36e19a65b0e4686",
+            "source_record_hash": "sha256:6f80bea2d257e3d914838331dc988681ae9c8582dd9fec42f95f4642f676c5bf"
+          },
+          {
+            "source_line": 3,
+            "id": "msg_03",
+            "identity": "aefc4b4f069bc0c7b7d724e2f2106859aa4903889e757fd1b06dc136a76c4603",
+            "source_record_hash": "sha256:638bb145fcb8f231f1d326b005af1011ee250504a55abd4e64cbdad295794736"
+          },
+          {
+            "source_line": 4,
+            "id": "msg_04",
+            "identity": "4ebcea4c2f242a4212aa5d79c64df3e8fd17d83941b1bb259ffc0c9ae0f912ae",
+            "source_record_hash": "sha256:1eee253a7738dad5b57942eb1191697974c8c64b9a5f2a6c31356f8d913752ec"
+          },
+          {
+            "source_line": 5,
+            "id": "msg_05",
+            "identity": "437fc874660313c9e01dd0111d755f4770b26df81125775eee0fbbb03881c2eb",
+            "source_record_hash": "sha256:de3d7764d6dd2e040ecdfe82013fac7103bfe9513f4b2f655d587ac8f179e2ea"
+          }
+        ],
+        "output_events": [
+          {
+            "source_line": 1,
+            "id": "msg_01",
+            "identity": "e82d1587a31eca705b7123e3c55e25b47207b62b1f5cf03b445a865883e58bef",
+            "source_record_hash": "sha256:475393b31f8a87af45861149c71fd6096e15c1955d9f8b2f3585b2aec57306f7"
+          },
+          {
+            "source_line": 2,
+            "id": "msg_02",
+            "identity": "9806ba88a90d2113d7a32134bc3ce45d2847afd316149fd2a36e19a65b0e4686",
+            "source_record_hash": "sha256:6f80bea2d257e3d914838331dc988681ae9c8582dd9fec42f95f4642f676c5bf"
+          },
+          {
+            "source_line": 3,
+            "id": "msg_03",
+            "identity": "aefc4b4f069bc0c7b7d724e2f2106859aa4903889e757fd1b06dc136a76c4603",
+            "source_record_hash": "sha256:638bb145fcb8f231f1d326b005af1011ee250504a55abd4e64cbdad295794736"
+          },
+          {
+            "source_line": 4,
+            "id": "msg_04",
+            "identity": "4ebcea4c2f242a4212aa5d79c64df3e8fd17d83941b1bb259ffc0c9ae0f912ae",
+            "source_record_hash": "sha256:1eee253a7738dad5b57942eb1191697974c8c64b9a5f2a6c31356f8d913752ec"
+          },
+          {
+            "source_line": 5,
+            "id": "msg_05",
+            "identity": "437fc874660313c9e01dd0111d755f4770b26df81125775eee0fbbb03881c2eb",
+            "source_record_hash": "sha256:de3d7764d6dd2e040ecdfe82013fac7103bfe9513f4b2f655d587ac8f179e2ea"
+          }
+        ],
+        "emit_format": "claude-code-jsonl",
+        "drop_lines": null
+      },
+      "expected": {
+        "mode": "comparable",
+        "reason": "R4",
+        "message": "Source line 1 changed between planning and write (record hash drift). Re-run repair on a stable source.",
+        "pin": {
+          "mode": "refusal",
+          "reason": "R4"
         }
       }
     }

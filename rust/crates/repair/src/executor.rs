@@ -26,9 +26,15 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Component, Path};
 
+use adapters::canonical::{load_canonical, CanonicalSource, CRITICAL_KEYS};
+use adapters::load::{is_vendor_format, load_vendor_events, snapshot_input, SnapshotInput};
+use codec::canonical_codec::CanonicalError;
+use codec::io_raw::{read_header, HeaderInput, ReadHeaderError, ReaderLimits, SliceLineCursor};
 use model::finding::Finding;
 
-use crate::errors::{OutputInvalid, PolicyMismatch};
+use crate::codec_bridge::plan_entries_to_codec;
+use crate::errors::{OutputInvalid, PlanTampered, PolicyMismatch};
+use crate::fingerprint::compute_plan_fingerprint;
 use crate::planner::{
     PlanKey, PlanParseError, PlanStep, PlanStepFields, PlanValue, PlannerError, RepairPlan,
 };
@@ -732,7 +738,7 @@ fn python_type_name(value: &PlanValue) -> &'static str {
     }
 }
 
-fn parse_plan_json(source: &str) -> Result<PlanValue, String> {
+pub(crate) fn parse_plan_json(source: &str) -> Result<PlanValue, String> {
     if source.starts_with('\u{feff}') {
         return Err(render_json_error(
             source,
@@ -1206,21 +1212,25 @@ use model::canonical::{SessionEvent, SessionHeader};
 pub enum LoadSessionError {
     /// `FileNotFoundError`: `Session file not found: {path}`.
     FileNotFound(String),
-    /// `sesslint.adapters.load.snapshot_input` is not linked.
-    SnapshotInput,
-    /// `sesslint.adapters.load.is_vendor_format` is not linked.
-    VendorFormat,
+    /// Header validation or UTF-8 decode failure from `codec::io_raw::read_header`.
+    ReadHeader(String),
+    /// `sesslint.io.iter_events` lives in downstream crate `scan::io`.
+    IterEventsUnavailable,
+    /// `adapters::canonical::load_canonical` stopped (single-doc fallback).
+    CanonicalLoad(String),
+    /// `adapters::load::load_vendor_events` stopped (e.g. incomplete vendor adapter or IO/parse error).
+    VendorLoad(String),
 }
 
 impl fmt::Display for LoadSessionError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::FileNotFound(message) => formatter.write_str(message),
-            Self::SnapshotInput => {
-                formatter.write_str("sesslint.adapters.load.snapshot_input is not available")
-            }
-            Self::VendorFormat => {
-                formatter.write_str("sesslint.adapters.load.is_vendor_format is not available")
+            Self::FileNotFound(message)
+            | Self::ReadHeader(message)
+            | Self::CanonicalLoad(message)
+            | Self::VendorLoad(message) => formatter.write_str(message),
+            Self::IterEventsUnavailable => {
+                formatter.write_str("sesslint.io.iter_events is not available")
             }
         }
     }
@@ -1228,27 +1238,52 @@ impl fmt::Display for LoadSessionError {
 
 impl Error for LoadSessionError {}
 
+fn read_utf8_sig_text(path: &Path, data: Option<&[u8]>) -> Result<String, LoadSessionError> {
+    let owned;
+    let raw = match data {
+        Some(bytes) => bytes,
+        None => {
+            owned =
+                std::fs::read(path).map_err(|err| LoadSessionError::ReadHeader(err.to_string()))?;
+            owned.as_slice()
+        }
+    };
+    let text =
+        std::str::from_utf8(raw).map_err(|_| LoadSessionError::ReadHeader(utf8_message(raw)))?;
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(text).to_owned())
+}
+
+fn has_single_doc_events_key(text: &str) -> bool {
+    let trimmed = text.trim();
+    if !trimmed.starts_with('{') {
+        return false;
+    }
+    let Ok(PlanValue::Map(entries)) = parse_plan_json(trimmed) else {
+        return false;
+    };
+    entries
+        .iter()
+        .any(|(key, _)| matches!(key, PlanKey::Str(name) if name == "events"))
+}
+
 /// Python: `load_session_source_with_findings`.
 ///
-/// `Path(path)` is checked with `is_file` before any import. A missing path,
-/// a directory, and a broken symlink display `Session file not found: {path}`
-/// with no errno prefix. A symlink to a file is a file. The path text matches
-/// `str(pathlib.Path(...))`.
-///
-/// The next statement is `from sesslint.adapters.load import snapshot_input`.
-/// That crate is not a dependency, so this returns
-/// `sesslint.adapters.load.snapshot_input is not available`. The file is not
-/// read. `read_header`, `iter_events`, `json.loads`, and `load_canonical` are
-/// not called. No header, events, or findings are invented.
-///
-/// `data` is accepted and not inspected.
+/// `Path(path)` is checked with `is_file` before building [`snapshot_input`].
+/// A missing path, a directory, and a broken symlink display
+/// `Session file not found: {path}` with no errno prefix. Next,
+/// [`codec::io_raw::read_header`] validates the session header using
+/// [`CRITICAL_KEYS`]. On `SchemaError`, single-document canonical JSON
+/// `{"events": ...}` dispatches to [`adapters::canonical::load_canonical`];
+/// otherwise the `SchemaError` is propagated. When the header is valid,
+/// execution stops at [`LoadSessionError::IterEventsUnavailable`] because
+/// `iter_events` lives in downstream crate `scan::io`.
 ///
 /// # Errors
 ///
 /// Returns [`LoadSessionError`]. This function does not panic.
 pub fn load_session_source_with_findings(
     path: impl AsRef<Path>,
-    _data: Option<&[u8]>,
+    data: Option<&[u8]>,
 ) -> Result<(SessionHeader, Vec<SessionEvent>, Vec<Finding>), LoadSessionError> {
     let path = path.as_ref();
     if !path.is_file() {
@@ -1257,13 +1292,73 @@ pub fn load_session_source_with_findings(
             "Session file not found: {shown}"
         )));
     }
-    Err(LoadSessionError::SnapshotInput)
+    let critical_keys: BTreeSet<String> =
+        CRITICAL_KEYS.iter().map(|key| (*key).to_owned()).collect();
+    let limits = ReaderLimits::default();
+    let mut hdr_findings: Vec<Finding> = Vec::new();
+    let snap = snapshot_input(path, data);
+    let header_res = match &snap {
+        SnapshotInput::Path(resolved) => read_header(
+            HeaderInput::Path(resolved),
+            &limits,
+            Some(&mut hdr_findings),
+            Some(&critical_keys),
+        ),
+        SnapshotInput::Snapshot(buffer) => {
+            let mut cursor = SliceLineCursor::new(buffer.as_bytes());
+            read_header(
+                HeaderInput::Stream {
+                    source: &mut cursor,
+                    name: Some(buffer.name()),
+                },
+                &limits,
+                Some(&mut hdr_findings),
+                Some(&critical_keys),
+            )
+        }
+    };
+    match header_res {
+        Ok(_hdr) => Err(LoadSessionError::IterEventsUnavailable),
+        Err(ReadHeaderError::Schema(schema_err)) => {
+            single_doc_canonical_fallback(path, data, schema_err.to_string())
+        }
+        Err(ReadHeaderError::HeaderMissing(missing_err)) => {
+            single_doc_canonical_fallback(path, data, missing_err.to_string())
+        }
+        Err(err) => Err(LoadSessionError::ReadHeader(err.to_string())),
+    }
+}
+
+fn single_doc_canonical_fallback(
+    path: &Path,
+    data: Option<&[u8]>,
+    original_err: String,
+) -> Result<(SessionHeader, Vec<SessionEvent>, Vec<Finding>), LoadSessionError> {
+    let raw_text = read_utf8_sig_text(path, data)?;
+    if has_single_doc_events_key(&raw_text) {
+        let mut fallback_snap = snapshot_input(path, data);
+        let canon_err = match &mut fallback_snap {
+            SnapshotInput::Path(resolved) => {
+                let shown = python_path(resolved).native();
+                load_canonical(CanonicalSource::PathLike(&shown), None)
+            }
+            SnapshotInput::Snapshot(buffer) => load_canonical(
+                CanonicalSource::Stream {
+                    name: Some(buffer.name()),
+                },
+                None,
+            ),
+        };
+        let Err(err) = canon_err;
+        return Err(LoadSessionError::CanonicalLoad(err.to_string()));
+    }
+    Err(LoadSessionError::ReadHeader(original_err))
 }
 
 /// Python: `load_session_source`.
 ///
 /// Calls [`load_session_source_with_findings`] and, only if that succeeds,
-/// drops the findings. This slice has no success path.
+/// drops the findings.
 ///
 /// # Errors
 ///
@@ -1277,48 +1372,64 @@ pub fn load_session_source(
 }
 
 /// Python `tuple[SessionHeader | None, list[SessionEvent], list[Finding]]`.
-///
-/// [`load_source_for_format`] does not return this value in this slice.
 pub type LoadedSourceForFormat = (Option<SessionHeader>, Vec<SessionEvent>, Vec<Finding>);
 
 /// Python: `load_source_for_format(path, format, data=None)`.
 ///
-/// The first statement is
-/// `from sesslint.adapters.load import is_vendor_format, load_vendor_events, snapshot_input`.
-/// This returns `sesslint.adapters.load.is_vendor_format is not available`
-/// immediately. `path` is not statted. `format` and `data` are not inspected.
-/// [`load_session_source_with_findings`] is not called.
+/// Dispatches via [`adapters::load::is_vendor_format`]. Vendor formats use
+/// [`snapshot_input`] + [`load_vendor_events`]; canonical formats delegate to
+/// [`load_session_source_with_findings`].
 ///
 /// # Errors
 ///
 /// Returns [`LoadSessionError`]. This function does not panic.
 pub fn load_source_for_format(
-    _path: impl AsRef<Path>,
-    _format: Option<&str>,
-    _data: Option<&[u8]>,
+    path: impl AsRef<Path>,
+    format: Option<&str>,
+    data: Option<&[u8]>,
 ) -> Result<LoadedSourceForFormat, LoadSessionError> {
-    Err(LoadSessionError::VendorFormat)
+    let path = path.as_ref();
+    if is_vendor_format(format) {
+        let mut snap = snapshot_input(path, data);
+        let (event_list, findings) = load_vendor_events(snap.as_source(), format, None)
+            .map_err(|err| LoadSessionError::VendorLoad(err.to_string()))?;
+        return Ok((None, event_list.events().to_vec(), findings));
+    }
+    let (hdr, events, findings) = load_session_source_with_findings(path, data)?;
+    Ok((Some(hdr), events, findings))
 }
 
 /// Failure from [`execute`].
-///
-/// The step-cap variant is the existing [`OutputInvalid`]. Its Display is the
-/// pin sentence. [`ExecuteError::FingerprintUnavailable`] displays
-/// `sesslint.repair.fingerprint.compute_plan_fingerprint is not available`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExecuteError {
     /// Python `OutputInvalid` when the step count is above the cap.
     OutputInvalid(OutputInvalid),
-    /// `plan.to_dict()` cannot be passed to `compute_plan_fingerprint`.
-    FingerprintUnavailable,
+    /// Canonical codec failure while serializing `plan.to_dict()`.
+    Codec(CanonicalError),
+    /// Python `PlanTampered` when recomputed fingerprint differs from `plan.fingerprint()`.
+    PlanTampered(PlanTampered),
+    /// Python `PolicyMismatch` when plan policy/salvage steps conflict with conservative default.
+    PolicyMismatch(PolicyMismatch),
+    /// Plan passed fingerprint and conservative policy checks; no `source_path` was supplied.
+    SourcePathRequired,
+}
+
+impl From<CanonicalError> for ExecuteError {
+    fn from(value: CanonicalError) -> Self {
+        Self::Codec(value)
+    }
 }
 
 impl fmt::Display for ExecuteError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OutputInvalid(error) => error.fmt(formatter),
-            Self::FingerprintUnavailable => formatter
-                .write_str("sesslint.repair.fingerprint.compute_plan_fingerprint is not available"),
+            Self::Codec(error) => error.fmt(formatter),
+            Self::PlanTampered(error) => error.fmt(formatter),
+            Self::PolicyMismatch(error) => error.fmt(formatter),
+            Self::SourcePathRequired => {
+                formatter.write_str("Source path is required to execute a verified repair plan")
+            }
         }
     }
 }
@@ -1327,26 +1438,21 @@ impl Error for ExecuteError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::OutputInvalid(error) => Some(error),
-            Self::FingerprintUnavailable => None,
+            Self::Codec(error) => Some(error),
+            Self::PlanTampered(error) => Some(error),
+            Self::PolicyMismatch(error) => Some(error),
+            Self::SourcePathRequired => None,
         }
     }
 }
 
-/// Python: `execute`.
+/// Python: `execute` (plan-only validation prefix).
 ///
-/// The plan parameter is `&RepairPlan`.
-///
-/// The step count is `plan.steps().len() as i64`. When it is greater than
-/// [`crate::planner::MAX_STEPS`], this returns [`OutputInvalid::new`] with
-/// Display `Plan step count ({n}) exceeds maximum allowed cap (256)`. The
-/// cap check opens no file.
-///
-/// The next pin statements are [`RepairPlan::to_dict`] and
-/// `compute_plan_fingerprint(plan_dict)` with `policy` omitted. `to_dict`
-/// returns `Vec<(String, PlanValue)>`.
-/// [`crate::fingerprint::compute_plan_fingerprint`] takes
-/// `&codec::canonical_codec::Value`. The two types stay distinct. Display is
-/// `sesslint.repair.fingerprint.compute_plan_fingerprint is not available`.
+/// Validates [`crate::planner::MAX_STEPS`], recomputes the SHA-256 fingerprint
+/// over `plan.to_dict()` via [`compute_plan_fingerprint`] (failing closed with
+/// [`ExecuteError::PlanTampered`] on mismatch), checks default `"conservative"`
+/// policy gates ([`ExecuteError::PolicyMismatch`]), and then returns
+/// [`ExecuteError::SourcePathRequired`].
 ///
 /// # Errors
 ///
@@ -1360,8 +1466,28 @@ pub fn execute(plan: &RepairPlan) -> Result<Infallible, ExecuteError> {
             crate::planner::MAX_STEPS
         ))));
     }
-    let _plan_dict: Vec<(String, PlanValue)> = plan.to_dict();
-    Err(ExecuteError::FingerprintUnavailable)
+    let plan_dict: Vec<(String, PlanValue)> = plan.to_dict();
+    let codec_dict = plan_entries_to_codec(&plan_dict)?;
+    let recomputed_fp = compute_plan_fingerprint(&codec_dict, None)?;
+    if recomputed_fp != plan.fingerprint() {
+        return Err(ExecuteError::PlanTampered(PlanTampered::new(format!(
+            "Plan fingerprint mismatch: declared '{}', recomputed '{}'",
+            plan.fingerprint(),
+            recomputed_fp
+        ))));
+    }
+    if plan.policy() != "conservative" {
+        return Err(ExecuteError::PolicyMismatch(PolicyMismatch::new(format!(
+            "Plan policy '{}' does not match execution policy 'conservative'",
+            plan.policy()
+        ))));
+    }
+    if _plan_requires_salvage(plan) {
+        return Err(ExecuteError::PolicyMismatch(PolicyMismatch::new(
+            "Plan contains salvage-class steps or declared loss, which requires 'salvage' policy, but repair execution was invoked under policy 'conservative'",
+        )));
+    }
+    Err(ExecuteError::SourcePathRequired)
 }
 
 /// Python `__all__` (`executor.py` lines 1073–1081), in that order.
@@ -2170,8 +2296,7 @@ mod session_source_load_tests {
         python_path, LoadSessionError,
     };
 
-    const SNAPSHOT_INPUT: &str = "sesslint.adapters.load.snapshot_input is not available";
-    const IS_VENDOR_FORMAT: &str = "sesslint.adapters.load.is_vendor_format is not available";
+    const ITER_EVENTS: &str = "sesslint.io.iter_events is not available";
 
     fn temp_path(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join("sesslint-executor-rx-p43-source");
@@ -2242,18 +2367,33 @@ mod session_source_load_tests {
     }
 
     #[test]
-    fn file_stops_at_snapshot_input_without_reading() {
+    fn file_reads_header_through_snapshot_input() {
         let path = temp_path("synthetic-session.jsonl");
         let bytes = b"synthetic-rx-p43\n";
         std::fs::write(&path, bytes).expect("write");
-        let err = load_session_source_with_findings(&path, None).expect_err("stop");
-        assert_eq!(err.to_string(), SNAPSHOT_INPUT);
-        assert!(matches!(err, LoadSessionError::SnapshotInput));
-        let err =
-            load_session_source_with_findings(&path, Some(b"synthetic-rx-p43")).expect_err("data");
-        assert_eq!(err.to_string(), SNAPSHOT_INPUT);
-        let err = load_session_source(&path).expect_err("wrapper");
-        assert_eq!(err.to_string(), SNAPSHOT_INPUT);
+        let err = load_session_source_with_findings(&path, None).expect_err("schema");
+        assert!(matches!(err, LoadSessionError::ReadHeader(_)));
+        assert!(err
+            .to_string()
+            .contains("Malformed JSON on header line (line 1)"));
+
+        let valid_header = concat!(
+            "{\"schema_version\":\"sesslint.session/v1\",",
+            "\"session_id\":\"s1\",\"created_at\":\"2026-09-05T12:00:00Z\"}\n"
+        );
+        let err = load_session_source_with_findings(&path, Some(valid_header.as_bytes()))
+            .expect_err("iter_events boundary");
+        assert_eq!(err.to_string(), ITER_EVENTS);
+        assert!(matches!(err, LoadSessionError::IterEventsUnavailable));
+
+        let single_doc = b"{\"events\":[]}";
+        let err = load_session_source_with_findings(&path, Some(single_doc))
+            .expect_err("canonical tracker seam");
+        assert!(matches!(err, LoadSessionError::CanonicalLoad(_)));
+        assert!(err
+            .to_string()
+            .contains("SecretScanTracker is not available"));
+
         assert_eq!(std::fs::read(&path).expect("read"), bytes);
         let _ = std::fs::remove_file(&path);
     }
@@ -2263,16 +2403,22 @@ mod session_source_load_tests {
         let dir = temp_path("links");
         std::fs::create_dir_all(&dir).expect("dir");
         let target = dir.join("target.jsonl");
-        let bytes = b"synthetic-rx-p43\n";
+        let bytes = b"{\"schema_version\":\"sesslint.session/v1\"}\n";
         std::fs::write(&target, bytes).expect("write");
         let link = dir.join("link.jsonl");
         let broken = dir.join("broken.jsonl");
         link_file(&target, &link);
         link_file(&dir.join("absent.jsonl"), &broken);
         let err = load_session_source_with_findings(&link, None).expect_err("link");
-        assert_eq!(err.to_string(), SNAPSHOT_INPUT);
+        assert_eq!(
+            err.to_string(),
+            "Missing required header field 'session_id'"
+        );
         let err = load_session_source(&link).expect_err("wrapper");
-        assert_eq!(err.to_string(), SNAPSHOT_INPUT);
+        assert_eq!(
+            err.to_string(),
+            "Missing required header field 'session_id'"
+        );
         let err = load_session_source_with_findings(&broken, Some(b"synthetic-rx-p43"))
             .expect_err("broken");
         assert_not_found(&err, &broken);
@@ -2283,24 +2429,41 @@ mod session_source_load_tests {
     }
 
     #[test]
-    fn vendor_format_stops_before_any_stat() {
+    fn vendor_format_dispatches_via_adapters_and_loads_openai_or_codex() {
         let missing = Path::new("sesslint-missing-vendor-rx-p43.jsonl");
-        let err = load_source_for_format(missing, None, None).expect_err("missing");
-        assert_eq!(err.to_string(), IS_VENDOR_FORMAT);
-        assert!(matches!(err, LoadSessionError::VendorFormat));
-        assert!(!err.to_string().contains("Session file not found"));
+        let err = load_source_for_format(missing, None, None).expect_err("missing canonical");
+        assert_not_found(&err, missing);
         let err = load_source_for_format(missing, Some("canonical"), Some(b"synthetic-rx-p43"))
-            .expect_err("args");
-        assert_eq!(err.to_string(), IS_VENDOR_FORMAT);
+            .expect_err("canonical missing");
+        assert_not_found(&err, missing);
         let dir = temp_path("vendor-dir");
         std::fs::create_dir_all(&dir).expect("dir");
-        let err = load_source_for_format(&dir, Some("codex"), None).expect_err("dir");
-        assert_eq!(err.to_string(), IS_VENDOR_FORMAT);
+        let err = load_source_for_format(&dir, Some("codex"), None).expect_err("non-vendor dir");
+        assert_not_found(&err, &dir);
+
         let file = temp_path("vendor-file.jsonl");
-        std::fs::write(&file, b"synthetic-rx-p43\n").expect("write");
-        let err = load_source_for_format(&file, None, Some(b"{}")).expect_err("file");
-        assert_eq!(err.to_string(), IS_VENDOR_FORMAT);
-        assert_ne!(err.to_string(), SNAPSHOT_INPUT);
+        let partial = b"{\"schema_version\":\"sesslint.session/v1\"}\n";
+        std::fs::write(&file, partial).expect("write");
+        let err = load_source_for_format(&file, None, Some(partial)).expect_err("header err");
+        assert_eq!(
+            err.to_string(),
+            "Missing required header field 'session_id'"
+        );
+
+        let codex_bytes = br#"{"type":"session_meta","timestamp":"2026-09-05T12:00:00Z","payload":{"id":"codex-s1"}}
+{"type":"response_item","timestamp":"2026-09-05T12:00:01Z","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}}
+"#;
+        let (hdr, events, findings) =
+            load_source_for_format(&file, Some("codex-rollout"), Some(codex_bytes))
+                .expect("codex load succeeds");
+        assert!(hdr.is_none());
+        assert_eq!(events.len(), 2);
+        assert!(findings.is_empty());
+
+        let err = load_source_for_format(&file, Some("claude-code-jsonl"), Some(partial))
+            .expect_err("claude adapter seam");
+        assert!(matches!(err, LoadSessionError::VendorLoad(_)));
+
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_file(&file);
     }
@@ -2312,7 +2475,9 @@ mod execute_prefix_tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
+    use crate::codec_bridge::plan_entries_to_codec;
     use crate::errors::OutputInvalid;
+    use crate::fingerprint::compute_plan_fingerprint;
     use crate::planner::{
         Loss, PlanStep, PlanStepFields, RepairPlan, RepairPlanFields, PLAN_VERSION,
     };
@@ -2320,8 +2485,6 @@ mod execute_prefix_tests {
     use super::{execute, ExecuteError};
 
     const CAP_257: &str = "Plan step count (257) exceeds maximum allowed cap (256)";
-    const FINGERPRINT: &str =
-        "sesslint.repair.fingerprint.compute_plan_fingerprint is not available";
     const DECOY: &str = "sesslint-execute-rx-p43-decoy.jsonl";
     const SENTINEL: &[u8] = b"synthetic-rx-p43\n";
 
@@ -2428,7 +2591,7 @@ mod execute_prefix_tests {
     }
 
     #[test]
-    fn two_hundred_fifty_six_or_fewer_steps_stop_at_the_fingerprint_seam() {
+    fn two_hundred_fifty_six_or_fewer_steps_recompute_fingerprint_and_reject_tamper() {
         let cases = [
             (0_usize, "conservative"),
             (1, "salvage"),
@@ -2436,16 +2599,42 @@ mod execute_prefix_tests {
         ];
         for (count, policy) in cases {
             let scratch = prepare(&format!("fp-{count}-{policy}"));
-            let err = execute(&synthetic_plan(count, policy)).expect_err("fingerprint");
+            let plan = synthetic_plan(count, policy);
+            let expected_fp = compute_plan_fingerprint(
+                &plan_entries_to_codec(&plan.to_dict()).expect("codec"),
+                None,
+            )
+            .expect("fp");
+            let err = execute(&plan).expect_err("tampered");
             assert_eq!(
                 err.to_string(),
-                FINGERPRINT,
+                format!(
+                    "Plan fingerprint mismatch: declared 'synthetic-plan-fp', recomputed '{expected_fp}'"
+                ),
                 "count {count} policy {policy}"
             );
-            assert!(matches!(err, ExecuteError::FingerprintUnavailable));
-            assert!(err.source().is_none());
+            assert!(matches!(err, ExecuteError::PlanTampered(_)));
+            assert!(err.source().is_some());
             assert!(!err.to_string().contains("exceeds maximum allowed cap"));
             assert!(!err.to_string().contains(DECOY));
+            assert_untouched(&scratch);
+
+            let valid_salvage = RepairPlan::new(RepairPlanFields {
+                source_hash: DECOY.to_owned(),
+                profile: "neutral".to_owned(),
+                steps: plan.steps().to_vec(),
+                blocked: Vec::new(),
+                loss_accounting: Loss::default(),
+                fingerprint: expected_fp,
+                version: PLAN_VERSION.to_owned(),
+                policy: policy.to_owned(),
+            });
+            let next_err = execute(&valid_salvage).expect_err("policy or source");
+            if policy == "salvage" {
+                assert!(matches!(next_err, ExecuteError::PolicyMismatch(_)));
+            } else {
+                assert!(matches!(next_err, ExecuteError::SourcePathRequired));
+            }
             assert_untouched(&scratch);
         }
     }

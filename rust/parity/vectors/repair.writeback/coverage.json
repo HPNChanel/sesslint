@@ -1,20 +1,18 @@
 {
   "module": "sesslint.repair.writeback",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "covered_count": 4,
-  "not_applicable_count": 11,
+  "covered_count": 11,
+  "not_applicable_count": 4,
   "rows": [
     {
       "test": "tests/repair/test_writeback.py::test_writeback_identity_passthrough",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "pin asserts emitted bytes or a sha256 summary; Rust stops at canonical_json_bytes or hashlib.sha256"
+      "status": "covered",
+      "vector_id": "identity_passthrough"
     },
     {
       "test": "tests/repair/test_writeback.py::test_writeback_drops_line_when_all_events_dropped",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "pin asserts emitted bytes or a sha256 summary; Rust stops at canonical_json_bytes or hashlib.sha256"
+      "status": "covered",
+      "vector_id": "drops_line_when_all_events_dropped"
     },
     {
       "test": "tests/repair/test_writeback.py::test_writeback_refuses_synthesized_event_r1",
@@ -29,15 +27,13 @@
     },
     {
       "test": "tests/repair/test_writeback.py::test_writeback_refuses_rewritten_event_r3",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "Rust hits canonical record-hash on an earlier line before line-level R3"
+      "status": "covered",
+      "vector_id": "refuses_rewritten_event_r3"
     },
     {
       "test": "tests/repair/test_writeback.py::test_writeback_refuses_source_drift_r4",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "Rust stops at canonical_json_bytes instead of Python record-hash drift R4"
+      "status": "covered",
+      "vector_id": "refuses_source_drift_r4"
     },
     {
       "test": "tests/repair/test_writeback.py::test_writeback_refuses_reorder_r5",
@@ -51,9 +47,8 @@
     },
     {
       "test": "tests/repair/test_writeback.py::test_single_jsonl_record_and_interior_cr_are_preserved",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "pin asserts emitted bytes or a sha256 summary; Rust stops at canonical_json_bytes or hashlib.sha256"
+      "status": "covered",
+      "vector_id": "preserves_interior_cr_parametrize"
     },
     {
       "test": "tests/repair/test_writeback.py::test_writeback_refuses_unsupported_format_r6",
@@ -62,15 +57,13 @@
     },
     {
       "test": "tests/repair/test_writeback.py::test_writeback_drop_lines_discards_torn_record",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "pin asserts emitted bytes or a sha256 summary; Rust stops at canonical_json_bytes or hashlib.sha256"
+      "status": "covered",
+      "vector_id": "drop_lines_discards_torn_record"
     },
     {
       "test": "tests/repair/test_writeback.py::test_writeback_keeps_uninterpreted_lines",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "pin asserts emitted bytes or a sha256 summary; Rust stops at canonical_json_bytes or hashlib.sha256"
+      "status": "covered",
+      "vector_id": "keeps_uninterpreted_lines"
     },
     {
       "test": "tests/repair/test_writeback.py::test_api_repair_vendor_torn_writeback",

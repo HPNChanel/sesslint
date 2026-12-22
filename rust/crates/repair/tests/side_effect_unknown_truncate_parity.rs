@@ -8,9 +8,7 @@ use model::canonical::{
     SessionEvent, CANONICAL_JSON_BYTES_UNAVAILABLE, NORMALIZE_CANONICAL_UNAVAILABLE,
 };
 use model::events::{EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE};
-use repair::planner::{
-    plan, PlanPolicy, PlanProfile, SourceHashEvent, HASHLIB_SHA256_UNAVAILABLE,
-};
+use repair::planner::{plan, PlanPolicy, PlanProfile, SourceHashEvent};
 use repair::recipes_salvage::{
     apply_side_effect_unknown_truncate, apply_side_effect_unknown_truncate_with_loss,
     recipe_side_effect_unknown_truncate, IndexValue, LossDelta, ParamMap, SalvageError,
@@ -22,17 +20,17 @@ use std::path::{Path, PathBuf};
 const VECTORS_NAME: &str = "vectors.json";
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
 const PY_SHA: &str = "ad738eb553cf41d7630fa45223eaac3a21fe13c9b04d0b715f110d594fd92166";
-const EXPECTED_VECTOR_COUNT: usize = 16;
+const EXPECTED_VECTOR_COUNT: usize = 17;
 const EXPECTED_COVERED: usize = 1;
 const EXPECTED_NOT_APPLICABLE: usize = 23;
 const EXPECTED_VECTORS_SHA256: &str =
-    "b55b7bf543e86919acf09793b124e82aaa84155b6a3fa2fff97ab8de66c7492d";
+    "59c172f71be3d60048340b8f1b49183a6bdc1fd9d9b2354b288ca627da0547c4";
 const TEST_FILE: &str = "tests/repair/test_recipes_salvage.py";
 const COVERED_TEST: &str =
     "tests/repair/test_recipes_salvage.py::test_truncate_direct_apply_validation";
 const COVERED_VECTOR: &str = "truncate_direct_apply_validation";
 const FN: &str = "apply_side_effect_unknown_truncate";
-const GAP_CANONICAL: &str = "GAP-side-effect-unknown-truncate-canonical";
+const GAP_API: &str = "GAP-side-effect-unknown-truncate-api";
 const GAP_COPY: &str = "GAP-side-effect-unknown-truncate-session-copy";
 const GAP_PAYLOAD: &str = "GAP-side-effect-unknown-truncate-payload";
 const GAP_BOOL: &str = "GAP-side-effect-unknown-truncate-bool";
@@ -50,13 +48,13 @@ const APPLICATIONS_TEST: &str =
     "tests/repair/test_recipes_salvage.py::test_salvage_recipe_applications";
 const MULTI_TEST: &str =
     "tests/repair/test_recipes_salvage.py::test_interacting_multi_fault_session";
-const CONSERVATIVE_NOTE: &str = "GAP-side-effect-unknown-truncate-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored.";
-const OPT_NOTE: &str = "GAP-side-effect-unknown-truncate-canonical blocks canonical_json_bytes. It is not a successful plan. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
-const ACK_NOTE: &str = "GAP-side-effect-unknown-truncate-canonical blocks the plan. It is not a successful plan. No fingerprint is hashed and no fixture diff is stored. different function from apply_side_effect_unknown_truncate.";
-const APPLICATIONS_NOTE: &str = "GAP-side-effect-unknown-truncate-canonical blocks the plan. It is not a successful plan. GAP-side-effect-unknown-truncate-session-copy blocks the SessionEvent prefix. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-side-effect-unknown-truncate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-side-effect-unknown-truncate-sweep blocks the loss check. A successful truncate that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
-const MULTI_NOTE: &str = "GAP-side-effect-unknown-truncate-canonical blocks the plan. It is not a successful plan. GAP-side-effect-unknown-truncate-payload blocks the events. They carry a payload. A payload-free result is not this test. One recipe inside the test is not the whole test. No fingerprint is hashed and no fixture diff is stored.";
+const CONSERVATIVE_NOTE: &str = "GAP-side-effect-unknown-truncate-api: fixture plan sweep is outside this recipe vector set. One fixture inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored.";
+const OPT_NOTE: &str = "GAP-side-effect-unknown-truncate-api: fixture plan sweep is outside this recipe vector set. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
+const ACK_NOTE: &str = "GAP-side-effect-unknown-truncate-api: fixture plan comparison is outside this recipe vector set. No fixture fingerprint is hashed and no fixture diff is stored. different function from apply_side_effect_unknown_truncate.";
+const APPLICATIONS_NOTE: &str = "GAP-side-effect-unknown-truncate-api: fixture plan-and-apply sweep is outside this recipe vector set. GAP-side-effect-unknown-truncate-session-copy blocks the SessionEvent prefix. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-side-effect-unknown-truncate-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-side-effect-unknown-truncate-sweep blocks the loss check. A successful truncate that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
+const MULTI_NOTE: &str = "GAP-side-effect-unknown-truncate-api: multi-recipe fixture plan is outside this recipe vector set. GAP-side-effect-unknown-truncate-payload blocks the events. They carry a payload. A payload-free result is not this test. One recipe inside the test is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored.";
 const DIFFERENT_NOTE: &str = "different function from apply_side_effect_unknown_truncate";
-const VECTOR_IDS: [&str; 16] = [
+const VECTOR_IDS: [&str; 17] = [
     "recipe_side_effect_unknown_truncate",
     "truncate_direct_apply_validation",
     "truncate_refusal_missing_index",
@@ -73,6 +71,7 @@ const VECTOR_IDS: [&str; 16] = [
     "truncate_ok_falsy_zero_falls_through",
     "truncate_ok_falsy_false_falls_through",
     "truncate_ok_falsy_empty_string_falls_through",
+    "planner_side_effect_unknown_truncate",
 ];
 
 #[derive(Debug, Clone)]
@@ -153,7 +152,7 @@ fn side_effect_unknown_truncate_parity_vectors() {
     let digest = sha256_hex(vectors_raw.as_bytes());
     assert_eq!(digest, EXPECTED_VECTORS_SHA256, "vectors.json sha256");
     for gap in [
-        GAP_CANONICAL,
+        GAP_API,
         GAP_COPY,
         GAP_PAYLOAD,
         GAP_BOOL,
@@ -247,9 +246,9 @@ fn side_effect_unknown_truncate_coverage_names_the_gaps() {
             assert!(!note.contains("0 diff"), "{test}");
         }
         if test == APPLICATIONS_TEST || test == OPT_TEST || test == CONSERVATIVE_TEST {
-            assert!(note.contains("not a successful plan"), "{test}");
+            assert!(note.contains("outside this recipe vector set"), "{test}");
             assert!(note.contains("no fixture diff"), "{test}");
-            assert!(note.contains(GAP_CANONICAL), "{test}");
+            assert!(note.contains(GAP_API), "{test}");
         }
         if test == APPLICATIONS_TEST {
             assert!(note.contains("pin succeeds"), "{test}");
@@ -266,9 +265,9 @@ fn side_effect_unknown_truncate_coverage_names_the_gaps() {
             assert!(note.contains(GAP_SWEEP), "{test}");
         }
         if test == ACK_TEST {
-            assert!(note.contains("not a successful plan"), "{test}");
+            assert!(note.contains("outside this recipe vector set"), "{test}");
             assert!(note.contains("no fixture diff"), "{test}");
-            assert!(note.contains(GAP_CANONICAL), "{test}");
+            assert!(note.contains(GAP_API), "{test}");
             assert!(note.contains(DIFFERENT_NOTE), "{test}");
         }
         if test == MULTI_TEST {
@@ -325,19 +324,21 @@ fn side_effect_unknown_truncate_session_copy_and_plan_fail_closed() {
         &PlanPolicy::str_value("salvage"),
         true,
         None,
+    )
+    .expect("plan succeeds");
+    assert_eq!(planned.fingerprint().len(), 64);
+    assert!(planned.steps().is_empty());
+    assert!(planned.blocked().is_empty());
+    let cases = load_cases();
+    let plan_case = cases
+        .iter()
+        .find(|case| case.id == "planner_side_effect_unknown_truncate")
+        .expect("planner vector");
+    assert_eq!(
+        planned.fingerprint(),
+        string_field(&plan_case.expected, "fingerprint").expect("fingerprint")
     );
-    let err = match planned {
-        Ok(_) => panic!("plan returned Ok"),
-        Err(err) => err,
-    };
-    let text = err.to_string();
-    assert!(
-        text == HASHLIB_SHA256_UNAVAILABLE,
-        "{text}"
-    );
-    assert!(!text.contains("diff"), "{text}");
-    assert_ne!(text.len(), 64);
-    assert!(raw.contains(GAP_CANONICAL));
+    assert!(raw.contains(GAP_API));
     assert!(!raw.contains(CANONICAL_JSON_BYTES_UNAVAILABLE));
 }
 
@@ -507,8 +508,46 @@ fn assert_case(case: &VectorCase) {
         "apply_refusals" => assert_refusals(case),
         "apply_refusal" => assert_one_refusal(case),
         "apply_ok" => assert_ok(case),
+        "planner_case" => assert_planner(case),
         other => panic!("unsupported construct {other} in {}", case.id),
     }
+}
+
+fn assert_planner(case: &VectorCase) {
+    assert!(!bool_field(&case.construct, "entire_test").expect("entire_test"));
+    let planned = plan(
+        &[],
+        &[SourceHashEvent::Session(Box::new(SessionEvent::new(
+            "evt-session",
+            None,
+            0,
+            "2026-09-05T12:00:00Z",
+            "user",
+            "message",
+        )))],
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        true,
+        None,
+    )
+    .expect("plan succeeds");
+    assert_eq!(
+        planned.source_hash(),
+        string_field(&case.expected, "source_hash").expect("source_hash")
+    );
+    assert_eq!(
+        planned.fingerprint(),
+        string_field(&case.expected, "fingerprint").expect("fingerprint")
+    );
+    assert_eq!(
+        planned.steps().len(),
+        usize_field(&case.expected, "step_count").expect("step_count")
+    );
+    assert_eq!(
+        planned.blocked().len(),
+        usize_field(&case.expected, "blocked_count").expect("blocked_count")
+    );
 }
 
 fn assert_recipe(case: &VectorCase) {
@@ -807,7 +846,7 @@ fn assert_gap_list(obj: &[(String, JsonValue)]) {
     let gaps = array_field(obj, "known_parity_gaps").expect("known_parity_gaps");
     let mut saw = [false; 6];
     let names = [
-        GAP_CANONICAL,
+        GAP_API,
         GAP_COPY,
         GAP_PAYLOAD,
         GAP_BOOL,

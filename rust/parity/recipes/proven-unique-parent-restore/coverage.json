@@ -3,8 +3,8 @@
   "recipe": "proven-unique-parent-restore",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "test_file": "tests/repair/test_recipes_conservative.py",
-  "covered_count": 0,
-  "not_applicable_count": 35,
+  "covered_count": 5,
+  "not_applicable_count": 30,
   "rows": [
     {
       "test": "tests/repair/test_recipes_conservative.py::test_conservative_recipes_registration_and_handles",
@@ -39,7 +39,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-proven-unique-parent-restore-candidates blocks the fixture apply. The happy path succeeds in the pin. A rust seam while the pin succeeds is not coverage. That success is not replayed. The ambiguous refusal is a different error. This set does not claim that refusal. GAP-proven-unique-parent-restore-canonical blocks canonical_json_bytes. It is not a successful plan. No fingerprint is hashed and no fixture diff is stored. GAP-proven-unique-parent-restore-payload blocks the fixture events. They carry a payload. A payload-free result is not this test."
+      "note": "GAP-proven-unique-parent-restore-fixture: fixture apply mixes happy path, ambiguous refusal, and payload content excluded from content-free JSON; GAP-proven-unique-parent-restore-payload blocks storing fixture payload events."
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_compaction_projection_reunion_fixture",
@@ -79,30 +79,30 @@
     {
       "test": "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_zero_candidates",
       "column": "column_0",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "GAP-proven-unique-parent-restore-candidates blocks this refusal. The pin refuses after the parent id is ready. The published function returns a different error. This set does not claim that refusal."
+      "status": "covered",
+      "vector_id": "restore_refusal_zero_candidates",
+      "note": ""
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_self_candidate",
       "column": "column_0",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "GAP-proven-unique-parent-restore-candidates blocks this refusal. The pin refuses after the parent id is ready. The published function returns a different error. This set does not claim that refusal."
+      "status": "covered",
+      "vector_id": "restore_refusal_self_candidate",
+      "note": ""
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_branch",
       "column": "column_0",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "GAP-proven-unique-parent-restore-candidates blocks this refusal. The pin refuses after the parent id is ready. The published function returns a different error. This set does not claim that refusal."
+      "status": "covered",
+      "vector_id": "restore_refusal_cross_branch",
+      "note": ""
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_parent_restore_refusal_cross_segment",
       "column": "column_0",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "GAP-proven-unique-parent-restore-candidates blocks this refusal. The pin refuses after the parent id is ready. The published function returns a different error. This set does not claim that refusal."
+      "status": "covered",
+      "vector_id": "restore_refusal_cross_segment",
+      "note": ""
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_reunion_refusal_zero_boundaries",
@@ -165,7 +165,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-proven-unique-parent-restore-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored."
+      "note": "GAP-proven-unique-parent-restore-fixture: one fixture inside a multi-assert sweep with payload content; no fixture diff is stored."
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_no_synthetic_success_static_grep",
@@ -219,9 +219,9 @@
     {
       "test": "tests/repair/test_recipes_conservative.py::test_parent_restore_excludes_successor_candidates",
       "column": "column_0",
-      "status": "not_applicable",
-      "vector_id": null,
-      "note": "GAP-proven-unique-parent-restore-candidates blocks this refusal. The pin refuses after the parent id is ready. The published function returns a different error. This set does not claim that refusal."
+      "status": "covered",
+      "vector_id": "restore_refusal_excludes_successor",
+      "note": ""
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_plan_and_apply_compaction_reunion_full_flow",
@@ -242,7 +242,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-proven-unique-parent-restore-canonical blocks the plan. It is not a successful plan. GAP-proven-unique-parent-restore-candidates blocks the apply. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. No fingerprint is hashed and no output bytes are stored."
+      "note": "GAP-proven-unique-parent-restore-fixture: full flow mixes planner.plan and apply output; direct planner.plan parity is covered by vector and no output bytes are stored."
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_terminal_suffix_discard_sl005_entry_index",

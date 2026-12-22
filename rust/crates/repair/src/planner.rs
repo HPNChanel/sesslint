@@ -1,44 +1,59 @@
-//! Deterministic repair-plan values through the conservative recipe import.
+//! Deterministic repair-plan engine (TASK-020 / T-04 / DEV-013).
 //!
-//! Port of `src/sesslint/repair/planner.py` lines 1–457
+//! Port of `src/sesslint/repair/planner.py`
 //! @ `e91d50b2ecea57ef4dd900e3b0b87b14946e847e`.
-//! [`plan`] stops at `sesslint.repair.recipes_conservative.register_all`.
-//! That function is not available. No I/O. Invalid input returns an error and
-//! does not panic. Parser type errors do not echo the rejected value. An
-//! invalid `policy` includes Python `repr`.
 //!
-//! [`PlanStep::try_new`] checks loss-class names in insertion order.
-//! [`PlanStep::from_dict`], [`Blocked::from_dict`], and [`Loss::from_dict`]
-//! keep the pin's first-failure order. `params` and `loss` stay in insertion
-//! order. A `BTreeMap` would sort those keys, so they are `Vec` pairs.
-//!
-//! [`RepairPlan::from_dict`] recomputes a missing or empty fingerprint through
-//! [`compute_plan_fingerprint`] with `policy` `None`.
-//! [`compute_events_source_hash`] does not hash a non-empty sequence.
-//! [`plan`] checks `policy`, then `source_hash`, then `profile`, then the
-//! conservative `register_all` import. Findings are not read. Events are read
-//! only when `source_hash` is `None`. `acknowledge_side_effects` and
-//! `input_format` are not validated.
-//!
-//! [`get_plan_schema_path`] and [`load_plan_schema`] are `planner.py`
-//! lines 993–1024. The first statement of [`get_plan_schema_path`] is
-//! `from sesslint._resources import schema_path`. That function is not in
-//! this crate. Both helpers display [`SCHEMA_PATH_UNAVAILABLE`].
-//! [`load_plan_schema`] calls [`get_plan_schema_path`] first.
-//! [`ALL`] is the pin `__all__`.
+//! [`compute_events_source_hash`] concatenates canonical bytes per event and
+//! hashes with `codec::determinism::repeat_hash`. [`plan`] registers the
+//! conservative, salvage, and SL002 recipes, enforces the hard `SL203-refusal`
+//! gate, runs precondition and scoped/global abstention checks, caps at
+//! [`MAX_STEPS`], optionally appends `seq-renumber`, and computes the plan
+//! fingerprint via [`compute_plan_fingerprint`]. [`get_plan_schema_path`] and
+//! [`load_plan_schema`] resolve and load `schemas/sesslint.plan.v1.json`.
 
-use std::convert::Infallible;
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
+use std::fs;
+use std::path::PathBuf;
 
-use codec::canonical_codec::{CanonicalError, ObjectKey, Value};
-use model::canonical::{canonical_bytes, CanonicalUnavailable, SessionEvent};
-use model::events::{event_id, EventError, EventMapping, EventValue, PYTHON_STR_UNREPRESENTABLE};
+use checks::abstention::{
+    check_step_scope, find_ambiguous_events, must_abstain, should_abstain_from_repair,
+    AbstentionError, AffectedRegion,
+};
+use codec::canonical_codec::{canonical_json_bytes, CanonicalError};
+use model::canonical::{CanonicalUnavailable, SessionEvent};
+use model::events::{
+    event_id, event_kind, EventError, EventField, EventMapping, EventValue,
+    PYTHON_STR_UNREPRESENTABLE,
+};
 use model::finding::{DictValue, Finding};
 
+use crate::codec_bridge::{
+    mapping_to_codec, plan_entries_to_codec, plan_kv_to_codec, sha256_hex_bytes,
+};
 use crate::fingerprint::compute_plan_fingerprint;
-use crate::preconditions::{PreconditionError, _find_torn_compaction_dropped_indices};
+use crate::preconditions::{
+    check_preconditions, PreconditionContext, PreconditionError, _find_component_indices,
+    _find_torn_compaction_dropped_indices,
+};
+use crate::recipes_conservative::{
+    affected_region_compaction_projection_reunion, affected_region_duplicate_projection_removal,
+    affected_region_identical_duplicate_collapse, affected_region_identical_duplicate_drop,
+    affected_region_proven_unique_parent_restore, affected_region_seq_renumber,
+    IndexValue as ConservativeIndexValue, ParamMap as ConservativeParamMap,
+    RecipeStep as ConservativeStep,
+};
+use crate::recipes_salvage::{
+    affected_region_orphan_result_drop, IndexValue as SalvageIndexValue,
+    ParamMap as SalvageParamMap, RegisterError as SalvageRegisterError, SalvageStep,
+};
+use crate::recipes_sl002::{
+    affected_region_torn_terminal_record_discard, StepParams as Sl002StepParams,
+    StepScalar as Sl002StepScalar, TornTerminalStep,
+};
 use crate::refusals::{refusal_rationale_for, RefusalError, RefusalRationale};
+use crate::registry::{recipes_for, Recipe, RegistryError};
 
 /// Python: `MAX_STEPS`.
 pub const MAX_STEPS: i64 = 256;
@@ -944,14 +959,16 @@ pub enum SourceHashEvent {
 
 /// Failure from [`compute_events_source_hash`].
 ///
-/// [`Display`](fmt::Display) is the seam message only. No digest is included.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// [`Display`](fmt::Display) is the error message only. No digest is included.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceHashError {
-    /// `sesslint._canonical_codec.canonical_json_bytes` failed.
+    /// `SessionEvent::to_canonical_bytes` failed.
     Canonical(CanonicalUnavailable),
-    /// Bytes were available and `hashlib.sha256` is not linked.
+    /// Canonical JSON encoding or hashing from `codec` failed.
+    Codec(CanonicalError),
+    /// Legacy hashlib unavailability variant.
     Hashlib,
-    /// `str(event)` failed before the hash seam.
+    /// `str(event)` failed before hashing.
     Unrenderable,
 }
 
@@ -959,6 +976,7 @@ impl fmt::Display for SourceHashError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Canonical(error) => error.fmt(formatter),
+            Self::Codec(error) => error.fmt(formatter),
             Self::Hashlib => formatter.write_str(HASHLIB_SHA256_UNAVAILABLE),
             Self::Unrenderable => formatter.write_str(PYTHON_STR_UNREPRESENTABLE),
         }
@@ -969,6 +987,7 @@ impl Error for SourceHashError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Canonical(error) => Some(error),
+            Self::Codec(error) => Some(error),
             Self::Hashlib | Self::Unrenderable => None,
         }
     }
@@ -976,23 +995,39 @@ impl Error for SourceHashError {
 
 /// Python: `compute_events_source_hash`.
 ///
-/// An empty sequence returns [`EMPTY_EVENTS_HASH`] and does not hash. A
-/// non-empty sequence is walked in order and stops at the first event: every
-/// event is a seam, so later events are not hashed.
-/// A mapping calls [`canonical_bytes`] before any hash. `to_canonical_bytes`
-/// bytes, or UTF-8 of a successful `str(event)`, would be passed to
-/// `hashlib.sha256`; this crate returns [`HASHLIB_SHA256_UNAVAILABLE`] and
-/// does not hash them. A `str(event)` failure is returned before that seam.
-/// No non-empty input returns a digest.
+/// An empty sequence returns [`EMPTY_EVENTS_HASH`]. A non-empty sequence
+/// hashes the concatenation of `to_canonical_bytes()` (for `Session`),
+/// `canonical_json_bytes(ev, newline=False)` (for `Mapping`), or UTF-8
+/// `str(ev)` (for `Rendered`), using `codec::determinism::repeat_hash`.
 ///
 /// # Errors
 ///
 /// Returns [`SourceHashError`]. This function does not panic.
 pub fn compute_events_source_hash(events: &[SourceHashEvent]) -> Result<String, SourceHashError> {
-    let Some(event) = events.first() else {
+    if events.is_empty() {
         return Ok(EMPTY_EVENTS_HASH.to_owned());
-    };
-    Err(source_hash_seam(event))
+    }
+    let mut buffer = Vec::new();
+    for event in events {
+        match event {
+            SourceHashEvent::Session(session) => {
+                let bytes = session
+                    .to_canonical_bytes()
+                    .map_err(SourceHashError::Canonical)?;
+                buffer.extend_from_slice(&bytes);
+            }
+            SourceHashEvent::Mapping(mapping) => {
+                let value = mapping_to_codec(mapping).map_err(SourceHashError::Codec)?;
+                let bytes = canonical_json_bytes(&value, false).map_err(SourceHashError::Codec)?;
+                buffer.extend_from_slice(&bytes);
+            }
+            SourceHashEvent::Rendered(text) => {
+                buffer.extend_from_slice(text.as_bytes());
+            }
+            SourceHashEvent::Unrenderable => return Err(SourceHashError::Unrenderable),
+        }
+    }
+    sha256_hex_bytes(&buffer).map_err(SourceHashError::Codec)
 }
 
 const EVIDENCE_INDEX_KEYS: [&str; 8] = [
@@ -1179,11 +1214,7 @@ impl PlanProfile {
 
 /// Failure from [`plan`].
 ///
-/// [`Display`](fmt::Display) is the message only. [`Self::SourceHash`]
-/// displays the [`SourceHashError`] message. [`Self::ProfileStr`] displays
-/// [`PYTHON_STR_UNREPRESENTABLE`]. This file keeps that single unrenderable
-/// string and does not invent a container repr. [`Self::RegisterAll`]
-/// displays [`RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE`].
+/// [`Display`](fmt::Display) is the message only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanError {
     /// Python `ValueError` for a policy other than `conservative` or `salvage`.
@@ -1192,8 +1223,22 @@ pub enum PlanError {
     SourceHash(SourceHashError),
     /// `str(profile)` cannot be rendered.
     ProfileStr,
-    /// `sesslint.repair.recipes_conservative.register_all` is not available.
+    /// Legacy compatibility variant when conservative registration was absent.
     RegisterAll,
+    /// Recipe registration failed.
+    Registry(String),
+    /// Precondition engine failure.
+    Precondition(PreconditionError),
+    /// Abstention check failure.
+    Abstention(AbstentionError),
+    /// Event accessor failure.
+    Event(EventError),
+    /// Plan step / loss construction failure.
+    Planner(PlannerError),
+    /// Fingerprint calculation failure.
+    Canonical(CanonicalError),
+    /// Other `ValueError` during planning (e.g. conservative safety invariant).
+    Value(String),
 }
 
 impl PlanError {
@@ -1208,10 +1253,17 @@ impl PlanError {
 impl fmt::Display for PlanError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Policy(message) => formatter.write_str(message),
+            Self::Policy(message) | Self::Registry(message) | Self::Value(message) => {
+                formatter.write_str(message)
+            }
             Self::SourceHash(error) => error.fmt(formatter),
             Self::ProfileStr => formatter.write_str(PYTHON_STR_UNREPRESENTABLE),
             Self::RegisterAll => formatter.write_str(RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE),
+            Self::Precondition(error) => error.fmt(formatter),
+            Self::Abstention(error) => error.fmt(formatter),
+            Self::Event(error) => error.fmt(formatter),
+            Self::Planner(error) => error.fmt(formatter),
+            Self::Canonical(error) => error.fmt(formatter),
         }
     }
 }
@@ -1220,40 +1272,99 @@ impl Error for PlanError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::SourceHash(error) => Some(error),
-            Self::Policy(_) | Self::ProfileStr | Self::RegisterAll => None,
+            Self::Precondition(error) => Some(error),
+            Self::Abstention(error) => Some(error),
+            Self::Event(error) => Some(error),
+            Self::Planner(error) => Some(error),
+            Self::Canonical(error) => Some(error),
+            Self::Policy(_)
+            | Self::ProfileStr
+            | Self::RegisterAll
+            | Self::Registry(_)
+            | Self::Value(_) => None,
         }
     }
 }
 
-/// Python: `plan`, through the conservative recipe import.
+impl From<PreconditionError> for PlanError {
+    fn from(error: PreconditionError) -> Self {
+        Self::Precondition(error)
+    }
+}
+
+impl From<AbstentionError> for PlanError {
+    fn from(error: AbstentionError) -> Self {
+        Self::Abstention(error)
+    }
+}
+
+impl From<EventError> for PlanError {
+    fn from(error: EventError) -> Self {
+        Self::Event(error)
+    }
+}
+
+impl From<PlannerError> for PlanError {
+    fn from(error: PlannerError) -> Self {
+        Self::Planner(error)
+    }
+}
+
+impl From<CanonicalError> for PlanError {
+    fn from(error: CanonicalError) -> Self {
+        Self::Canonical(error)
+    }
+}
+
+impl From<RegistryError> for PlanError {
+    fn from(error: RegistryError) -> Self {
+        Self::Registry(error.to_string())
+    }
+}
+
+impl From<SalvageRegisterError> for PlanError {
+    fn from(error: SalvageRegisterError) -> Self {
+        Self::Registry(error.to_string())
+    }
+}
+
+struct CandidateStep {
+    target_idx: Option<i128>,
+    recipe: String,
+    finding_fp: String,
+    finding_code: String,
+    params: Vec<(String, PlanValue)>,
+    lossy: bool,
+    loss: Vec<(String, i128)>,
+    min_policy: String,
+    recipe_version: String,
+}
+
+/// Serialize default-pack registration so concurrent `plan` calls cannot race
+/// on check-then-insert inside `recipes_*::register_all`.
+fn ensure_default_recipes_registered() -> Result<(), PlanError> {
+    static REGISTER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = REGISTER_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::recipes_conservative::register_all()?;
+    crate::recipes_salvage::register_all()?;
+    crate::recipes_sl002::register_all()?;
+    Ok(())
+}
+
+/// Python: `plan`.
 ///
-/// `policy` is checked first. The strings `conservative` and `salvage` are
-/// the only accepted values. Any other value returns the Python `ValueError`
-/// text and does not hash, resolve `profile`, or import.
-/// `source_hash` of `None` calls [`compute_events_source_hash`]. An empty
-/// sequence stores [`EMPTY_EVENTS_HASH`] and continues. A non-empty sequence
-/// returns that function's error and does not import or build a
-/// [`RepairPlan`]. A present `source_hash`, including `""`, is stored and
-/// `events` are not read.
-/// `profile` is `getattr(profile, "name", str(profile))`. A string keeps its
-/// text. A value that carries `name` keeps that name. A value whose `str()`
-/// cannot be rendered returns [`PYTHON_STR_UNREPRESENTABLE`].
-///
-/// The next statement is `from sesslint.repair.recipes_conservative import
-/// register_all`. This crate returns
-/// [`RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE`]. Salvage registration,
-/// SL002 registration, SL203 blocking, recipe matching, and the plan
-/// fingerprint are not run.
-///
-/// `findings` are not read. `acknowledge_side_effects` and `input_format`
-/// are not validated. Python keyword defaults are supplied by the caller:
-/// `profile` `"neutral"`, `source_hash` `None`, `policy` `"conservative"`,
-/// `acknowledge_side_effects` `False`, `input_format` `None`.
+/// Generates a deterministic, fingerprinted dry-run [`RepairPlan`]:
+/// - Pure in-memory computation: zero writes, zero file touches.
+/// - Enforces hard `SL203-refusal` gate when `SL203` is present.
+/// - Evaluates preconditions, scoped/global abstention, [`MAX_STEPS`] cap,
+///   canonical `seq-renumber` tail normalization, and loss accounting.
 ///
 /// # Errors
 ///
-/// Returns [`PlanError`]. This function does not panic. Success is
-/// [`Infallible`], so no [`RepairPlan`] is returned.
+/// Returns [`PlanError`] on invalid policy, hashing error, unrenderable profile,
+/// or check/recipe failure.
 pub fn plan(
     findings: &[Finding],
     events: &[SourceHashEvent],
@@ -1262,21 +1373,714 @@ pub fn plan(
     policy: &PlanPolicy,
     acknowledge_side_effects: bool,
     input_format: Option<&str>,
-) -> Result<Infallible, PlanError> {
+) -> Result<RepairPlan, PlanError> {
     let policy = require_policy(policy)?;
     let resolved_source_hash = match source_hash {
         Some(hash) => hash.to_owned(),
         None => compute_events_source_hash(events).map_err(PlanError::SourceHash)?,
     };
     let profile_name = resolve_profile_name(profile)?;
-    Err(conservative_register_all_unavailable(
+
+    ensure_default_recipes_registered()?;
+
+    let event_values = to_event_values(events);
+
+    let mut unique_findings: Vec<Finding> = Vec::new();
+    let mut seen_fps: BTreeSet<String> = BTreeSet::new();
+    for finding in findings {
+        if seen_fps.insert(finding.fingerprint().to_owned()) {
+            unique_findings.push(finding.clone());
+        }
+    }
+    let mut sorted_findings = unique_findings;
+    sorted_findings.sort_by(|left, right| left.fingerprint().cmp(right.fingerprint()));
+
+    let abstention = should_abstain_from_repair::<PlanStep>(
         findings,
-        &resolved_source_hash,
-        &profile_name,
+        &event_values,
         policy,
         acknowledge_side_effects,
-        input_format,
-    ))
+        None,
+        None,
+        false,
+    )?;
+
+    let has_sl203 = findings.iter().any(|finding| finding.code() == "SL203")
+        || abstention
+            .reasons()
+            .iter()
+            .any(|reason| reason == "SL203 present");
+    if has_sl203 {
+        let blocked_sl203: Vec<Blocked> = sorted_findings
+            .iter()
+            .map(|finding| Blocked::new(finding.fingerprint(), finding.code(), "SL203-refusal"))
+            .collect();
+        let preview = default_loss_preview();
+        let empty_loss = Loss::new(
+            preview,
+            0,
+            i128::try_from(events.len()).unwrap_or(i128::MAX),
+        );
+        return finalize_plan(
+            resolved_source_hash,
+            profile_name,
+            Vec::new(),
+            blocked_sl203,
+            empty_loss,
+            policy.to_owned(),
+        );
+    }
+
+    let global_abst = if policy == "conservative" {
+        Some(must_abstain(&sorted_findings, &event_values, false)?)
+    } else {
+        None
+    };
+    let precomputed_ambiguous = if policy == "conservative" {
+        Some(find_ambiguous_events(
+            &event_values,
+            Some(&sorted_findings),
+        )?)
+    } else {
+        None
+    };
+
+    let num_events = event_values.len();
+    let mut candidate_steps: Vec<CandidateStep> = Vec::new();
+    let mut blocked_items: Vec<Blocked> = Vec::new();
+
+    for finding in &sorted_findings {
+        let target_idx = _resolve_target_index(finding, Some(&event_values))?;
+
+        if let Some(idx) = target_idx {
+            let valid_bounds = idx >= 0 && usize::try_from(idx).is_ok_and(|pos| pos < num_events);
+            if !valid_bounds {
+                blocked_items.push(Blocked::new(
+                    finding.fingerprint(),
+                    finding.code(),
+                    "target-missing",
+                ));
+                continue;
+            }
+        }
+
+        let rep_val = finding.repairability().as_str();
+        if rep_val == "unsupported" {
+            blocked_items.push(Blocked::new(
+                finding.fingerprint(),
+                finding.code(),
+                "repairability-unsupported",
+            ));
+            continue;
+        }
+        if rep_val == "unknown" {
+            blocked_items.push(Blocked::new(
+                finding.fingerprint(),
+                finding.code(),
+                "repairability-unknown",
+            ));
+            continue;
+        }
+
+        let available_recipes = recipes_for(finding.code());
+        if available_recipes.is_empty() {
+            blocked_items.push(Blocked::new(
+                finding.fingerprint(),
+                finding.code(),
+                "no-recipe",
+            ));
+            continue;
+        }
+
+        if policy == "conservative" && available_recipes.iter().all(Recipe::salvage_only) {
+            blocked_items.push(Blocked::new(
+                finding.fingerprint(),
+                finding.code(),
+                "needs-salvage-policy",
+            ));
+            continue;
+        }
+
+        if matches!(rep_val, "lossy-explicit" | "salvage") && policy != "salvage" {
+            blocked_items.push(Blocked::new(
+                finding.fingerprint(),
+                finding.code(),
+                "needs-salvage-policy",
+            ));
+            continue;
+        }
+
+        if rep_val == "manual"
+            && !(policy == "salvage" && available_recipes.iter().any(Recipe::salvage_only))
+        {
+            blocked_items.push(Blocked::new(
+                finding.fingerprint(),
+                finding.code(),
+                "repairability-manual",
+            ));
+            continue;
+        }
+
+        if !matches!(
+            rep_val,
+            "safe-auto" | "salvage" | "deterministic" | "lossy-explicit" | "manual"
+        ) {
+            blocked_items.push(Blocked::new(
+                finding.fingerprint(),
+                finding.code(),
+                "repairability-unsupported",
+            ));
+            continue;
+        }
+
+        let mut ctx = PreconditionContext::new(
+            findings,
+            &event_values,
+            &profile_name,
+            &resolved_source_hash,
+        );
+        ctx.finding = Some(finding);
+        ctx.policy = policy;
+        ctx.acknowledge_side_effects = acknowledge_side_effects;
+
+        let mut matched_recipe: Option<&Recipe> = None;
+        let mut last_failed_precondition: Option<&str> = None;
+        for recipe in &available_recipes {
+            let names: Vec<&str> = recipe.preconditions().iter().map(String::as_str).collect();
+            let (passed, failed_prec) = check_preconditions(&names, &ctx)?;
+            if passed {
+                matched_recipe = Some(recipe);
+                break;
+            }
+            last_failed_precondition = failed_prec;
+        }
+
+        let Some(matched_recipe) = matched_recipe else {
+            let reason_str = match last_failed_precondition {
+                Some("salvage_policy") => "needs-salvage-policy".to_owned(),
+                Some("acknowledge_side_effects") => "needs-acknowledgement".to_owned(),
+                Some(name) => format!("precondition-failed:{name}"),
+                None => "precondition-failed".to_owned(),
+            };
+            blocked_items.push(Blocked::new(
+                finding.fingerprint(),
+                finding.code(),
+                reason_str,
+            ));
+            continue;
+        };
+
+        if matched_recipe.name() == "unresolvable-branch-amputate" {
+            let seed_idx = target_idx.unwrap_or(0);
+            let comp = _find_component_indices(&event_values, seed_idx)?;
+            if comp.len() > 10_000 {
+                blocked_items.push(Blocked::new(
+                    finding.fingerprint(),
+                    finding.code(),
+                    "component-too-large",
+                ));
+                continue;
+            }
+        }
+
+        let evidence = finding_evidence(finding);
+        let mut step_params = extract_evidence_params(evidence.as_deref());
+        let step_loss = compute_step_loss(
+            matched_recipe,
+            finding,
+            evidence.as_deref(),
+            target_idx,
+            &event_values,
+            &mut step_params,
+        )?;
+        validate_loss_classes(&step_loss)?;
+
+        let target_idx_128 = target_idx.map(i128::from);
+        if policy == "conservative" {
+            if matched_recipe.affected_region().is_some() {
+                let mut temp_fields = PlanStepFields::new(
+                    0,
+                    matched_recipe.name(),
+                    finding.fingerprint(),
+                    target_idx_128,
+                );
+                temp_fields.params = step_params.clone();
+                temp_fields.lossy = matched_recipe.lossy();
+                temp_fields.loss = step_loss.clone();
+                temp_fields.min_policy = matched_recipe.min_policy().to_owned();
+                temp_fields.recipe_version = matched_recipe.version().to_owned();
+                let temp_step = PlanStep::try_new(temp_fields)?;
+
+                let region_fn = |step: &PlanStep, evs: &[EventValue]| {
+                    Ok(dispatch_recipe_region(matched_recipe.name(), step, evs))
+                };
+                let (is_disjoint, refusal_reason) = check_step_scope(
+                    &temp_step,
+                    &event_values,
+                    Some(&region_fn),
+                    Some(findings),
+                    matched_recipe.excludes_execution_dependence(),
+                    precomputed_ambiguous.as_ref(),
+                )?;
+                if !is_disjoint {
+                    blocked_items.push(Blocked::new(
+                        finding.fingerprint(),
+                        finding.code(),
+                        refusal_reason.unwrap_or("side-effect-scope-unproven"),
+                    ));
+                    continue;
+                }
+            } else if global_abst.as_ref().is_some_and(|abst| abst.abstain()) {
+                blocked_items.push(Blocked::new(
+                    finding.fingerprint(),
+                    finding.code(),
+                    "side-effect-abstention",
+                ));
+                continue;
+            }
+        }
+
+        candidate_steps.push(CandidateStep {
+            target_idx: target_idx_128,
+            recipe: matched_recipe.name().to_owned(),
+            finding_fp: finding.fingerprint().to_owned(),
+            finding_code: finding.code().to_owned(),
+            params: step_params,
+            lossy: matched_recipe.lossy(),
+            loss: step_loss,
+            min_policy: matched_recipe.min_policy().to_owned(),
+            recipe_version: matched_recipe.version().to_owned(),
+        });
+    }
+
+    candidate_steps.sort_by(|left, right| {
+        let left_key = (
+            left.target_idx.unwrap_or(0),
+            left.recipe.as_str(),
+            left.finding_fp.as_str(),
+        );
+        let right_key = (
+            right.target_idx.unwrap_or(0),
+            right.recipe.as_str(),
+            right.finding_fp.as_str(),
+        );
+        left_key.cmp(&right_key)
+    });
+
+    let max_steps = usize::try_from(MAX_STEPS).unwrap_or(256);
+    let keep_count = candidate_steps.len().min(max_steps);
+    let mut final_steps: Vec<PlanStep> = Vec::with_capacity(keep_count + 1);
+    for (seq_idx, cand) in candidate_steps.iter().take(keep_count).enumerate() {
+        let seq = i128::try_from(seq_idx).unwrap_or(i128::MAX);
+        let mut fields = PlanStepFields::new(seq, &cand.recipe, &cand.finding_fp, cand.target_idx);
+        fields.params = cand.params.clone();
+        fields.lossy = cand.lossy;
+        fields.loss = cand.loss.clone();
+        fields.min_policy = cand.min_policy.clone();
+        fields.recipe_version = cand.recipe_version.clone();
+        final_steps.push(PlanStep::try_new(fields)?);
+    }
+    for cand in candidate_steps.iter().skip(keep_count) {
+        blocked_items.push(Blocked::new(
+            &cand.finding_fp,
+            &cand.finding_code,
+            "cap-overflow",
+        ));
+    }
+
+    if input_format == Some("canonical")
+        && final_steps
+            .iter()
+            .any(|step| EVENT_DROP_RECIPES.contains(&step.recipe()))
+    {
+        let seq = i128::try_from(final_steps.len()).unwrap_or(i128::MAX);
+        final_steps.push(PlanStep::try_new(PlanStepFields::new(
+            seq,
+            "seq-renumber",
+            SYNTHETIC_STEP_FP,
+            None,
+        ))?);
+    }
+
+    let mut loss_preview = default_loss_preview();
+    let mut total_lost: i128 = 0;
+    let mut event_lost: i128 = 0;
+    for step in &final_steps {
+        for (class, count) in step.loss() {
+            add_preview_count(&mut loss_preview, class, *count);
+            total_lost = total_lost.saturating_add(*count);
+            if !NON_EVENT_LOSS_CLASSES.contains(&class.as_str()) {
+                event_lost = event_lost.saturating_add(*count);
+            }
+        }
+    }
+    let event_count = i128::try_from(events.len()).unwrap_or(i128::MAX);
+    let total_kept = event_count.saturating_sub(event_lost).max(0);
+    let loss_accounting = Loss::new(loss_preview, total_lost, total_kept);
+
+    if policy == "conservative" {
+        for step in &final_steps {
+            if step.lossy()
+                || step.loss().iter().any(|(_, count)| *count > 0)
+                || step.min_policy() == "salvage"
+            {
+                return Err(PlanError::Value(format!(
+                    "Conservative plan cannot include salvage-class or lossy step: {}",
+                    step.recipe()
+                )));
+            }
+        }
+    }
+
+    blocked_items.sort_by(|left, right| {
+        (left.finding_fp(), left.code(), left.reason()).cmp(&(
+            right.finding_fp(),
+            right.code(),
+            right.reason(),
+        ))
+    });
+
+    finalize_plan(
+        resolved_source_hash,
+        profile_name,
+        final_steps,
+        blocked_items,
+        loss_accounting,
+        policy.to_owned(),
+    )
+}
+
+fn finalize_plan(
+    source_hash: String,
+    profile: String,
+    steps: Vec<PlanStep>,
+    blocked: Vec<Blocked>,
+    loss_accounting: Loss,
+    policy: String,
+) -> Result<RepairPlan, PlanError> {
+    let draft = RepairPlan::new(RepairPlanFields {
+        source_hash: source_hash.clone(),
+        profile: profile.clone(),
+        steps: steps.clone(),
+        blocked: blocked.clone(),
+        loss_accounting: loss_accounting.clone(),
+        fingerprint: String::new(),
+        version: PLAN_VERSION.to_owned(),
+        policy: policy.clone(),
+    });
+    let dict_entries = draft.to_dict();
+    let codec_val = plan_entries_to_codec(&dict_entries)?;
+    let fingerprint = compute_plan_fingerprint(&codec_val, None)?;
+    Ok(RepairPlan::new(RepairPlanFields {
+        source_hash,
+        profile,
+        steps,
+        blocked,
+        loss_accounting,
+        fingerprint,
+        version: PLAN_VERSION.to_owned(),
+        policy,
+    }))
+}
+
+fn default_loss_preview() -> Vec<(String, i128)> {
+    DEFAULT_LOSS_PREVIEW
+        .iter()
+        .map(|(class, count)| ((*class).to_owned(), *count))
+        .collect()
+}
+
+fn add_preview_count(preview: &mut Vec<(String, i128)>, class: &str, count: i128) {
+    if let Some((_, existing)) = preview.iter_mut().find(|(key, _)| key == class) {
+        *existing = existing.saturating_add(count);
+    } else {
+        preview.push((class.to_owned(), count));
+    }
+}
+
+fn to_event_values(events: &[SourceHashEvent]) -> Vec<EventValue> {
+    events
+        .iter()
+        .map(|event| match event {
+            SourceHashEvent::Session(session) => EventValue::Session(session.clone()),
+            SourceHashEvent::Mapping(mapping) => EventValue::Mapping(mapping.clone()),
+            SourceHashEvent::Rendered(_) | SourceHashEvent::Unrenderable => EventValue::Other,
+        })
+        .collect()
+}
+
+const EXTRACTED_PARAM_KEYS: [&str; 11] = [
+    "correlation_id",
+    "parent_fingerprint_prefix",
+    "parent_id",
+    "cut_index",
+    "boundary_index",
+    "result_id",
+    "event_id",
+    "record_id",
+    "record_indexes",
+    "variant",
+    "first_index",
+];
+
+fn extract_evidence_params(evidence: Option<&[(String, DictValue)]>) -> Vec<(String, PlanValue)> {
+    let Some(entries) = evidence else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for key in EXTRACTED_PARAM_KEYS {
+        if let Some(value) = evidence_get(entries, key) {
+            if !matches!(value, DictValue::None) {
+                out.push((key.to_owned(), dict_value_to_plan_value(value)));
+            }
+        }
+    }
+    out
+}
+
+fn dict_value_to_plan_value(value: &DictValue) -> PlanValue {
+    match value {
+        DictValue::None => PlanValue::None,
+        DictValue::Bool(flag) => PlanValue::Bool(*flag),
+        DictValue::Int(number) => PlanValue::Int(i128::from(*number)),
+        DictValue::Str(text) => PlanValue::Str(text.clone()),
+        DictValue::Bytes(bytes) => PlanValue::Bytes(bytes.clone()),
+        DictValue::List(items) => {
+            PlanValue::List(items.iter().map(dict_value_to_plan_value).collect())
+        }
+        DictValue::Tuple(items) => {
+            PlanValue::Tuple(items.iter().map(dict_value_to_plan_value).collect())
+        }
+        DictValue::Set(_) => PlanValue::Other { type_name: "set" },
+        DictValue::FrozenSet(_) => PlanValue::Other {
+            type_name: "frozenset",
+        },
+        DictValue::Map(entries) => PlanValue::string_map(
+            entries
+                .iter()
+                .map(|(k, v)| (k.clone(), dict_value_to_plan_value(v)))
+                .collect(),
+        ),
+    }
+}
+
+fn set_step_param(params: &mut Vec<(String, PlanValue)>, key: &str, value: PlanValue) {
+    if let Some((_, existing)) = params.iter_mut().rev().find(|(k, _)| k == key) {
+        *existing = value;
+    } else {
+        params.push((key.to_owned(), value));
+    }
+}
+
+fn compute_step_loss(
+    recipe: &Recipe,
+    finding: &Finding,
+    evidence: Option<&[(String, DictValue)]>,
+    target_idx: Option<i64>,
+    events: &[EventValue],
+    step_params: &mut Vec<(String, PlanValue)>,
+) -> Result<Vec<(String, i128)>, PlanError> {
+    let events_len = i128::try_from(events.len()).unwrap_or(i128::MAX);
+    match recipe.name() {
+        "terminal-suffix-discard" => {
+            if let Some(idx) = target_idx {
+                let count = events_len.saturating_sub(i128::from(idx)).max(0);
+                Ok(vec![("discarded-suffix".to_owned(), count)])
+            } else {
+                Ok(Vec::new())
+            }
+        }
+        "unresolvable-branch-amputate" => {
+            let seed = target_idx.unwrap_or(0);
+            let comp = _find_component_indices(events, seed)?;
+            let count = i128::try_from(comp.len()).unwrap_or(i128::MAX);
+            Ok(vec![("amputated-branch".to_owned(), count)])
+        }
+        "torn-compaction-project" => {
+            let param_boundary = step_params.iter().rev().find_map(|(k, v)| {
+                if k == "boundary_index" {
+                    if let PlanValue::Int(n) = v {
+                        return i64::try_from(*n).ok();
+                    }
+                }
+                None
+            });
+            let b_idx = if let Some(idx) = target_idx.or(param_boundary) {
+                idx
+            } else {
+                let mut found = None;
+                for (pos, ev) in events.iter().enumerate() {
+                    if event_kind(ev)?.as_deref() == Some("compaction_boundary") {
+                        found = i64::try_from(pos).ok();
+                        break;
+                    }
+                }
+                found.unwrap_or(0)
+            };
+            let loss_count = _compute_torn_compaction_loss(events, b_idx)?;
+            Ok(vec![(
+                "projected-orphans".to_owned(),
+                i128::from(loss_count),
+            )])
+        }
+        "side-effect-unknown-truncate" => {
+            let cut_idx = target_idx.or_else(|| {
+                let first_unsafe = param_truthy_int(step_params, "first_unsafe_index");
+                first_unsafe.or_else(|| param_truthy_int(step_params, "cut_index"))
+            });
+            let eff_idx = cut_idx.map(i128::from).unwrap_or(0);
+            let count = events_len.saturating_sub(eff_idx).max(0);
+            Ok(vec![("truncated-side-effects".to_owned(), count)])
+        }
+        "orphan-result-drop" => Ok(vec![("orphan-result".to_owned(), 1)]),
+        "torn-record-excision" => {
+            if let Some(line) = finding.source().line() {
+                set_step_param(step_params, "line", PlanValue::int(i128::from(line)));
+            }
+            if let Some(rec_id) = finding.source().record_id() {
+                set_step_param(step_params, "record_id", PlanValue::str_value(rec_id));
+            }
+            if let Some(entries) = evidence {
+                for key in ["byte_offset", "byte_end", "record_ordinal"] {
+                    if let Some(DictValue::Int(val)) = evidence_get(entries, key) {
+                        set_step_param(step_params, key, PlanValue::int(i128::from(*val)));
+                    }
+                }
+            }
+            Ok(vec![("torn-record".to_owned(), 1)])
+        }
+        _ if recipe.lossy() => Ok(vec![("none".to_owned(), 0)]),
+        _ => Ok(Vec::new()),
+    }
+}
+
+fn param_truthy_int(params: &[(String, PlanValue)], key: &str) -> Option<i64> {
+    params.iter().rev().find_map(|(k, v)| {
+        if k == key {
+            if let PlanValue::Int(n) = v {
+                if *n != 0 {
+                    return i64::try_from(*n).ok();
+                }
+            }
+        }
+        None
+    })
+}
+
+fn dispatch_recipe_region(
+    recipe_name: &str,
+    step: &PlanStep,
+    events: &[EventValue],
+) -> Option<AffectedRegion> {
+    match recipe_name {
+        "identical-duplicate-collapse" => {
+            let c_step = to_conservative_step(step);
+            Some(affected_region_identical_duplicate_collapse(
+                &c_step, events,
+            ))
+        }
+        "proven-unique-parent-restore" => {
+            let c_step = to_conservative_step(step);
+            Some(affected_region_proven_unique_parent_restore(
+                &c_step, events,
+            ))
+        }
+        "compaction-projection-reunion" => {
+            let c_step = to_conservative_step(step);
+            Some(affected_region_compaction_projection_reunion(
+                &c_step, events,
+            ))
+        }
+        "duplicate-projection-removal" => {
+            let c_step = to_conservative_step(step);
+            Some(affected_region_duplicate_projection_removal(
+                &c_step, events,
+            ))
+        }
+        "identical-duplicate-drop" => {
+            let c_step = to_conservative_step(step);
+            Some(affected_region_identical_duplicate_drop(&c_step, events))
+        }
+        "seq-renumber" => {
+            let c_step = to_conservative_step(step);
+            Some(affected_region_seq_renumber(&c_step, events))
+        }
+        "torn-terminal-record-discard" => {
+            let t_step = TornTerminalStep {
+                target_index: match step.target_index() {
+                    Some(idx) => i64::try_from(idx)
+                        .map(Sl002StepScalar::Int)
+                        .unwrap_or(Sl002StepScalar::Other),
+                    None => Sl002StepScalar::None,
+                },
+                params: Sl002StepParams::Mapping(params_to_event_mapping(step.params())),
+            };
+            Some(affected_region_torn_terminal_record_discard(
+                t_step,
+                events.to_vec(),
+            ))
+        }
+        "orphan-result-drop" => {
+            let s_step = SalvageStep {
+                target_index: match step.target_index() {
+                    Some(idx) => i64::try_from(idx)
+                        .map(SalvageIndexValue::Int)
+                        .unwrap_or(SalvageIndexValue::Other("int")),
+                    None => SalvageIndexValue::None,
+                },
+                params: SalvageParamMap::Mapping(params_to_event_mapping(step.params())),
+            };
+            Some(affected_region_orphan_result_drop(s_step, events.to_vec()))
+        }
+        _ => None,
+    }
+}
+
+fn to_conservative_step(step: &PlanStep) -> ConservativeStep {
+    ConservativeStep {
+        target_index: match step.target_index() {
+            Some(idx) => i64::try_from(idx)
+                .map(ConservativeIndexValue::Int)
+                .unwrap_or(ConservativeIndexValue::Other),
+            None => ConservativeIndexValue::None,
+        },
+        params: ConservativeParamMap::Mapping(params_to_event_mapping(step.params())),
+    }
+}
+
+fn params_to_event_mapping(params: &[(String, PlanValue)]) -> EventMapping {
+    EventMapping::new(
+        params
+            .iter()
+            .filter_map(|(k, v)| plan_value_to_event_field(v).map(|f| (k.clone(), f)))
+            .collect(),
+    )
+}
+
+fn plan_value_to_event_field(value: &PlanValue) -> Option<EventField> {
+    match value {
+        PlanValue::None => Some(EventField::Null),
+        PlanValue::Bool(flag) => Some(EventField::Bool(*flag)),
+        PlanValue::Int(number) => i64::try_from(*number).ok().map(EventField::Int),
+        PlanValue::Float(bits) => Some(EventField::Float(f64::from_bits(*bits))),
+        PlanValue::Str(text) => Some(EventField::Str(text.clone())),
+        PlanValue::List(items) | PlanValue::Tuple(items) => {
+            let converted: Option<Vec<EventField>> =
+                items.iter().map(plan_value_to_event_field).collect();
+            converted.map(EventField::List)
+        }
+        PlanValue::Map(entries) => {
+            let mut pairs = Vec::with_capacity(entries.len());
+            for (k, v) in entries {
+                let PlanKey::Str(name) = k else {
+                    return None;
+                };
+                pairs.push((name.clone(), plan_value_to_event_field(v)?));
+            }
+            Some(EventField::Mapping(EventMapping::new(pairs)))
+        }
+        PlanValue::Bytes(_) | PlanValue::Other { .. } => None,
+    }
 }
 
 fn require_policy(policy: &PlanPolicy) -> Result<&str, PlanError> {
@@ -1306,29 +2110,6 @@ fn policy_repr(policy: &PlanPolicy) -> String {
         PlanPolicy::None => "None".to_owned(),
         PlanPolicy::Int(number) => number.to_string(),
     }
-}
-
-/// The conservative `register_all` import is not available.
-///
-/// The arguments are the values `plan` has already stored or accepted.
-/// They are not read. No [`RepairPlan`] is built.
-fn conservative_register_all_unavailable(
-    findings: &[Finding],
-    resolved_source_hash: &str,
-    profile_name: &str,
-    policy: &str,
-    acknowledge_side_effects: bool,
-    input_format: Option<&str>,
-) -> PlanError {
-    let _ = (
-        findings,
-        resolved_source_hash,
-        profile_name,
-        policy,
-        acknowledge_side_effects,
-        input_format,
-    );
-    PlanError::RegisterAll
 }
 
 fn dicts_as_list(items: impl IntoIterator<Item = Vec<(String, PlanValue)>>) -> PlanValue {
@@ -1383,61 +2164,8 @@ fn plan_fingerprint(entries: &[(PlanKey, PlanValue)]) -> Result<String, PlanPars
             return Ok(text.clone());
         }
     }
-    let value = codec_plan(entries);
+    let value = plan_kv_to_codec(entries)?;
     Ok(compute_plan_fingerprint(&value, None)?)
-}
-
-fn codec_plan(entries: &[(PlanKey, PlanValue)]) -> Value {
-    Value::object(
-        entries
-            .iter()
-            .map(|(key, value)| (codec_key(key), codec_value(value)))
-            .collect(),
-    )
-}
-
-fn codec_key(key: &PlanKey) -> ObjectKey {
-    match key {
-        PlanKey::Str(text) => ObjectKey::string(text.clone()),
-        PlanKey::Int(number) => ObjectKey::non_string(number.to_string()),
-        PlanKey::Bool(true) => ObjectKey::non_string("True"),
-        PlanKey::Bool(false) => ObjectKey::non_string("False"),
-        PlanKey::None => ObjectKey::non_string("None"),
-        PlanKey::Float(_) => ObjectKey::non_string("<float>"),
-        PlanKey::Bytes(_) => ObjectKey::non_string("<bytes>"),
-        PlanKey::Other { type_name } => ObjectKey::non_string((*type_name).to_owned()),
-    }
-}
-
-fn codec_value(value: &PlanValue) -> Value {
-    match value {
-        PlanValue::None => Value::null(),
-        PlanValue::Bool(flag) => Value::bool(*flag),
-        PlanValue::Int(number) => Value::int_i128(*number),
-        PlanValue::Float(bits) => Value::float(f64::from_bits(*bits)),
-        PlanValue::Str(text) => Value::string(text.clone()),
-        PlanValue::Bytes(_) => Value::foreign("bytes"),
-        PlanValue::List(items) | PlanValue::Tuple(items) => {
-            Value::array(items.iter().map(codec_value).collect())
-        }
-        PlanValue::Map(entries) => codec_plan(entries),
-        PlanValue::Other { type_name } => Value::foreign(type_name),
-    }
-}
-
-fn source_hash_seam(event: &SourceHashEvent) -> SourceHashError {
-    match event {
-        SourceHashEvent::Session(session) => match session.to_canonical_bytes() {
-            Ok(_bytes) => SourceHashError::Hashlib,
-            Err(error) => SourceHashError::Canonical(error),
-        },
-        SourceHashEvent::Mapping(mapping) => match canonical_bytes(mapping) {
-            Ok(_bytes) => SourceHashError::Hashlib,
-            Err(error) => SourceHashError::Canonical(error),
-        },
-        SourceHashEvent::Rendered(_text) => SourceHashError::Hashlib,
-        SourceHashEvent::Unrenderable => SourceHashError::Unrenderable,
-    }
 }
 
 fn finding_evidence(finding: &Finding) -> Option<Vec<(String, DictValue)>> {
@@ -1869,19 +2597,32 @@ fn push_hex(out: &mut String, prefix: &str, value: u32, width: usize) {
     }
 }
 
-/// `from sesslint._resources import schema_path` cannot run in this crate.
+/// Legacy schema-path unavailability message retained for compatibility.
 pub const SCHEMA_PATH_UNAVAILABLE: &str = "sesslint._resources.schema_path is not available";
 
-/// Failure from [`get_plan_schema_path`] and [`load_plan_schema`].
+/// Failure from [`load_plan_schema`].
 ///
-/// [`Display`](fmt::Display) is [`SCHEMA_PATH_UNAVAILABLE`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[must_use]
-pub struct PlanSchemaError;
+/// [`Display`](fmt::Display) is the error message only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanSchemaError {
+    message: String,
+}
+
+impl PlanSchemaError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
 
 impl fmt::Display for PlanSchemaError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(SCHEMA_PATH_UNAVAILABLE)
+        formatter.write_str(&self.message)
     }
 }
 
@@ -1889,20 +2630,36 @@ impl Error for PlanSchemaError {}
 
 /// Python: `get_plan_schema_path`.
 ///
-/// The first statement is `from sesslint._resources import schema_path`.
-/// That function is not in this crate. This does not build `Path(__file__)`,
-/// does not return a filesystem path, and does not read
-/// `schemas/sesslint.plan.v1.json`.
-pub const fn get_plan_schema_path() -> PlanSchemaError {
-    PlanSchemaError
+/// Resolves `schemas/sesslint.plan.v1.json` via `model::resources::schema_path`.
+pub fn get_plan_schema_path() -> PathBuf {
+    let development_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("..")
+        .join("schemas")
+        .join("sesslint.plan.v1.json");
+    model::resources::schema_path("sesslint.plan.v1.json", &development_path)
 }
 
 /// Python: `load_plan_schema`.
 ///
-/// Calls [`get_plan_schema_path`] first and stops on that same display.
-/// This does not check `is_file`, call `json.loads`, or invent a mapping.
-pub const fn load_plan_schema() -> PlanSchemaError {
-    get_plan_schema_path()
+/// Loads `schemas/sesslint.plan.v1.json` and returns the parsed JSON Schema object.
+///
+/// # Errors
+///
+/// Returns [`PlanSchemaError`] when the schema file is missing, unreadable,
+/// or fails JSON parsing.
+pub fn load_plan_schema() -> Result<PlanValue, PlanSchemaError> {
+    let schema_path = get_plan_schema_path();
+    if !schema_path.is_file() {
+        return Err(PlanSchemaError::new(format!(
+            "Repair plan schema not found at {}",
+            schema_path.display()
+        )));
+    }
+    let raw = fs::read_to_string(&schema_path)
+        .map_err(|error| PlanSchemaError::new(error.to_string()))?;
+    crate::executor::parse_plan_json(&raw).map_err(PlanSchemaError::new)
 }
 
 /// Python `__all__` (`planner.py` lines 1011–1024), in that order.
@@ -1926,7 +2683,7 @@ mod tests {
     use std::error::Error;
 
     use codec::canonical_codec::{ObjectKey, Value};
-    use model::canonical::{canonical_bytes, SessionEvent};
+    use model::canonical::SessionEvent;
     use model::codes::{Repairability, Severity};
     use model::events::{
         EventError, EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE,
@@ -1934,18 +2691,17 @@ mod tests {
     };
     use model::finding::{Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION};
 
+    use crate::codec_bridge::sha256_hex_bytes;
     use crate::fingerprint::compute_plan_fingerprint;
     use crate::preconditions::{PreconditionError, _find_torn_compaction_dropped_indices};
 
     use super::{
         _compute_torn_compaction_loss, _counts, _object, _resolve_target_index, _strings,
         compute_events_source_hash, get_plan_schema_path, load_plan_schema, plan, Blocked, Loss,
-        PlanError, PlanKey, PlanPolicy, PlanProfile, PlanSchemaError, PlanStep, PlanStepFields,
-        PlanValue, PlannerError, RepairPlan, RepairPlanFields, SourceHashError, SourceHashEvent,
-        ALL, ALLOWED_LOSS_CLASSES, EMPTY_EVENTS_HASH, EVENT_DROP_RECIPES,
-        HASHLIB_SHA256_UNAVAILABLE, MAX_STEPS, NON_EVENT_LOSS_CLASSES, PLAN_VERSION,
-        RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE, SCHEMA_PATH_UNAVAILABLE, SYNTHETIC_STEP_FP,
-        UNDECODED_RECORD_CODES,
+        PlanError, PlanKey, PlanPolicy, PlanProfile, PlanStep, PlanStepFields, PlanValue,
+        PlannerError, RepairPlan, RepairPlanFields, SourceHashError, SourceHashEvent, ALL,
+        ALLOWED_LOSS_CLASSES, EMPTY_EVENTS_HASH, EVENT_DROP_RECIPES, MAX_STEPS,
+        NON_EVENT_LOSS_CLASSES, PLAN_VERSION, SYNTHETIC_STEP_FP, UNDECODED_RECORD_CODES,
     };
 
     const ALLOWED_REPR: &str = concat!(
@@ -3044,22 +3800,16 @@ mod tests {
     }
 
     #[test]
-    fn compute_events_source_hash_returns_seams_for_non_empty_input() {
+    fn compute_events_source_hash_hashes_canonical_mappings_sessions_and_rendered_strings() {
         assert_eq!(
             compute_events_source_hash(&[]).expect("empty"),
             EMPTY_EVENTS_HASH
         );
 
-        let rendered = compute_events_source_hash(&[
-            SourceHashEvent::Rendered("echo-me".to_owned()),
-            SourceHashEvent::Mapping(EventMapping::new(Vec::new())),
-        ])
-        .expect_err("rendered first");
-        assert_eq!(rendered, SourceHashError::Hashlib);
-        assert_eq!(rendered.to_string(), HASHLIB_SHA256_UNAVAILABLE);
-        assert!(!rendered.to_string().contains("echo-me"));
-        assert!(rendered.source().is_none());
-        assert!(!is_digest(&rendered.to_string()));
+        let rendered_only =
+            compute_events_source_hash(&[SourceHashEvent::Rendered("echo-me".to_owned())])
+                .expect("rendered");
+        assert_eq!(rendered_only, sha256_hex_bytes(b"echo-me").expect("sha"));
 
         let unrendered = compute_events_source_hash(&[
             SourceHashEvent::Unrenderable,
@@ -3068,27 +3818,18 @@ mod tests {
         .expect_err("str fails first");
         assert_eq!(unrendered, SourceHashError::Unrenderable);
         assert_eq!(unrendered.to_string(), PYTHON_STR_UNREPRESENTABLE);
-        assert_ne!(unrendered.to_string(), HASHLIB_SHA256_UNAVAILABLE);
 
         let mapping =
             EventMapping::new(vec![("id".to_owned(), EventField::Str("evt-a".to_owned()))]);
         let mapped = compute_events_source_hash(&[
-            SourceHashEvent::Mapping(mapping.clone()),
+            SourceHashEvent::Mapping(mapping),
             SourceHashEvent::Rendered("later".to_owned()),
         ])
-        .expect_err("mapping");
+        .expect("mapping + rendered");
         assert_eq!(
             mapped,
-            SourceHashError::Canonical(canonical_bytes(&mapping).expect_err("canonical seam"))
+            sha256_hex_bytes(br#"{"id":"evt-a"}later"#).expect("sha")
         );
-        assert_eq!(
-            mapped.to_string(),
-            "sesslint._canonical_codec.canonical_json_bytes is not available"
-        );
-        assert!(!mapped.to_string().contains("evt-a"));
-        assert!(mapped.source().is_some());
-        assert_ne!(mapped.to_string(), EMPTY_EVENTS_HASH);
-        assert!(!is_digest(&mapped.to_string()));
 
         let session = SessionEvent::new(
             "evt-synthetic",
@@ -3101,9 +3842,8 @@ mod tests {
         let bytes = session.to_canonical_bytes().expect("session bytes");
         assert!(bytes.starts_with(b"{"));
         let hashed = compute_events_source_hash(&[SourceHashEvent::Session(Box::new(session))])
-            .expect_err("session");
-        assert_eq!(hashed, SourceHashError::Hashlib);
-        assert_eq!(hashed.to_string(), HASHLIB_SHA256_UNAVAILABLE);
+            .expect("session");
+        assert_eq!(hashed, sha256_hex_bytes(&bytes).expect("sha"));
     }
 
     fn target_finding(code: &str, record_id: Option<&str>, evidence: PyValue) -> Finding {
@@ -3447,24 +4187,8 @@ mod tests {
     }
 
     #[test]
-    fn plan_propagates_source_hash_without_a_recipe_import() {
-        let rendered = [SourceHashEvent::Rendered("echo-me".to_owned())];
-        let direct = compute_events_source_hash(&rendered).expect_err("rendered");
-        let via = plan_error(
-            &[],
-            &rendered,
-            &PlanProfile::unrenderable(),
-            None,
-            &PlanPolicy::str_value("conservative"),
-            false,
-            None,
-        );
-        assert_eq!(via, PlanError::SourceHash(direct));
-        assert_eq!(via.to_string(), HASHLIB_SHA256_UNAVAILABLE);
-        assert_eq!(via.to_string(), direct.to_string());
-        assert!(via.source().is_some());
-        assert!(!via.to_string().contains("echo-me"));
-
+    fn plan_propagates_source_hash_and_builds_empty_and_sl203_plans() {
+        let _lock = crate::registry::test_registry_lock();
         let unrendered = [SourceHashEvent::Unrenderable];
         let direct = compute_events_source_hash(&unrendered).expect_err("str");
         let via = plan_error(
@@ -3478,76 +4202,25 @@ mod tests {
         );
         assert_eq!(via, PlanError::SourceHash(direct));
         assert_eq!(via.to_string(), PYTHON_STR_UNREPRESENTABLE);
-        assert_ne!(
-            via.to_string(),
-            RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE
-        );
 
-        let mapping =
-            EventMapping::new(vec![("id".to_owned(), EventField::Str("evt-a".to_owned()))]);
-        let mapped = [SourceHashEvent::Mapping(mapping.clone())];
-        let direct = compute_events_source_hash(&mapped).expect_err("mapping");
-        let via = plan_error(
+        let rendered = [SourceHashEvent::Rendered("echo-me".to_owned())];
+        let expected_rendered_hash = compute_events_source_hash(&rendered).expect("rendered hash");
+        let rendered_plan = plan(
             &[],
-            &mapped,
-            &PlanProfile::unrenderable(),
-            None,
-            &PlanPolicy::str_value("conservative"),
-            true,
-            Some("canonical"),
-        );
-        assert_eq!(via, PlanError::SourceHash(direct));
-        assert_eq!(
-            via.to_string(),
-            "sesslint._canonical_codec.canonical_json_bytes is not available"
-        );
-        assert_eq!(
-            direct,
-            SourceHashError::Canonical(canonical_bytes(&mapping).expect_err("canonical seam"))
-        );
-        assert!(!via.to_string().contains("evt-a"));
-        assert!(via.source().is_some());
-
-        let session = SessionEvent::new(
-            "evt-synthetic",
-            None,
-            0,
-            "2024-02-29T00:00:00Z",
-            "assistant",
-            "message",
-        );
-        let bytes = session.to_canonical_bytes().expect("session bytes");
-        assert!(bytes.starts_with(b"{"));
-        let session_events = [SourceHashEvent::Session(Box::new(session))];
-        let direct = compute_events_source_hash(&session_events).expect_err("session");
-        let via = plan_error(
-            &[],
-            &session_events,
-            &PlanProfile::named("strict"),
-            None,
-            &PlanPolicy::str_value("conservative"),
-            false,
-            None,
-        );
-        assert_eq!(via, PlanError::SourceHash(direct));
-        assert_eq!(direct, SourceHashError::Hashlib);
-        assert_eq!(via.to_string(), HASHLIB_SHA256_UNAVAILABLE);
-
-        let stored = plan_error(
-            &[],
-            &unrendered,
+            &rendered,
             &PlanProfile::str_value("neutral"),
-            Some(""),
+            None,
             &PlanPolicy::str_value("conservative"),
             false,
             None,
-        );
-        assert_eq!(stored, PlanError::RegisterAll);
-        assert_eq!(
-            compute_events_source_hash(&[]).expect("empty"),
-            EMPTY_EVENTS_HASH
-        );
-        let continued = plan_error(
+        )
+        .expect("rendered plan");
+        assert_eq!(rendered_plan.source_hash(), expected_rendered_hash);
+        assert!(rendered_plan.steps().is_empty());
+        assert!(rendered_plan.blocked().is_empty());
+        assert!(is_digest(rendered_plan.fingerprint()));
+
+        let empty_plan = plan(
             &[],
             &[],
             &PlanProfile::str_value("neutral"),
@@ -3555,25 +4228,21 @@ mod tests {
             &PlanPolicy::str_value("conservative"),
             false,
             None,
-        );
-        assert_eq!(continued, PlanError::RegisterAll);
+        )
+        .expect("empty plan");
+        assert_eq!(empty_plan.source_hash(), EMPTY_EVENTS_HASH);
+        assert_eq!(empty_plan.version(), PLAN_VERSION);
+        assert_eq!(empty_plan.policy(), "conservative");
+        assert!(empty_plan.steps().is_empty());
     }
 
     #[test]
-    fn plan_resolves_profile_then_stops_at_conservative_register_all() {
-        assert_eq!(
-            RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE,
-            "sesslint.repair.recipes_conservative.register_all is not available"
-        );
-        assert_eq!(
-            PlanError::RegisterAll.to_string(),
-            RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE
-        );
+    fn plan_resolves_profile_and_enforces_hard_sl203_refusal() {
+        let _lock = crate::registry::test_registry_lock();
         assert_eq!(
             PlanError::ProfileStr.to_string(),
             PYTHON_STR_UNREPRESENTABLE
         );
-        assert!(PlanError::RegisterAll.source().is_none());
         assert!(PlanError::ProfileStr.source().is_none());
 
         let blocked = plan_error(
@@ -3598,67 +4267,99 @@ mod tests {
         assert_eq!(blocked_salvage, PlanError::ProfileStr);
 
         let sl203 = target_finding("SL203", Some("rec-sl203"), PyValue::None);
-        let bad_events = [SourceHashEvent::Unrenderable];
-        let profiles = [
-            PlanProfile::str_value("neutral"),
-            PlanProfile::str_value(""),
-            PlanProfile::named("strict"),
-            PlanProfile::named(""),
-            PlanProfile::bool_value(true),
-            PlanProfile::bool_value(false),
-            PlanProfile::none(),
-            PlanProfile::int(0),
-            PlanProfile::int(-2),
+        let safe_dup = Finding::try_new(FindingInput {
+            code: PyValue::string("SL003"),
+            severity: PyValue::severity(Severity::Error),
+            repairability: PyValue::repairability(Repairability::Deterministic),
+            message: PyValue::string("synthetic duplicate marker"),
+            source: PyValue::source(
+                SourceRef::try_new("<canonical>", None, Some("evt-a")).expect("source"),
+            ),
+            related_ids: PyValue::tuple(Vec::new()),
+            fingerprint: PyValue::string("fedcba9876543210"),
+            schema_version: PyValue::string(SCHEMA_VERSION),
+            message_template: PyValue::None,
+            evidence: ev_map(vec![("index", PyValue::int(0))]),
+        })
+        .expect("safe_dup");
+        let dup_events = [
+            SourceHashEvent::Mapping(EventMapping::new(vec![
+                ("id".to_owned(), EventField::Str("evt-a".to_owned())),
+                ("kind".to_owned(), EventField::Str("message".to_owned())),
+                ("content_hash".to_owned(), EventField::Str("abc".to_owned())),
+            ])),
+            SourceHashEvent::Mapping(EventMapping::new(vec![
+                ("id".to_owned(), EventField::Str("evt-a".to_owned())),
+                ("kind".to_owned(), EventField::Str("message".to_owned())),
+                ("content_hash".to_owned(), EventField::Str("abc".to_owned())),
+            ])),
         ];
-        for profile in &profiles {
-            let err = plan_error(
-                std::slice::from_ref(&sl203),
-                &bad_events,
-                profile,
-                Some(""),
-                &PlanPolicy::str_value("conservative"),
+        for policy_name in ["conservative", "salvage"] {
+            let refused = plan(
+                &[sl203.clone(), safe_dup.clone()],
+                &dup_events,
+                &PlanProfile::named("strict"),
+                Some(EMPTY_EVENTS_HASH),
+                &PlanPolicy::str_value(policy_name),
                 true,
-                Some("not-a-format"),
+                Some("canonical"),
+            )
+            .expect("sl203 fails closed into zero-step plan");
+            assert!(refused.steps().is_empty(), "{policy_name}");
+            assert_eq!(refused.blocked().len(), 2, "{policy_name}");
+            assert!(
+                refused
+                    .blocked()
+                    .iter()
+                    .all(|entry| entry.reason() == "SL203-refusal"),
+                "{policy_name}"
             );
-            assert_eq!(err, PlanError::RegisterAll, "{profile:?}");
-            assert_eq!(
-                err.to_string(),
-                RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE
-            );
-            assert!(!err.to_string().contains("SL203"));
-            assert!(!err.to_string().contains("salvage"));
-            assert!(!err.to_string().contains("SL002"));
+            assert_eq!(refused.total_lost(), 0);
+            assert_eq!(refused.total_kept(), 2);
+            assert!(is_digest(refused.fingerprint()));
         }
-        let present = plan_error(
-            &[],
-            &bad_events,
+
+        let canonical_dup_plan = plan(
+            std::slice::from_ref(&safe_dup),
+            &dup_events,
             &PlanProfile::str_value("neutral"),
-            Some("deadbeef"),
-            &PlanPolicy::str_value("salvage"),
-            false,
             None,
+            &PlanPolicy::str_value("conservative"),
+            false,
+            Some("canonical"),
+        )
+        .expect("canonical collapse plan");
+        assert_eq!(canonical_dup_plan.steps().len(), 2);
+        assert_eq!(
+            canonical_dup_plan.steps()[0].recipe(),
+            "identical-duplicate-collapse"
         );
-        assert_eq!(present, PlanError::RegisterAll);
+        assert_eq!(canonical_dup_plan.steps()[1].recipe(), "seq-renumber");
+        assert_eq!(
+            canonical_dup_plan.steps()[1].target_finding_fp(),
+            SYNTHETIC_STEP_FP
+        );
+        assert!(canonical_dup_plan.blocked().is_empty());
+        assert!(is_digest(canonical_dup_plan.fingerprint()));
     }
 
     #[test]
-    fn schema_helpers_stop_at_the_resource_seam() {
+    fn schema_helpers_resolve_and_load_committed_schema() {
+        let path = get_plan_schema_path();
+        assert!(path.is_file(), "expected schema file at {}", path.display());
         assert_eq!(
-            SCHEMA_PATH_UNAVAILABLE,
-            "sesslint._resources.schema_path is not available"
+            path.file_name().and_then(|s| s.to_str()),
+            Some("sesslint.plan.v1.json")
         );
-        let path_error = get_plan_schema_path();
-        assert_eq!(path_error, PlanSchemaError);
-        assert_eq!(path_error.to_string(), SCHEMA_PATH_UNAVAILABLE);
-        assert!(path_error.source().is_none());
-        assert!(!path_error.to_string().contains("schemas"));
-        assert!(!path_error.to_string().contains("sesslint.plan.v1.json"));
 
-        let loaded = load_plan_schema();
-        assert_eq!(loaded, path_error);
-        assert_eq!(loaded.to_string(), SCHEMA_PATH_UNAVAILABLE);
-        assert!(!loaded.to_string().contains("Repair plan schema not found"));
-        assert!(loaded.source().is_none());
+        let schema = load_plan_schema().expect("load plan schema");
+        let PlanValue::Map(entries) = &schema else {
+            panic!("schema must be object");
+        };
+        assert!(entries.iter().any(|(k, v)| {
+            k == &PlanKey::str_key("$id")
+                && v == &PlanValue::str_value("https://sesslint.dev/schemas/sesslint.plan/v1")
+        }));
 
         assert_eq!(
             ALL,
@@ -3677,5 +4378,34 @@ mod tests {
                 "plan",
             ]
         );
+    }
+
+    #[test]
+    fn concurrent_plan_calls_register_idempotently() {
+        let _lock = crate::registry::test_registry_lock();
+        crate::registry::clear_registry();
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let planned = plan(
+                            &[],
+                            &[],
+                            &PlanProfile::str_value("neutral"),
+                            None,
+                            &PlanPolicy::str_value("conservative"),
+                            false,
+                            None,
+                        )
+                        .expect("concurrent plan succeeds");
+                        assert_eq!(planned.source_hash(), EMPTY_EVENTS_HASH);
+                    })
+                })
+                .collect();
+            for handle in handles {
+                handle.join().expect("thread joined");
+            }
+        });
+        assert!(!crate::registry::list_recipes().is_empty());
     }
 }

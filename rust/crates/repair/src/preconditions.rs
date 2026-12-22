@@ -4,12 +4,12 @@
 //! @ `e91d50b2ecea57ef4dd900e3b0b87b14946e847e`.
 //!
 //! Pure functions: no I/O, no disk access, no mutation of inputs.
-//! Fail closed. This crate does not depend on `checks`, so two calls stay
-//! unavailable:
+//! Fail closed. [`no_prior_safe_tool_after_cut`] delegates to
+//! `checks::abstention::must_abstain`, and [`unique_parent_candidate`] delegates
+//! to `checks::graph::find_qualifying_parent_candidates`.
 //! [`MUST_ABSTAIN_UNAVAILABLE`] and
-//! [`FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE`].
-//! Logic before each call still runs. A true result that needs the call is
-//! not returned.
+//! [`FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE`] are kept exported for
+//! backwards symbol compatibility.
 //!
 //! Event fingerprints that need canonical JSON or payload hashing propagate
 //! the event error. This module does not hash and does not iterate a `HashMap`.
@@ -161,20 +161,32 @@ pub fn source_hash_pinned(ctx: &PreconditionContext<'_>) -> bool {
 
 /// Precondition: a cut index exists and the discarded suffix has no checkpoint.
 ///
-/// The trigger check runs first. Python then calls `must_abstain` and returns
-/// false when a reason starts with `side-effect-`. That function is not
-/// available. The pure checks after it still run and can prove the predicate
-/// false. When they would allow it, this returns [`MUST_ABSTAIN_UNAVAILABLE`]
-/// instead of true.
+/// The trigger check runs first. Next `must_abstain` runs and returns false
+/// when any abstention reason starts with `side-effect-`, followed by
+/// [`side_effects_known`], resolving the cut index, and checking that the
+/// discarded suffix has no checkpoint.
 ///
 /// # Errors
 ///
-/// Returns [`PreconditionError::Event`] when a suffix `_event_kind` fails.
-/// Returns [`PreconditionError::Unavailable`] when only `must_abstain` is left.
+/// Returns [`PreconditionError::Event`] when `must_abstain` or a suffix
+/// `_event_kind` fails, or [`PreconditionError::Value`] if `must_abstain`
+/// returns another abstention error.
 pub fn no_prior_safe_tool_after_cut(
     ctx: &PreconditionContext<'_>,
 ) -> Result<bool, PreconditionError> {
-    if !has_cut_trigger(ctx) || !side_effects_known(ctx) {
+    if !has_cut_trigger(ctx) {
+        return Ok(false);
+    }
+    let abst = checks::abstention::must_abstain(ctx.findings, ctx.events, false)
+        .map_err(abstention_to_precondition_error)?;
+    if abst
+        .reasons()
+        .iter()
+        .any(|reason| reason.starts_with("side-effect-"))
+    {
+        return Ok(false);
+    }
+    if !side_effects_known(ctx) {
         return Ok(false);
     }
     let Some(cut) = resolve_cut(ctx) else {
@@ -183,10 +195,7 @@ pub fn no_prior_safe_tool_after_cut(
     let Some(start) = suffix_start(cut, ctx.events.len()) else {
         return Ok(false);
     };
-    if suffix_has_checkpoint(ctx.events, start)? {
-        return Ok(false);
-    }
-    Err(PreconditionError::Unavailable(MUST_ABSTAIN_UNAVAILABLE))
+    Ok(!suffix_has_checkpoint(ctx.events, start)?)
 }
 
 /// Precondition: one adjacent pair shares kind, is not a boundary, and matches fingerprints.
@@ -218,14 +227,14 @@ pub fn adjacent_identical_duplicate(
 
 /// Precondition: exactly one qualifying parent.
 ///
-/// Index and parent resolution run first. The qualifying-parent walk is
-/// [`FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE`]. This does not return true.
+/// Resolves the target event and missing parent id, then calls
+/// `checks::graph::find_qualifying_parent_candidates` and returns `true` iff
+/// exactly one preceding candidate qualifies.
 ///
 /// # Errors
 ///
 /// Returns [`PreconditionError::Event`] from `_event_id` or `_event_parent_id`
-/// when that call runs. Returns [`PreconditionError::Unavailable`] when the
-/// graph walk would run.
+/// (or unrepresentable Python `str(parent_id)`) when that conversion runs.
 pub fn unique_parent_candidate(ctx: &PreconditionContext<'_>) -> Result<bool, PreconditionError> {
     let Some(finding) = ctx.finding else {
         return Ok(false);
@@ -234,12 +243,19 @@ pub fn unique_parent_candidate(ctx: &PreconditionContext<'_>) -> Result<bool, Pr
     let Some(target) = resolve_target_index(ctx, finding, evidence.as_ref())? else {
         return Ok(false);
     };
-    if !parent_is_present(ctx, evidence.as_ref(), target)? {
+    let Some(target_ev) = ctx.events.get(target) else {
         return Ok(false);
-    }
-    Err(PreconditionError::Unavailable(
-        FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE,
-    ))
+    };
+    let Some(parent_id) = resolve_missing_parent_id(ctx, evidence.as_ref(), target)? else {
+        return Ok(false);
+    };
+    let (qualifying, _, _, _) = checks::graph::find_qualifying_parent_candidates(
+        ctx.events,
+        target_ev,
+        target,
+        Some(parent_id.as_str()),
+    );
+    Ok(qualifying.len() == 1)
 }
 
 /// Precondition: one tool call and one tool result have exactly one compaction boundary between them.
@@ -307,6 +323,21 @@ pub fn duplicate_projection_identical(
         }
     }
     Ok(false)
+}
+
+fn abstention_to_precondition_error(
+    error: checks::abstention::AbstentionError,
+) -> PreconditionError {
+    match error {
+        checks::abstention::AbstentionError::Event(err) => PreconditionError::Event(err),
+        checks::abstention::AbstentionError::PythonFloatStr => {
+            PreconditionError::Event(EventError::PythonFloatStr)
+        }
+        checks::abstention::AbstentionError::PythonStr => {
+            PreconditionError::Event(EventError::PythonStr)
+        }
+        other => PreconditionError::Value(other.message().to_owned()),
+    }
 }
 
 fn map_event<T>(result: Result<T, EventError>) -> Result<T, PreconditionError> {
@@ -612,22 +643,45 @@ fn needle_matches(id: Option<&str>, needle: &IdNeedle) -> bool {
     }
 }
 
-fn parent_is_present(
+fn dict_value_str(value: &DictValue) -> Result<String, PreconditionError> {
+    match value {
+        DictValue::None => Ok("None".to_owned()),
+        DictValue::Bool(true) => Ok("True".to_owned()),
+        DictValue::Bool(false) => Ok("False".to_owned()),
+        DictValue::Int(number) => Ok(number.to_string()),
+        DictValue::Str(text) => Ok(text.clone()),
+        DictValue::Bytes(_)
+        | DictValue::List(_)
+        | DictValue::Tuple(_)
+        | DictValue::Set(_)
+        | DictValue::FrozenSet(_)
+        | DictValue::Map(_) => Err(PreconditionError::Event(EventError::PythonStr)),
+    }
+}
+
+fn resolve_missing_parent_id(
     ctx: &PreconditionContext<'_>,
     evidence: Option<&EvidenceMap>,
     index: usize,
-) -> Result<bool, PreconditionError> {
-    if key_truthy_opt(evidence, "parent_id") {
-        return Ok(true);
+) -> Result<Option<String>, PreconditionError> {
+    if let Some(value) = evidence.and_then(|map| map.get("parent_id")) {
+        if py_truthy(value) {
+            return Ok(Some(dict_value_str(value)?));
+        }
     }
     let Some(event) = ctx.events.get(index) else {
-        return Ok(false);
+        return Ok(None);
     };
     let parent = map_event(event_parent_id(event))?;
-    if parent.as_deref().is_some_and(|text| !text.is_empty()) {
-        return Ok(true);
+    if let Some(text) = parent.filter(|text| !text.is_empty()) {
+        return Ok(Some(text));
     }
-    Ok(key_truthy_opt(evidence, "parent_fingerprint_prefix"))
+    if let Some(value) = evidence.and_then(|map| map.get("parent_fingerprint_prefix")) {
+        if py_truthy(value) {
+            return Ok(Some(dict_value_str(value)?));
+        }
+    }
+    Ok(None)
 }
 
 fn correlation_key(
@@ -857,10 +911,6 @@ fn adjacent_positions(first: i64, second: i64, len: usize) -> Option<(usize, usi
 
 fn key_truthy(evidence: &EvidenceMap, key: &str) -> bool {
     evidence.get(key).is_some_and(py_truthy)
-}
-
-fn key_truthy_opt(evidence: Option<&EvidenceMap>, key: &str) -> bool {
-    evidence.is_some_and(|map| key_truthy(map, key))
 }
 
 fn count_rejects_pair(evidence: &EvidenceMap) -> bool {
@@ -1261,9 +1311,8 @@ pub fn register_precondition(
 ///
 /// # Errors
 ///
-/// Returns [`PreconditionError::Value`] for an unknown name. Returns the
-/// predicate error unchanged, including [`MUST_ABSTAIN_UNAVAILABLE`] and
-/// [`FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE`].
+/// Returns [`PreconditionError::Value`] for an unknown name. Returns any
+/// predicate error unchanged.
 pub fn check_preconditions<'a>(
     names: &[&'a str],
     ctx: &PreconditionContext<'_>,
@@ -1526,7 +1575,6 @@ mod tests {
         repairability_is_safe_auto, repairability_is_salvage, salvage_policy, side_effects_known,
         single_boundary_split, sl003_identical_duplicate, sl108_present, source_hash_pinned,
         torn_terminal_record, unique_parent_candidate, PreconditionContext, PreconditionError,
-        FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE, MUST_ABSTAIN_UNAVAILABLE,
     };
 
     fn context<'a>(
@@ -1795,7 +1843,7 @@ mod tests {
     }
 
     #[test]
-    fn clean_cut_returns_must_abstain_unavailable() {
+    fn clean_cut_evaluates_must_abstain_and_allows_safe_cut() {
         let events = [
             hashed("evt-a", "message", "abc"),
             hashed("evt-b", "message", "abc"),
@@ -1803,13 +1851,7 @@ mod tests {
         let low = sl203(ev_map(vec![("index", PyValue::int(2))]));
         let high = sl203(ev_map(vec![("at_index", PyValue::int(1))]));
         let findings = [low, high];
-        let error = no_prior_safe_tool_after_cut(&context(&findings, &events, "hash")).unwrap_err();
-        assert_eq!(error.to_string(), MUST_ABSTAIN_UNAVAILABLE);
-        assert_eq!(
-            error.to_string(),
-            "sesslint.policy.abstention.must_abstain is not available"
-        );
-        assert!(std::error::Error::source(&error).is_none());
+        assert!(no_prior_safe_tool_after_cut(&context(&findings, &events, "hash")).unwrap());
 
         let kept_zero = sl203(ev_map(vec![
             ("first_unsafe_index", PyValue::None),
@@ -1826,10 +1868,7 @@ mod tests {
         ]));
         let mut ctx = context(std::slice::from_ref(&skipped_none), &events, "hash");
         ctx.finding = Some(&skipped_none);
-        assert_eq!(
-            no_prior_safe_tool_after_cut(&ctx).unwrap_err(),
-            PreconditionError::Unavailable(MUST_ABSTAIN_UNAVAILABLE)
-        );
+        assert!(no_prior_safe_tool_after_cut(&ctx).unwrap());
     }
 
     #[test]
@@ -1978,7 +2017,7 @@ mod tests {
     }
 
     #[test]
-    fn unique_parent_stops_at_the_graph_seam_after_pure_resolution() {
+    fn unique_parent_evaluates_graph_candidates_with_pure_resolution() {
         assert!(!unique_parent_candidate(&context(&[], &[], "")).unwrap());
         let orphan = hashed("evt-a", "message", "abc");
         let child = sl203(ev_map(vec![("index", PyValue::int(0))]));
@@ -2002,15 +2041,31 @@ mod tests {
             "",
         );
         ctx.finding = Some(&child);
-        let error = unique_parent_candidate(&ctx).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE
-        );
-        assert_eq!(
-            error.to_string(),
-            "sesslint.checks.graph.find_qualifying_parent_candidates is not available"
-        );
+        assert!(!unique_parent_candidate(&ctx).unwrap());
+
+        let parent = mapped(vec![
+            ("id", EventField::Str("parent-synthetic".to_owned())),
+            ("kind", EventField::Str("message".to_owned())),
+            ("content_hash", EventField::Str("p".to_owned())),
+            ("seq", EventField::Int(0)),
+        ]);
+        let with_seq_parent = mapped(vec![
+            ("id", EventField::Str("evt-a".to_owned())),
+            ("kind", EventField::Str("message".to_owned())),
+            ("parent_id", EventField::Str("parent-synthetic".to_owned())),
+            ("seq", EventField::Int(1)),
+        ]);
+        let child_at_one = sl203(ev_map(vec![("index", PyValue::int(1))]));
+        let two_events = [parent.clone(), with_seq_parent.clone()];
+        let mut ctx = context(std::slice::from_ref(&child_at_one), &two_events, "");
+        ctx.finding = Some(&child_at_one);
+        assert!(unique_parent_candidate(&ctx).unwrap());
+
+        let ambiguous_events = [parent.clone(), parent, with_seq_parent];
+        let child_at_two = sl203(ev_map(vec![("index", PyValue::int(2))]));
+        let mut ctx = context(std::slice::from_ref(&child_at_two), &ambiguous_events, "");
+        ctx.finding = Some(&child_at_two);
+        assert!(!unique_parent_candidate(&ctx).unwrap());
 
         let evidence_parent = sl203(ev_map(vec![
             ("index", PyValue::int(0)),
@@ -2027,10 +2082,7 @@ mod tests {
             "",
         );
         ctx.finding = Some(&evidence_parent);
-        assert_eq!(
-            unique_parent_candidate(&ctx).unwrap_err().to_string(),
-            FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE
-        );
+        assert!(!unique_parent_candidate(&ctx).unwrap());
 
         let by_record = finding(
             "SL203",
@@ -2063,10 +2115,7 @@ mod tests {
         ]));
         let mut ctx = context(std::slice::from_ref(&prefix), &events, "");
         ctx.finding = Some(&prefix);
-        assert_eq!(
-            unique_parent_candidate(&ctx).unwrap_err().to_string(),
-            FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE
-        );
+        assert!(!unique_parent_candidate(&ctx).unwrap());
     }
 
     #[test]
@@ -2096,10 +2145,28 @@ mod tests {
         ]));
         let mut ctx = context(std::slice::from_ref(&duplicated), &events, "");
         ctx.finding = Some(&duplicated);
-        assert_eq!(
-            unique_parent_candidate(&ctx).unwrap_err().to_string(),
-            FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE
-        );
+        assert!(!unique_parent_candidate(&ctx).unwrap());
+
+        let parent = mapped(vec![
+            ("id", EventField::Str("parent-synthetic".to_owned())),
+            ("kind", EventField::Str("message".to_owned())),
+            ("content_hash", EventField::Str("p".to_owned())),
+            ("seq", EventField::Int(0)),
+        ]);
+        let seq_child = mapped(vec![
+            ("id", EventField::Str("evt-a".to_owned())),
+            ("kind", EventField::Str("message".to_owned())),
+            ("parent_id", EventField::Str("parent-synthetic".to_owned())),
+            ("seq", EventField::Int(1)),
+        ]);
+        let child_at_one = sl203(ev_map(vec![
+            ("index", PyValue::int(0)),
+            ("index", PyValue::int(1)),
+        ]));
+        let two = [parent, seq_child];
+        let mut ctx = context(std::slice::from_ref(&child_at_one), &two, "");
+        ctx.finding = Some(&child_at_one);
+        assert!(unique_parent_candidate(&ctx).unwrap());
 
         let missing_id = sl203(PyValue::None);
         let nameless = [mapped(vec![(
@@ -3010,21 +3077,19 @@ mod tests {
     }
 
     #[test]
-    fn check_preconditions_propagates_seams_without_turning_them_true() {
+    fn check_preconditions_propagates_errors_and_evaluates_wired_checks() {
         let events = [
             hashed("evt-a", "message", "abc"),
             hashed("evt-b", "message", "abc"),
         ];
         let trigger = sl203(ev_map(vec![("index", PyValue::int(1))]));
-        let error = check_preconditions(
-            &["no_prior_safe_tool_after_cut"],
-            &context(std::slice::from_ref(&trigger), &events, "hash"),
-        )
-        .unwrap_err();
-        assert_eq!(error.to_string(), MUST_ABSTAIN_UNAVAILABLE);
         assert_eq!(
-            error.to_string(),
-            "sesslint.policy.abstention.must_abstain is not available"
+            check_preconditions(
+                &["no_prior_safe_tool_after_cut"],
+                &context(std::slice::from_ref(&trigger), &events, "hash"),
+            )
+            .unwrap(),
+            (true, None)
         );
 
         let warning = finding(
@@ -3051,14 +3116,9 @@ mod tests {
         ])];
         let mut ctx = context(std::slice::from_ref(&child), &with_parent, "");
         ctx.finding = Some(&child);
-        let error = check_preconditions(&["unique_parent_candidate"], &ctx).unwrap_err();
         assert_eq!(
-            error.to_string(),
-            FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE
-        );
-        assert_eq!(
-            error.to_string(),
-            "sesslint.checks.graph.find_qualifying_parent_candidates is not available"
+            check_preconditions(&["unique_parent_candidate"], &ctx).unwrap(),
+            (false, Some("unique_parent_candidate"))
         );
 
         let orphan = [hashed("evt-a", "message", "abc")];

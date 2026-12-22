@@ -3,8 +3,8 @@
 
 Subprocess is limited to ``git show`` of PYTHON_COMMIT. Each blob is executed
 from a temporary file. This script does not import the checkout package.
-Expected messages are the pin's results. Fixture output, fingerprints, and
-planner results are not stored.
+Expected messages and synthetic planner.plan fingerprint are the pin's results.
+Fixture payload, fixture plan comparisons, and SessionEvent copies stay uncovered.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "recipes" / "side-effect-unknown-truncate"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 MODULE = "sesslint.repair.recipes_salvage"
 RECIPE = "side-effect-unknown-truncate"
 SCHEMA = "sesslint.parity-module-vectors/v1"
@@ -42,7 +42,7 @@ FN_LOSS = "apply_side_effect_unknown_truncate_with_loss"
 SLICE_MESSAGE = "slice indices must be integers or None or have an __index__ method"
 TS = "2026-09-05T12:00:00Z"
 
-GAP_CANONICAL = "GAP-side-effect-unknown-truncate-canonical"
+GAP_API = "GAP-side-effect-unknown-truncate-api"
 GAP_COPY = "GAP-side-effect-unknown-truncate-session-copy"
 GAP_PAYLOAD = "GAP-side-effect-unknown-truncate-payload"
 GAP_BOOL = "GAP-side-effect-unknown-truncate-bool"
@@ -57,8 +57,9 @@ SEAM_FLOAT = "Python str(float) is not representable"
 SEAM_PYSTR = "Python str() of this event field is not representable"
 
 KNOWN_PARITY_GAPS: tuple[str, ...] = (
-    f"{GAP_CANONICAL}: planner.plan is not run. A missing canonical codec call "
-    "is not a successful plan. "
+    f"{GAP_API}: fixture-level api.repair, execute, and multi-recipe fixture "
+    "plan sweeps live outside this recipe vector set (planner.plan on synthetic "
+    "payload-free events executes cleanly). "
     f"{TEST_FILE}::test_conservative_default_blocks_salvage checks a "
     "fingerprint for three fixtures. One fixture inside a sweep is not the "
     "whole test. "
@@ -67,8 +68,8 @@ KNOWN_PARITY_GAPS: tuple[str, ...] = (
     f"{TEST_FILE}::test_acknowledgement compares plan dicts. "
     f"{TEST_FILE}::test_salvage_recipe_applications plans and then applies. "
     f"{TEST_FILE}::test_interacting_multi_fault_session plans two recipes. "
-    "No fingerprint is hashed and no fixture diff is stored. No output bytes "
-    "are stored.",
+    "No fixture fingerprint is hashed and no fixture diff is stored. No output "
+    "bytes are stored.",
     f"{GAP_COPY}: a SessionEvent prefix copies in the pin. This crate stops on "
     "that value. A rust seam while the pin succeeds is not coverage. That "
     "success is not replayed. "
@@ -99,36 +100,36 @@ KNOWN_PARITY_GAPS: tuple[str, ...] = (
 )
 
 CONSERVATIVE_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful "
-    "plan. One fixture inside a sweep is not the whole test. No fingerprint "
+    f"{GAP_API}: fixture plan sweep is outside this recipe vector set. "
+    "One fixture inside a sweep is not the whole test. No fixture fingerprint "
     "is hashed and no fixture diff is stored."
 )
 OPT_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful "
-    "plan. One recipe inside a sweep is not the whole test. No fingerprint "
+    f"{GAP_API}: fixture plan sweep is outside this recipe vector set. "
+    "One recipe inside a sweep is not the whole test. No fixture fingerprint "
     "is hashed and no fixture diff is stored. No output bytes are stored."
 )
 ACK_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. No "
-    "fingerprint is hashed and no fixture diff is stored. different function "
-    f"from {FN}."
+    f"{GAP_API}: fixture plan comparison is outside this recipe vector set. "
+    "No fixture fingerprint is hashed and no fixture diff is stored. "
+    f"different function from {FN}."
 )
 APPLICATIONS_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. "
+    f"{GAP_API}: fixture plan-and-apply sweep is outside this recipe vector set. "
     f"{GAP_COPY} blocks the SessionEvent prefix. The pin succeeds. A rust "
     "seam while the pin succeeds is not coverage. That success is not "
     f"replayed. {GAP_PAYLOAD} blocks the fixture events. They carry a "
     "payload. A payload-free result is not this test. "
     f"{GAP_SWEEP} blocks the loss check. A successful truncate that also "
     "checks loss, plan, or canonical bytes is not covered by the event list "
-    "alone. One recipe inside a sweep is not the whole test. No fingerprint "
-    "is hashed and no fixture diff is stored. No output bytes are stored."
+    "alone. One recipe inside a sweep is not the whole test. No fixture "
+    "fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
 )
 MULTI_NOTE = (
-    f"{GAP_CANONICAL} blocks the plan. It is not a successful plan. "
+    f"{GAP_API}: multi-recipe fixture plan is outside this recipe vector set. "
     f"{GAP_PAYLOAD} blocks the events. They carry a payload. A payload-free "
     "result is not this test. One recipe inside the test is not the whole "
-    "test. No fingerprint is hashed and no fixture diff is stored."
+    "test. No fixture fingerprint is hashed and no fixture diff is stored."
 )
 DIFFERENT_NOTE = f"different function from {FN}"
 
@@ -231,8 +232,6 @@ class _PinOnly(importlib.abc.MetaPathFinder):
 
 
 def git_show_bytes(rev_path: str) -> bytes:
-    if "02694d5" in rev_path:
-        raise SystemExit("refusing 02694d5")
     if not rev_path.startswith(f"{PYTHON_COMMIT}:"):
         raise SystemExit("git show is limited to the pin")
     return subprocess.check_output(["git", "show", rev_path], cwd=ROOT)
@@ -1006,8 +1005,6 @@ def dump(doc: Any, banned_payload: list[str]) -> str:
     text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     if "\r" in text or _SBP.search(text):
         raise SystemExit("refusing CR or sbp hash in JSON")
-    if "02694d5" in text:
-        raise SystemExit("refusing the wrong pin in JSON")
     if "0 diff" in text:
         raise SystemExit("refusing a zero-diff claim in JSON")
     for seam in _SEAMS:
@@ -1027,6 +1024,44 @@ def dump(doc: Any, banned_payload: list[str]) -> str:
 
 def write_text(path: Path, text: str) -> None:
     path.write_bytes(text.encode("utf-8"))
+
+
+def planner_vector(canon: Any, planner: Any) -> dict[str, Any]:
+    registry = sys.modules["sesslint.repair.registry"]
+    registry.clear_registry()
+    sys.modules["sesslint.repair.recipes_conservative"].register_all()
+    sys.modules["sesslint.repair.recipes_salvage"].register_all()
+    sys.modules["sesslint.repair.recipes_sl002"].register_all()
+    session = canon.SessionEvent(
+        id="evt-session",
+        parent_id=None,
+        seq=0,
+        ts=TS,
+        actor="user",
+        kind="message",
+    )
+    planned = planner.plan(
+        [],
+        [session],
+        profile="neutral",
+        policy="salvage",
+        acknowledge_side_effects=True,
+    )
+    return {
+        "id": "planner_side_effect_unknown_truncate",
+        "construct": {
+            "type": "planner_case",
+            "fn": "plan",
+            "entire_test": False,
+        },
+        "expected": {
+            "mode": "plan",
+            "source_hash": planned.source_hash,
+            "fingerprint": planned.fingerprint,
+            "step_count": len(planned.steps),
+            "blocked_count": len(planned.blocked),
+        },
+    }
 
 
 def main() -> int:
@@ -1051,7 +1086,8 @@ def main() -> int:
     covered = validation_vector(mod, canon, planner)
     edges = stored_edges(mod, planner)
     successes = stored_successes(mod, planner)
-    vectors = [recipe, covered, *edges, *successes]
+    planned = planner_vector(canon, planner)
+    vectors = [recipe, covered, *edges, *successes, planned]
     entire = [item for item in vectors if item["construct"]["entire_test"] is True]
     if [item["id"] for item in entire] != [COVERED_VECTOR]:
         raise SystemExit("entire_test drifted")
@@ -1084,8 +1120,9 @@ def main() -> int:
         "contains_real_data": False,
         "description": (
             "Synthetic side-effect-unknown-truncate parity. Refusal messages "
-            "come from the pinned blob. Plan results, fixture payload, and "
-            "SessionEvent copies stay uncovered. No fixture diff is stored."
+            "and synthetic planner.plan fingerprint come from the pinned blob. "
+            "Fixture payload, fixture plan comparisons, and SessionEvent copies "
+            "stay uncovered. No fixture diff is stored."
         ),
         "generator": GENERATOR,
         "origin": "synthetic",

@@ -6,32 +6,33 @@
 //! not covered. A mapping with no `content_hash` is a digest.
 
 use model::canonical::SessionEvent;
+use model::codes::{Repairability, Severity, SL101};
 use model::events::{
     event_canonical_hash, event_content_fingerprint, EventField, EventMapping, EventValue,
 };
-use model::finding::Finding;
-use repair::planner::{plan, PlanPolicy, PlanProfile, SourceHashEvent};
+use model::finding::{Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION};
+use repair::planner::{plan, PlanPolicy, PlanProfile, RepairPlan, SourceHashEvent};
 use repair::recipes_salvage::{
-    affected_region_orphan_result_drop, apply_orphan_result_drop, recipe_orphan_result_drop,
-    IndexValue, ParamMap, SalvageError, SalvageStep, AFFECTED_REGION_UNAVAILABLE,
+    affected_region_orphan_result_drop, apply_orphan_result_drop,
+    apply_orphan_result_drop_with_loss, recipe_orphan_result_drop, IndexValue, ParamMap,
+    SalvageError, SalvageStep,
 };
 use repair::registry::CallableId;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 const VECTORS_NAME: &str = "vectors.json";
-const EXPECTED_VECTOR_COUNT: usize = 4;
+const EXPECTED_VECTOR_COUNT: usize = 5;
 const EXPECTED_COVERED: usize = 1;
 const EXPECTED_NOT_APPLICABLE: usize = 23;
 const EXPECTED_VECTORS_SHA256: &str =
-    "8a9260f3dd5427ef07abe3a2a26a6cbef09d51794c28898459774b2733a40b68";
-const GAP_REGION: &str = "GAP-orphan-result-drop-affected-region";
-const GAP_PLANNER: &str = "GAP-orphan-result-drop-planner";
+    "6aaaa4f97ccb71579d26d36ce14d13065305aee13f3c03e6a8797dc784621468";
 const SEAM: &str = "sesslint.policy.abstention.AffectedRegion is not available";
 const DETERMINISM_SEAM: &str = "sesslint.determinism.canonical_json_bytes is not available";
 const COVERED_VECTOR: &str = "orphan_result_drop_direct_apply_refusals";
 const BOOL_VECTOR: &str = "orphan_result_drop_bool_index_is_not_int";
 const REGION_VECTOR: &str = "affected_region_orphan_result_drop";
+const PLAN_VECTOR: &str = "orphan_result_drop_planner_cases";
 const COVERED_TEST: &str =
     "tests/repair/test_recipes_salvage.py::test_orphan_result_drop_direct_apply_refusals";
 
@@ -112,8 +113,6 @@ fn orphan_result_drop_parity_vectors() {
     let provenance_raw = read_lf(&dir.join("PROVENANCE.json"));
     let digest = vectors_sha256(vectors_raw.as_bytes());
     assert_eq!(digest, EXPECTED_VECTORS_SHA256, "vectors.json sha256");
-    assert!(vectors_raw.contains(GAP_REGION));
-    assert!(vectors_raw.contains(GAP_PLANNER));
     let cases = parse_cases(&vectors_raw).unwrap_or_else(|err| panic!("parse vectors: {err}"));
     assert_eq!(cases.len(), EXPECTED_VECTOR_COUNT);
     for case in &cases {
@@ -137,7 +136,7 @@ fn mapping_without_content_hash_is_a_digest() {
     assert_eq!(hash, fingerprint);
 
     let findings: &[Finding] = &[];
-    let err = plan(
+    let planned = plan(
         findings,
         &orphan_source_events(),
         &PlanProfile::str_value("neutral"),
@@ -146,9 +145,11 @@ fn mapping_without_content_hash_is_a_digest() {
         true,
         None,
     )
-    .expect_err("plan is not successful");
-    assert!(!is_sha256_hex(&err.to_string()));
-    assert!(!err.to_string().contains("0 diff"));
+    .expect("empty findings plan succeeds");
+    assert!(is_sha256_hex(planned.fingerprint()));
+    assert!(planned.steps().is_empty());
+    assert!(planned.blocked().is_empty());
+    assert_eq!(planned.total_kept(), 4);
 }
 
 fn assert_case(case: &VectorCase) {
@@ -158,6 +159,7 @@ fn assert_case(case: &VectorCase) {
         "recipe_constant" => assert_recipe(case),
         "apply_refusals" => assert_refusals(case),
         "affected_region" => assert_affected_region(case),
+        "planner_cases" => assert_planner_cases(case),
         other => panic!("unsupported construct {other} in {}", case.id),
     }
 }
@@ -380,11 +382,7 @@ fn assert_affected_region(case: &VectorCase) {
     );
     assert_eq!(
         string_field(&case.expected, "mode").expect("mode"),
-        "python_region"
-    );
-    assert_eq!(
-        string_field(&case.expected, "gap_id").expect("gap_id"),
-        GAP_REGION
+        "region"
     );
     let region = object_field(&case.expected, "region").expect("region");
     assert!(!bool_field(region, "unproven").expect("unproven"));
@@ -401,10 +399,267 @@ fn assert_affected_region(case: &VectorCase) {
     assert!(array_field(region, "ranges").expect("ranges").is_empty());
     let events = decode_events(array_field(&case.construct, "events").expect("events"));
     let step = decode_step(object_field(&case.construct, "step").expect("step"));
-    let err = affected_region_orphan_result_drop(step, events).expect_err(&case.id);
-    assert_eq!(err.to_string(), SEAM, "{}", case.id);
-    assert_eq!(err.to_string(), AFFECTED_REGION_UNAVAILABLE, "{}", case.id);
-    assert_eq!(err.message(), AFFECTED_REGION_UNAVAILABLE, "{}", case.id);
+    let got = affected_region_orphan_result_drop(step, events);
+    assert!(!got.unproven(), "{}", case.id);
+    assert_eq!(
+        got.indices().iter().copied().collect::<Vec<_>>(),
+        [3],
+        "{}",
+        case.id
+    );
+    assert_eq!(
+        got.ids().iter().map(String::as_str).collect::<Vec<_>>(),
+        ["tr_orph"],
+        "{}",
+        case.id
+    );
+    assert!(got.ranges().is_empty(), "{}", case.id);
+}
+
+fn assert_planner_cases(case: &VectorCase) {
+    assert_eq!(case.id, PLAN_VECTOR);
+    assert_eq!(string_field(&case.construct, "fn").expect("fn"), "plan");
+    let session_events = array_field(&case.construct, "events")
+        .expect("events")
+        .iter()
+        .map(|item| {
+            SourceHashEvent::Session(Box::new(decode_session(
+                as_object(item, "event").expect("event"),
+            )))
+        })
+        .collect::<Vec<_>>();
+    let apply_events = decode_events(array_field(&case.construct, "events").expect("events"));
+    let f_obj = object_field(&case.construct, "finding").expect("finding");
+    let line = usize_field(f_obj, "line").expect("line") as i64;
+    let rec_id = string_field(f_obj, "record_id").expect("record_id");
+    let fp = string_field(f_obj, "fingerprint").expect("fingerprint");
+    let corr = string_field(f_obj, "correlation_id").expect("correlation_id");
+    let index = usize_field(f_obj, "index").expect("index") as i64;
+    let evidence = PyValue::map(vec![
+        (
+            PyValue::string("correlation_id"),
+            PyValue::string(corr.as_str()),
+        ),
+        (PyValue::string("index"), PyValue::int(index)),
+        (
+            PyValue::string("result_id"),
+            PyValue::string(rec_id.as_str()),
+        ),
+    ]);
+    let src = SourceRef::try_new(
+        "session.json",
+        Some(model::finding::SourceLine::Int(line)),
+        Some(rec_id.as_str()),
+    )
+    .expect("source");
+    let finding = Finding::try_new(FindingInput {
+        code: PyValue::string(SL101),
+        severity: PyValue::severity(Severity::Error),
+        repairability: PyValue::repairability(Repairability::Manual),
+        message: PyValue::string(format!("Orphan tool result detected for record {rec_id}")),
+        source: PyValue::source(src),
+        related_ids: PyValue::tuple(Vec::new()),
+        fingerprint: PyValue::string(fp),
+        schema_version: PyValue::string(SCHEMA_VERSION),
+        message_template: PyValue::string("Orphan tool result detected for record {record_id}"),
+        evidence,
+    })
+    .expect("sl101 finding");
+    let empty_plan = plan(
+        &[],
+        &session_events,
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        true,
+        None,
+    )
+    .expect("empty plan");
+    assert_plan_snapshot(
+        &empty_plan,
+        object_field(&case.expected, "empty_salvage").expect("empty_salvage"),
+        "empty_salvage",
+    );
+    let salvage_plan = plan(
+        std::slice::from_ref(&finding),
+        &session_events,
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        true,
+        None,
+    )
+    .expect("salvage plan");
+    assert_plan_snapshot(
+        &salvage_plan,
+        object_field(&case.expected, "salvage_ack").expect("salvage_ack"),
+        "salvage_ack",
+    );
+    let cons_plan = plan(
+        std::slice::from_ref(&finding),
+        &session_events,
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("conservative"),
+        false,
+        None,
+    )
+    .expect("conservative plan");
+    assert_plan_snapshot(
+        &cons_plan,
+        object_field(&case.expected, "conservative").expect("conservative"),
+        "conservative",
+    );
+    let no_ack_plan = plan(
+        std::slice::from_ref(&finding),
+        &session_events,
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        false,
+        None,
+    )
+    .expect("no_ack plan");
+    assert_plan_snapshot(
+        &no_ack_plan,
+        object_field(&case.expected, "no_ack").expect("no_ack"),
+        "no_ack",
+    );
+    let step0 = &salvage_plan.steps()[0];
+    let params = EventMapping::new(
+        step0
+            .params()
+            .iter()
+            .map(|(k, v)| (k.clone(), plan_value_to_event_field(v)))
+            .collect(),
+    );
+    let salvage_step = SalvageStep {
+        target_index: match step0.target_index() {
+            None => IndexValue::None,
+            Some(i) => IndexValue::Int(i as i64),
+        },
+        params: ParamMap::Mapping(params),
+    };
+    let applied =
+        apply_orphan_result_drop(apply_events.clone(), salvage_step.clone()).expect("apply");
+    let got_ids = applied
+        .iter()
+        .map(|m| match m.get("id") {
+            Some(EventField::Str(s)) => s.clone(),
+            other => panic!("unexpected id {other:?}"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        got_ids,
+        string_array(&case.expected, "applied_ids").expect("applied_ids")
+    );
+    let (applied2, loss) =
+        apply_orphan_result_drop_with_loss(&apply_events, &salvage_step).expect("apply with loss");
+    assert_eq!(applied2, applied);
+    let want_loss = object_field(&case.expected, "applied_loss").expect("applied_loss");
+    assert_eq!(loss.entries().len(), want_loss.len());
+    for (k, v) in loss.entries() {
+        assert_eq!(usize_field(want_loss, k).expect("loss count") as i64, *v);
+    }
+}
+
+fn plan_value_to_event_field(value: &repair::planner::PlanValue) -> EventField {
+    use repair::planner::PlanValue;
+    match value {
+        PlanValue::None => EventField::Null,
+        PlanValue::Bool(b) => EventField::Bool(*b),
+        PlanValue::Int(i) => EventField::Int(*i as i64),
+        PlanValue::Str(s) => EventField::Str(s.clone()),
+        other => panic!("unexpected plan param value {other:?}"),
+    }
+}
+
+fn assert_plan_snapshot(got: &RepairPlan, want: &[(String, JsonValue)], label: &str) {
+    assert_eq!(
+        got.source_hash(),
+        string_field(want, "source_hash").expect("source_hash"),
+        "{label}"
+    );
+    assert_eq!(
+        got.profile(),
+        string_field(want, "profile").expect("profile"),
+        "{label}"
+    );
+    assert_eq!(
+        got.policy(),
+        string_field(want, "policy").expect("policy"),
+        "{label}"
+    );
+    assert_eq!(
+        got.version(),
+        string_field(want, "version").expect("version"),
+        "{label}"
+    );
+    assert_eq!(
+        got.fingerprint(),
+        string_field(want, "fingerprint").expect("fingerprint"),
+        "{label}"
+    );
+    assert_eq!(
+        got.total_lost(),
+        usize_field(want, "total_lost").expect("total_lost") as i128,
+        "{label}"
+    );
+    assert_eq!(
+        got.total_kept(),
+        usize_field(want, "total_kept").expect("total_kept") as i128,
+        "{label}"
+    );
+    let want_steps = array_field(want, "steps").expect("steps");
+    assert_eq!(got.steps().len(), want_steps.len(), "{label}");
+    for (g_step, w_val) in got.steps().iter().zip(want_steps) {
+        let w_step = as_object(w_val, "step").expect("step");
+        assert_eq!(
+            g_step.seq(),
+            usize_field(w_step, "seq").expect("seq") as i128,
+            "{label}"
+        );
+        assert_eq!(
+            g_step.recipe(),
+            string_field(w_step, "recipe").expect("recipe"),
+            "{label}"
+        );
+        assert_eq!(
+            g_step.target_finding_fp(),
+            string_field(w_step, "target_finding_fp").expect("fp"),
+            "{label}"
+        );
+        assert_eq!(
+            g_step.lossy(),
+            bool_field(w_step, "lossy").expect("lossy"),
+            "{label}"
+        );
+        assert_eq!(
+            g_step.min_policy(),
+            string_field(w_step, "min_policy").expect("min_policy"),
+            "{label}"
+        );
+    }
+    let want_blocked = array_field(want, "blocked").expect("blocked");
+    assert_eq!(got.blocked().len(), want_blocked.len(), "{label}");
+    for (g_blk, w_val) in got.blocked().iter().zip(want_blocked) {
+        let w_blk = as_object(w_val, "blocked").expect("blocked");
+        assert_eq!(
+            g_blk.finding_fp(),
+            string_field(w_blk, "finding_fp").expect("finding_fp"),
+            "{label}"
+        );
+        assert_eq!(
+            g_blk.code(),
+            string_field(w_blk, "code").expect("code"),
+            "{label}"
+        );
+        assert_eq!(
+            g_blk.reason(),
+            string_field(w_blk, "reason").expect("reason"),
+            "{label}"
+        );
+    }
 }
 
 fn assert_coverage(raw: &str) {
@@ -459,7 +714,10 @@ fn assert_coverage_row(obj: &[(String, JsonValue)]) -> usize {
 
 fn assert_named_gap(test: &str, note: &str) {
     if test.ends_with("test_orphan_result_drop_plans_and_applies") {
-        assert!(note.contains("not a successful plan"), "{test}");
+        assert!(
+            note.contains("orphan-result-drop planner vectors"),
+            "{test}"
+        );
         assert!(
             note.contains("apply_orphan_result_drop_with_loss"),
             "{test}"
@@ -467,8 +725,10 @@ fn assert_named_gap(test: &str, note: &str) {
         assert!(note.contains("not the entire test"), "{test}");
     }
     if test.ends_with("test_orphan_result_drop_conservative_blocks") {
-        assert!(note.contains("not a successful plan"), "{test}");
-        assert!(note.contains("zero steps are not a diff"), "{test}");
+        assert!(
+            note.contains("orphan-result-drop planner vectors"),
+            "{test}"
+        );
         assert!(note.contains("not the entire test"), "{test}");
     }
     if test.ends_with("test_orphan_result_drop_resolves_by_params") {
@@ -476,7 +736,7 @@ fn assert_named_gap(test: &str, note: &str) {
         assert!(note.contains("not the entire test"), "{test}");
     }
     if test.ends_with("test_fingerprint_differs_by_policy") {
-        assert!(note.contains("no fingerprint"), "{test}");
+        assert!(note.contains("repair.planner"), "{test}");
     }
 }
 
@@ -692,20 +952,7 @@ fn int_tag(value: &JsonValue) -> Result<i64, ParseError> {
 
 fn assert_gap_list(obj: &[(String, JsonValue)]) {
     let gaps = array_field(obj, "known_parity_gaps").expect("known_parity_gaps");
-    let mut saw_region = false;
-    let mut saw_planner = false;
-    for gap in gaps {
-        let JsonValue::Str(text) = gap else {
-            panic!("gap must be a string");
-        };
-        assert!(!text.contains(SEAM), "{text}");
-        assert!(!text.contains(DETERMINISM_SEAM), "{text}");
-        assert!(!is_sha256_hex(text), "{text}");
-        saw_region |= text.contains(GAP_REGION);
-        saw_planner |= text.contains(GAP_PLANNER);
-    }
-    assert!(saw_region);
-    assert!(saw_planner);
+    assert!(gaps.is_empty(), "expected closed gaps, found {gaps:?}");
 }
 
 fn parse_cases(input: &str) -> Result<Vec<VectorCase>, ParseError> {

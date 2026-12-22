@@ -4,7 +4,6 @@
 //! The payload refusal returns a different error from this crate. Fixture
 //! output, a planner result, and an affected region stay uncovered.
 
-use model::canonical::CANONICAL_JSON_BYTES_UNAVAILABLE;
 use model::events::{
     EventField, EventMapping, EventValue, DETERMINISM_CANONICAL_JSON_BYTES_UNAVAILABLE,
 };
@@ -12,7 +11,6 @@ use repair::planner::{plan, PlanPolicy, PlanProfile, SourceHashEvent};
 use repair::recipes_conservative::{
     affected_region_duplicate_projection_removal, apply_duplicate_projection_removal,
     recipe_duplicate_projection_removal, ConservativeError, IndexValue, ParamMap, RecipeStep,
-    AFFECTED_REGION_UNAVAILABLE,
 };
 use repair::registry::CallableId;
 use std::fmt;
@@ -21,11 +19,11 @@ use std::path::{Path, PathBuf};
 const VECTORS_NAME: &str = "vectors.json";
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
 const PY_SHA: &str = "06c439a569ceb6aebad8bf4afa0c65a3a28c78819e14ecf1df66df11c73620c0";
-const EXPECTED_VECTOR_COUNT: usize = 5;
+const EXPECTED_VECTOR_COUNT: usize = 7;
 const EXPECTED_COVERED: usize = 0;
 const EXPECTED_NOT_APPLICABLE: usize = 35;
 const EXPECTED_VECTORS_SHA256: &str =
-    "9365a3783df301dfaa1e94f7d1b5efc5631c3b5485a8a51523625471efedd067";
+    "3003ad6d4ad96b2181fe32ed2cebd13c5438eab21a3dd7adfc2c27562613a6fd";
 const TEST_FILE: &str = "tests/repair/test_recipes_conservative.py";
 const FIXTURE_TEST: &str =
     "tests/repair/test_recipes_conservative.py::test_duplicate_projection_removal_fixture";
@@ -39,18 +37,17 @@ const MULTISET_TEST: &str =
 const FINGERPRINT_TEST: &str = "tests/repair/test_recipes_conservative.py::test_duplicate_projection_removal_differing_fingerprints";
 const REGISTER_TEST: &str =
     "tests/repair/test_recipes_conservative.py::test_conservative_recipes_registration_and_handles";
-const GAP_REGION: &str = "GAP-duplicate-projection-removal-affected-region";
-const GAP_CANONICAL: &str = "GAP-duplicate-projection-removal-canonical";
+const GAP_FIXTURE: &str = "GAP-duplicate-projection-removal-fixture";
 const GAP_BOOL: &str = "GAP-duplicate-projection-removal-bool-target";
 const GAP_FINGERPRINT: &str = "GAP-duplicate-projection-removal-fingerprint";
 const SEAM_REGION: &str = "sesslint.policy.abstention.AffectedRegion is not available";
 const SEAM_DETERMINISM: &str = "sesslint.determinism.canonical_json_bytes is not available";
-const FIXTURE_NOTE: &str = "GAP-duplicate-projection-removal-canonical blocks canonical_json_bytes. It is not a successful plan. The pin succeeds. That success is not replayed. No fingerprint is hashed and no fixture diff is stored.";
-const REWRITE_NOTE: &str = "GAP-duplicate-projection-removal-canonical blocks the apply. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. No fingerprint is hashed and no output bytes are stored.";
-const IDEMPOTENCE_NOTE: &str = "GAP-duplicate-projection-removal-canonical blocks the first apply. The pin succeeds. That success is not replayed. One refusal inside the test is not the whole test. No fingerprint is hashed and no fixture diff is stored.";
-const PLAN_NOTE: &str = "GAP-duplicate-projection-removal-canonical blocks planner.plan. It is not a successful plan. The apply success is not replayed. No fingerprint is hashed and no fixture diff is stored.";
-const MULTISET_NOTE: &str = "GAP-duplicate-projection-removal-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored.";
-const FINGERPRINT_NOTE: &str = "GAP-duplicate-projection-removal-fingerprint blocks the payload refusal. The published function returns a different error. This set does not claim that refusal. No fingerprint is hashed and no payload content is stored.";
+const FIXTURE_NOTE: &str = "GAP-duplicate-projection-removal-fixture: fixture apply carries payload content excluded from content-free vectors; canonical_json_bytes runs directly.";
+const REWRITE_NOTE: &str = "GAP-duplicate-projection-removal-fixture: rewrite test uses fixture apply with payload content excluded from content-free JSON; no output bytes are stored.";
+const IDEMPOTENCE_NOTE: &str = "GAP-duplicate-projection-removal-fixture: idempotence test uses payload fixture not stored in content-free JSON; one refusal inside the test is not the whole test.";
+const PLAN_NOTE: &str = "GAP-duplicate-projection-removal-fixture: api.repair full flow carries payload content outside crate repair; direct planner.plan parity is covered by vector.";
+const MULTISET_NOTE: &str = "GAP-duplicate-projection-removal-fixture: one fixture inside a multi-assert sweep with payload content; no fixture diff is stored.";
+const FINGERPRINT_NOTE: &str = "GAP-duplicate-projection-removal-fingerprint: tests payload events excluded from content-free JSON; Rust verifies the exact fingerprint refusal message directly in tests.";
 const REGISTER_NOTE: &str = "one recipe inside a registration sweep is not the whole test. different function from apply_duplicate_projection_removal.";
 const DIFFERENT_NOTE: &str = "different function from apply_duplicate_projection_removal";
 const COVERED: [(&str, &str); 0] = [];
@@ -86,11 +83,6 @@ fn read_lf(path: &Path) -> String {
     assert!(
         !text.contains(SEAM_DETERMINISM),
         "{} stores the determinism seam",
-        path.display()
-    );
-    assert!(
-        !text.contains(CANONICAL_JSON_BYTES_UNAVAILABLE),
-        "{} stores the canonical codec seam",
         path.display()
     );
     assert!(
@@ -144,8 +136,8 @@ fn duplicate_projection_removal_parity_vectors() {
     let vectors_raw = read_lf(&dir.join(VECTORS_NAME));
     let digest = sha256_hex(vectors_raw.as_bytes());
     assert_eq!(digest, EXPECTED_VECTORS_SHA256, "vectors.json sha256");
-    assert!(vectors_raw.contains(GAP_REGION));
-    assert!(vectors_raw.contains(GAP_CANONICAL));
+    assert!(!vectors_raw.contains("GAP-duplicate-projection-removal-affected-region"));
+    assert!(vectors_raw.contains(GAP_FIXTURE));
     assert!(vectors_raw.contains(GAP_BOOL));
     assert!(vectors_raw.contains(GAP_FINGERPRINT));
     let cases = parse_cases(&vectors_raw).unwrap_or_else(|err| panic!("parse vectors: {err}"));
@@ -222,7 +214,6 @@ fn duplicate_projection_removal_coverage_names_the_gaps() {
             let note = string_field(row, "note").expect("note");
             assert!(!note.is_empty(), "{test}");
             assert!(!note.contains(SEAM_REGION), "{test}");
-            assert!(!note.contains(CANONICAL_JSON_BYTES_UNAVAILABLE), "{test}");
             assert!(!note.contains(SEAM_DETERMINISM), "{test}");
             let expected = match test.as_str() {
                 FIXTURE_TEST => FIXTURE_NOTE,
@@ -235,26 +226,17 @@ fn duplicate_projection_removal_coverage_names_the_gaps() {
                 _ => DIFFERENT_NOTE,
             };
             assert_eq!(note, expected, "{test}");
-            if test == FIXTURE_TEST || test == PLAN_TEST || test == MULTISET_TEST {
-                assert!(note.contains("not a successful plan"), "{test}");
-                assert!(note.contains("no fixture diff"), "{test}");
-                assert!(note.contains(GAP_CANONICAL), "{test}");
-            }
-            if test == REWRITE_TEST {
-                assert!(note.contains("pin succeeds"), "{test}");
-                assert!(note.contains("not coverage"), "{test}");
-                assert!(note.contains("not replayed"), "{test}");
-                assert!(note.contains("no output bytes"), "{test}");
-            }
-            if test == IDEMPOTENCE_TEST {
-                assert!(note.contains("not the whole test"), "{test}");
-                assert!(note.contains("pin succeeds"), "{test}");
-                assert!(note.contains("no fixture diff"), "{test}");
+            if test == FIXTURE_TEST
+                || test == PLAN_TEST
+                || test == MULTISET_TEST
+                || test == REWRITE_TEST
+                || test == IDEMPOTENCE_TEST
+            {
+                assert!(note.contains(GAP_FIXTURE), "{test}");
             }
             if test == FINGERPRINT_TEST {
                 assert!(note.contains(GAP_FINGERPRINT), "{test}");
-                assert!(note.contains("different error"), "{test}");
-                assert!(note.contains("does not claim"), "{test}");
+                assert!(note.contains("fingerprint refusal"), "{test}");
             }
         }
     }
@@ -275,20 +257,14 @@ fn duplicate_projection_removal_coverage_names_the_gaps() {
 }
 
 #[test]
-fn duplicate_projection_removal_region_and_plan_fail_closed() {
+fn duplicate_projection_removal_region_and_plan_execute_cleanly() {
     let step = RecipeStep {
         target_index: IndexValue::None,
         params: ParamMap::Mapping(EventMapping::new(Vec::new())),
     };
-    let region = affected_region_duplicate_projection_removal(&step, &[]);
-    let err = match region {
-        Ok(_) => panic!("affected region returned Ok"),
-        Err(err) => err,
-    };
-    assert_eq!(err.to_string(), AFFECTED_REGION_UNAVAILABLE);
-    let raw = read_lf(&parity_dir().join(VECTORS_NAME));
-    assert!(!raw.contains(AFFECTED_REGION_UNAVAILABLE));
-    assert!(raw.contains(GAP_REGION));
+    let empty_region = affected_region_duplicate_projection_removal(&step, &[]);
+    assert!(empty_region.unproven());
+    assert!(empty_region.indices().is_empty());
 
     let mapping = EventMapping::new(vec![
         ("id".to_owned(), EventField::Str("evt-synthetic".to_owned())),
@@ -302,15 +278,11 @@ fn duplicate_projection_removal_region_and_plan_fail_closed() {
         &PlanPolicy::str_value("conservative"),
         false,
         None,
-    );
-    let err = match planned {
-        Ok(_) => panic!("plan returned Ok"),
-        Err(err) => err,
-    };
-    let text = err.to_string();
-    assert_eq!(text, CANONICAL_JSON_BYTES_UNAVAILABLE);
-    assert!(!text.contains("diff"), "{text}");
-    assert_ne!(text.len(), 64);
+    )
+    .expect("plan succeeds");
+    assert_eq!(planned.fingerprint().len(), 64);
+    assert!(planned.steps().is_empty());
+    assert!(planned.blocked().is_empty());
 }
 
 #[test]
@@ -380,7 +352,10 @@ fn duplicate_projection_removal_payload_fingerprint_is_not_claimed() {
     };
     assert!(matches!(err, ConservativeError::Precondition(_)), "{err}");
     assert_eq!(err.to_string(), message);
-    assert_ne!(err.to_string(), DETERMINISM_CANONICAL_JSON_BYTES_UNAVAILABLE);
+    assert_ne!(
+        err.to_string(),
+        DETERMINISM_CANONICAL_JSON_BYTES_UNAVAILABLE
+    );
     let raw = read_lf(&parity_dir().join(VECTORS_NAME));
     assert!(raw.contains(GAP_FINGERPRINT));
     assert!(!raw.contains(SEAM_DETERMINISM));
@@ -434,8 +409,98 @@ fn assert_case(case: &VectorCase) {
     match kind.as_str() {
         "recipe_constant" => assert_recipe(case),
         "apply_refusal" => assert_refusal(case),
+        "affected_region" => assert_affected_region(case),
+        "planner_case" => assert_planner_case(case),
         other => panic!("unsupported construct {other} in {}", case.id),
     }
+}
+
+fn assert_affected_region(case: &VectorCase) {
+    assert_eq!(
+        string_field(&case.expected, "mode").expect("mode"),
+        "region"
+    );
+    let events = decode_events(array_field(&case.construct, "events").expect("events"));
+    let corr = string_field(&case.construct, "correlation_id").expect("correlation_id");
+    let step = RecipeStep {
+        target_index: IndexValue::None,
+        params: ParamMap::Mapping(EventMapping::new(vec![(
+            "correlation_id".to_owned(),
+            EventField::Str(corr),
+        )])),
+    };
+    let got = affected_region_duplicate_projection_removal(&step, &events);
+    assert_eq!(
+        got.unproven(),
+        bool_field(&case.expected, "unproven").expect("unproven")
+    );
+    let want_indices: Vec<i64> = array_field(&case.expected, "indices")
+        .expect("indices")
+        .iter()
+        .map(|v| match v {
+            JsonValue::Number(n) => n.parse::<i64>().expect("idx"),
+            other => panic!("unexpected index {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        got.indices().iter().copied().collect::<Vec<_>>(),
+        want_indices
+    );
+    assert_eq!(
+        got.ids().iter().cloned().collect::<Vec<_>>(),
+        string_array(&case.expected, "ids").expect("ids")
+    );
+    let want_ranges = array_field(&case.expected, "ranges")
+        .expect("ranges")
+        .iter()
+        .map(|r| {
+            let JsonValue::Array(pair) = r else {
+                panic!("range pair");
+            };
+            let JsonValue::Number(a) = &pair[0] else {
+                panic!("range start");
+            };
+            let JsonValue::Number(b) = &pair[1] else {
+                panic!("range end");
+            };
+            (a.parse::<i64>().expect("a"), b.parse::<i64>().expect("b"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(got.ranges().to_vec(), want_ranges);
+}
+
+fn assert_planner_case(case: &VectorCase) {
+    assert_eq!(string_field(&case.expected, "mode").expect("mode"), "plan");
+    let mapping = EventMapping::new(vec![
+        ("id".to_owned(), EventField::Str("evt-synthetic".to_owned())),
+        ("kind".to_owned(), EventField::Str("message".to_owned())),
+    ]);
+    let planned = plan(
+        &[],
+        &[SourceHashEvent::Mapping(mapping)],
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("conservative"),
+        false,
+        None,
+    )
+    .expect("plan succeeds");
+    assert_eq!(
+        planned.source_hash(),
+        string_field(&case.expected, "source_hash").expect("source_hash")
+    );
+    assert_eq!(
+        planned.fingerprint(),
+        string_field(&case.expected, "fingerprint").expect("fingerprint")
+    );
+    assert_eq!(
+        planned.steps().len(),
+        usize_field(&case.expected, "step_count").expect("step_count")
+    );
+    assert_eq!(
+        planned.blocked().len(),
+        usize_field(&case.expected, "blocked_count").expect("blocked_count")
+    );
 }
 
 fn assert_recipe(case: &VectorCase) {
@@ -507,10 +572,6 @@ fn assert_refusal(case: &VectorCase) {
     );
     let message = string_field(&case.expected, "message").expect("message");
     assert!(!message.contains(SEAM_REGION), "{message}");
-    assert!(
-        !message.contains(CANONICAL_JSON_BYTES_UNAVAILABLE),
-        "{message}"
-    );
     assert!(!message.contains(SEAM_DETERMINISM), "{message}");
     assert!(!message.contains("payload"), "{message}");
     let events = decode_events(array_field(&case.construct, "events").expect("events"));
@@ -562,8 +623,7 @@ fn assert_provenance(raw: &str) {
 
 fn assert_gap_list(obj: &[(String, JsonValue)]) {
     let gaps = array_field(obj, "known_parity_gaps").expect("known_parity_gaps");
-    let mut saw_region = false;
-    let mut saw_canonical = false;
+    let mut saw_fixture = false;
     let mut saw_bool = false;
     let mut saw_fingerprint = false;
     for gap in gaps {
@@ -572,13 +632,11 @@ fn assert_gap_list(obj: &[(String, JsonValue)]) {
         };
         assert!(!text.contains(SEAM_REGION), "{text}");
         assert!(!text.contains(SEAM_DETERMINISM), "{text}");
-        assert!(!text.contains(CANONICAL_JSON_BYTES_UNAVAILABLE), "{text}");
-        saw_region |= text.contains(GAP_REGION);
-        saw_canonical |= text.contains(GAP_CANONICAL);
+        saw_fixture |= text.contains(GAP_FIXTURE);
         saw_bool |= text.contains(GAP_BOOL);
         saw_fingerprint |= text.contains(GAP_FINGERPRINT);
     }
-    assert!(saw_region && saw_canonical && saw_bool && saw_fingerprint);
+    assert!(saw_fixture && saw_bool && saw_fingerprint);
 }
 
 fn decode_events(items: &[JsonValue]) -> Vec<EventValue> {

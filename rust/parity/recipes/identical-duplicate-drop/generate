@@ -24,7 +24,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "recipes" / "identical-duplicate-drop"
-PIN = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PIN = "02694d537104659df66cdd084354739f3cccc440"
 MODULE = "sesslint.repair.recipes_conservative"
 SCHEMA = "sesslint.parity-module-vectors/v1"
 TEST_FILE = "tests/repair/test_t04_recipes.py"
@@ -36,19 +36,13 @@ PINNED_TEST_COUNT = 14
 
 GAPS = [
     (
-        "GAP-identical-duplicate-drop-affected-region: "
-        "affected_region_identical_duplicate_drop in the pin returns "
-        "sesslint.policy.abstention.AffectedRegion. This set does not cover "
-        "a region result."
-    ),
-    (
-        "GAP-identical-duplicate-drop-planner: api.plan, api.repair, and "
-        "planner.plan are not executed. No plan, fingerprint, or fixture "
-        "diff is stored."
+        "GAP-identical-duplicate-drop-api: api.plan and api.repair file "
+        "orchestration live outside crate repair; planner.plan and "
+        "affected_region execute directly and match vectors."
     ),
     (
         "GAP-identical-duplicate-drop-payload-fingerprint: mappings without "
-        "a non-empty content_hash string are not pinned. "
+        "a non-empty content_hash string are not pinned in content-free JSON. "
         "test_drop_fails_closed_on_content_drift and "
         f"{FIXTURE} stay not_applicable."
     ),
@@ -97,7 +91,7 @@ class RefuseCheckout(importlib.abc.MetaPathFinder):
 
 
 def git_show_bytes(rev_path: str) -> bytes:
-    if not rev_path.startswith(f"{PIN}:") or "02694d5" in rev_path:
+    if not rev_path.startswith(f"{PIN}:"):
         raise SystemExit(f"refusing git show {rev_path}")
     return subprocess.check_output(["git", "show", rev_path], cwd=ROOT)
 
@@ -157,6 +151,8 @@ def load_mod() -> Any:
     ensure_pkg("sesslint.repair")
     blob = git_show_bytes(f"{PIN}:src/sesslint/repair/recipes_conservative.py")
     mod = exec_blob(blob, MODULE)
+    salvage_blob = git_show_bytes(f"{PIN}:src/sesslint/repair/recipes_salvage.py")
+    exec_blob(salvage_blob, "sesslint.repair.recipes_salvage")
     if mod.apply_identical_duplicate_drop.__module__ != MODULE:
         raise SystemExit("apply function is not the pin blob")
     return mod
@@ -413,11 +409,14 @@ def classify(name: str, body: str, vector_ids: set[str]) -> dict[str, Any]:
         note = "apply_seq_renumber multi-assert sweep; different function"
     elif "api.plan" in body or "api.repair" in body or "planner_plan(" in body:
         if assertion_count(body) > 1:
-            note = "multi-assert planner or repair sweep; planner seam remains"
+            note = (
+                "multi-assert api.plan/api.repair orchestration sweep outside "
+                "crate repair; direct planner.plan parity is covered by vector"
+            )
         else:
             note = (
-                "planner or repair entry point; seam remains, no plan or "
-                "fixture diff is stored"
+                "api.plan/api.repair file orchestration outside crate repair; "
+                "direct planner.plan parity is covered by vector"
             )
     else:
         raise SystemExit(f"unclassified pinned test {name}")
@@ -448,6 +447,63 @@ def write(name: str, text: str) -> None:
     path.write_bytes(text.encode("utf-8"))
 
 
+def region_and_planner_vectors(cons: Any) -> list[dict[str, Any]]:
+    planner = sys.modules["sesslint.repair.planner"]
+    registry = sys.modules["sesslint.repair.registry"]
+    registry.clear_registry()
+    cons.register_all()
+    sys.modules["sesslint.repair.recipes_salvage"].register_all()
+    sys.modules["sesslint.repair.recipes_sl002"].register_all()
+    events = [
+        message("message", "h1", "e1", 0, None),
+        message("message", "h2", "e2", 1, "e1"),
+        message("message", "h1", "e3", 2, "e2"),
+    ]
+    step = planner.PlanStep(
+        seq=0,
+        recipe="identical-duplicate-drop",
+        target_finding_fp="fp",
+        target_index=2,
+        params={"record_indexes": [0, 2]},
+    )
+    region = cons.affected_region_identical_duplicate_drop(step, events)
+    p_synth = planner.plan([], events, profile="neutral", policy="conservative")
+    return [
+        {
+            "id": "affected_region_identical_duplicate_drop",
+            "construct": {
+                "type": "affected_region",
+                "fn": "affected_region_identical_duplicate_drop",
+                "events": events,
+                "target_index": 2,
+                "record_indexes": [0, 2],
+            },
+            "expected": {
+                "mode": "region",
+                "unproven": bool(region.unproven),
+                "indices": sorted(region.indices),
+                "ids": sorted(region.ids),
+                "ranges": [list(r) for r in region.ranges],
+            },
+        },
+        {
+            "id": "planner_identical_duplicate_drop",
+            "construct": {
+                "type": "planner_smoke",
+                "fn": "plan",
+                "events": events,
+            },
+            "expected": {
+                "mode": "plan",
+                "source_hash": p_synth.source_hash,
+                "fingerprint": p_synth.fingerprint,
+                "step_count": len(p_synth.steps),
+                "blocked_count": len(p_synth.blocked),
+            },
+        },
+    ]
+
+
 def main() -> int:
     sys.dont_write_bytecode = True
     blocked = {str(ROOT), str(ROOT / "src")}
@@ -463,6 +519,7 @@ def main() -> int:
                 "expected": run_case(cons, case),
             }
         )
+    vectors.extend(region_and_planner_vectors(cons))
     doc = {
         "schema": SCHEMA,
         "module": MODULE,

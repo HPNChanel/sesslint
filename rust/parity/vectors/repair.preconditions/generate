@@ -14,21 +14,17 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 PRECONDITIONS_PY_SHA256 = (
     "cb075b5296a1df4f980c4e82370b42eccbb7308f33f8409a0c497c038c2a2808"
 )
 PRECONDITIONS_RS_SHA256 = (
-    "f8379d5cbeea4412956908640d0191bdcf61ec62bc86a7381a260c828d438a2c"
+    "657ad6751df752658d036eea0fe8b2be1be582bdf8f03614767369dfec49ee0b"
 )
 MODULE = "sesslint.repair.preconditions"
 SYNTHETIC_FP = "0123456789abcdef"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "GAP-preconditions-must-abstain: no_prior_safe_tool_after_cut would call "
-    "sesslint.policy.abstention.must_abstain; Rust returns Unavailable instead of true.",
-    "GAP-preconditions-parent-candidates: unique_parent_candidate would call "
-    "sesslint.checks.graph.find_qualifying_parent_candidates; Rust returns Unavailable.",
     "GAP-preconditions-dunder-all: Python __all__ has 22 names, including types "
     "and helpers. precondition_func_names is the 16-name registry. The module_all "
     "vector keeps the pin list and does not treat that list as the registry.",
@@ -468,7 +464,6 @@ def vector_specs() -> list[dict[str, Any]]:
                 events=[parent_ev],
                 finding_index=0,
             ),
-            gap="GAP-preconditions-parent-candidates",
         )
     )
 
@@ -616,7 +611,6 @@ def vector_specs() -> list[dict[str, Any]]:
                 finding_index=0,
                 source_hash="hash",
             ),
-            gap="GAP-preconditions-must-abstain",
         )
     )
     specs.append(

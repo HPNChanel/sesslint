@@ -22,6 +22,7 @@
 use std::error::Error;
 use std::fmt;
 
+use checks::abstention::{AffectedRegion, PyInt, RangesInput};
 use model::events::{
     copy_events_as_dicts, event_content_fingerprint, event_id, event_kind, event_parent_id,
     EventError, EventField, EventMapping, EventValue,
@@ -271,25 +272,24 @@ pub use apply_identical_duplicate_collapse as identical_duplicate_collapse;
 
 /// Reattach a missing parent when one candidate qualifies.
 ///
-/// Python: `apply_proven_unique_parent_restore`, through `str(parent_id)`.
+/// Python: `apply_proven_unique_parent_restore`.
 /// Index resolution follows the pin, including the range check. A bool index
 /// is not an int. `parent_id` comes from `params["parent_id"]` or
 /// `params["parent_fingerprint_prefix"]` using Python truthiness, otherwise
 /// from [`event_parent_id`](model::events::event_parent_id).
 ///
-/// `str()` of a float, list, or mapping parent id is
-/// [`ConservativeError::Event`]. It is not [`Debug`](fmt::Debug). The next
-/// call is `find_qualifying_parent_candidates`. This function returns
-/// [`ParentCandidatesUnavailable`] instead of that call. It does not invent
-/// candidates, copy events, or return a rewritten list.
+/// Calls `checks::graph::find_qualifying_parent_candidates` and fails closed
+/// on zero candidates, multiple candidates, or a candidate with an empty id.
+/// When one candidate qualifies, returns a copied event list with `parent_id`
+/// updated on `out[target_idx]`.
 ///
 /// # Errors
 ///
-/// Returns [`ConservativeError::Precondition`] for an invalid target or a
-/// missing parent id. Returns [`ConservativeError::Event`] when the parent id
-/// cannot be rendered or [`event_parent_id`](model::events::event_parent_id)
-/// fails. Returns [`ConservativeError::ParentCandidates`] once the parent id
-/// is ready for the graph walk. This function does not panic.
+/// Returns [`ConservativeError::Precondition`] for an invalid target, a
+/// missing parent id, zero candidates, ambiguous candidates, or a candidate
+/// with an empty id. Returns [`ConservativeError::Event`] when the parent id
+/// cannot be rendered, [`event_parent_id`](model::events::event_parent_id) /
+/// [`event_id`](model::events::event_id) fails, or the copy fails.
 pub fn apply_proven_unique_parent_restore(
     events: &[EventValue],
     step: &RecipeStep,
@@ -299,12 +299,42 @@ pub fn apply_proven_unique_parent_restore(
         return Err(precondition(INVALID_TARGET).into());
     };
     let missing_parent_id = require_parent_id(step, child)?;
-    Err(parent_candidates_unavailable(
+    let (qualifying, _, _, reason) = checks::graph::find_qualifying_parent_candidates(
         events,
         child,
         target_idx,
-        &missing_parent_id,
-    ))
+        Some(missing_parent_id.as_str()),
+    );
+    if qualifying.is_empty() {
+        return Err(precondition(format!(
+            "proven-unique-parent-restore: zero candidates matching '{missing_parent_id}' ({reason})"
+        ))
+        .into());
+    }
+    if qualifying.len() > 1 {
+        let count = qualifying.len();
+        return Err(precondition(format!(
+            "proven-unique-parent-restore: ambiguous candidates ({count}) matching '{missing_parent_id}'"
+        ))
+        .into());
+    }
+    let Some(winning_idx) = qualifying.first().copied() else {
+        return Err(precondition(INVALID_TARGET).into());
+    };
+    let Some(winning_cand) = events.get(winning_idx) else {
+        return Err(precondition(INVALID_TARGET).into());
+    };
+    let Some(winning_id) = event_id(winning_cand)?.filter(|id| !id.is_empty()) else {
+        return Err(
+            precondition("proven-unique-parent-restore: candidate parent has empty ID").into(),
+        );
+    };
+    let mut out = copy_events_as_dicts(events)?;
+    let Some(target_out) = out.get_mut(target_idx) else {
+        return Err(precondition(INVALID_TARGET).into());
+    };
+    set_parent_id(target_out, &winning_id);
+    Ok(out)
 }
 
 /// Python: `proven_unique_parent_restore = apply_proven_unique_parent_restore`.
@@ -649,13 +679,17 @@ fn render_parent(value: &EventField) -> Result<String, EventError> {
     }
 }
 
-fn parent_candidates_unavailable(
-    _events: &[EventValue],
-    _child: &EventValue,
-    _target_idx: usize,
-    _missing_parent_id: &str,
-) -> ConservativeError {
-    ConservativeError::ParentCandidates(ParentCandidatesUnavailable)
+fn set_parent_id(event: &mut EventMapping, parent_id: &str) {
+    let mut entries = event.entries().to_vec();
+    if let Some((_, value)) = entries.iter_mut().rev().find(|(key, _)| key == "parent_id") {
+        *value = EventField::Str(parent_id.to_owned());
+    } else {
+        entries.push((
+            "parent_id".to_owned(),
+            EventField::Str(parent_id.to_owned()),
+        ));
+    }
+    *event = EventMapping::new(entries);
 }
 
 #[cfg(test)]
@@ -669,8 +703,7 @@ mod tests {
         apply_identical_duplicate_collapse, apply_proven_unique_parent_restore,
         apply_terminal_suffix_discard, identical_duplicate_collapse, proven_unique_parent_restore,
         render_parent, terminal_suffix_discard, ConservativeError, IndexValue, ParamMap,
-        ParentCandidatesUnavailable, PreconditionFailed, RecipeStep,
-        FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE,
+        PreconditionFailed, RecipeStep,
     };
 
     fn bare(entries: Vec<(&str, EventField)>) -> EventMapping {
@@ -1252,20 +1285,19 @@ mod tests {
     }
 
     #[test]
-    fn parent_restore_stops_at_the_graph_seam() {
+    fn parent_restore_evaluates_graph_candidates_and_fails_closed() {
         let events = vec![with_parent("evt-child", "parent-synthetic")];
         let snapshot = mappings(&events);
         let error = proven_unique_parent_restore(
             &events,
             &make_step(IndexValue::Int(0), ParamMap::NotMapping),
         )
-        .expect_err("seam");
+        .expect_err("zero candidates");
+        assert!(matches!(error, ConservativeError::Precondition(_)));
         assert_eq!(
             error.to_string(),
-            FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE
+            "proven-unique-parent-restore: zero candidates matching 'parent-synthetic' (no_full_match)"
         );
-        assert_eq!(error.to_string(), ParentCandidatesUnavailable.message());
-        assert!(matches!(error, ConservativeError::ParentCandidates(_)));
         assert_eq!(mappings(&events), snapshot);
 
         let from_prefix = make_step(
@@ -1279,7 +1311,7 @@ mod tests {
         let error = apply_proven_unique_parent_restore(&events, &from_prefix).expect_err("prefix");
         assert_eq!(
             error.to_string(),
-            FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE
+            "proven-unique-parent-restore: zero candidates matching 'prefix-synthetic' (no_full_match)"
         );
 
         let from_event = make_step(
@@ -1292,7 +1324,7 @@ mod tests {
         let error = apply_proven_unique_parent_restore(&events, &from_event).expect_err("event");
         assert_eq!(
             error.to_string(),
-            FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE
+            "proven-unique-parent-restore: zero candidates matching 'parent-synthetic' (no_full_match)"
         );
 
         let from_true = make_step(
@@ -1303,13 +1335,45 @@ mod tests {
         let error = apply_proven_unique_parent_restore(&bare_events, &from_true).expect_err("true");
         assert_eq!(
             error.to_string(),
-            FIND_QUALIFYING_PARENT_CANDIDATES_UNAVAILABLE
+            "proven-unique-parent-restore: zero candidates matching 'True' (no_full_match)"
+        );
+
+        let parent_ev = ev(vec![
+            ("id", text("parent-synthetic")),
+            ("kind", text("message")),
+            ("seq", EventField::Int(0)),
+        ]);
+        let child_ev = ev(vec![
+            ("id", text("evt-child")),
+            ("kind", text("message")),
+            ("parent_id", text("parent-synthetic")),
+            ("seq", EventField::Int(1)),
+        ]);
+        let restorable = vec![parent_ev.clone(), child_ev.clone()];
+        let out = apply_proven_unique_parent_restore(
+            &restorable,
+            &make_step(IndexValue::Int(1), ParamMap::NotMapping),
+        )
+        .expect("unique candidate");
+        assert_eq!(
+            out[1].get("parent_id"),
+            Some(&EventField::Str("parent-synthetic".to_owned()))
+        );
+
+        let ambiguous = vec![parent_ev.clone(), parent_ev, child_ev];
+        let error = apply_proven_unique_parent_restore(
+            &ambiguous,
+            &make_step(IndexValue::Int(2), ParamMap::NotMapping),
+        )
+        .expect_err("ambiguous");
+        assert_eq!(
+            error.to_string(),
+            "proven-unique-parent-restore: ambiguous candidates (2) matching 'parent-synthetic'"
         );
     }
 }
 
 use std::collections::BTreeSet;
-use std::convert::Infallible;
 
 use model::events::event_corr_id;
 
@@ -1502,49 +1566,50 @@ pub fn apply_duplicate_projection_removal(
 /// Python: `duplicate_projection_removal = apply_duplicate_projection_removal`.
 pub use apply_duplicate_projection_removal as duplicate_projection_removal;
 
-/// Run the identical-duplicate region checks, then stop.
+/// Declare the affected region for `identical-duplicate-collapse`.
 ///
 /// Python: `affected_region_identical_duplicate_collapse`. Argument order is
-/// `step`, then `events`. The checks follow the pin: length, index
-/// resolution, adjacent pairs, kinds, fingerprints, ids, and child
-/// `parent_id` links. [`IndexValue::Bool`] is not an int. A fingerprint error
-/// stops that walk. It is not a mismatch that selects a later pair.
-///
-/// Every return in the pin constructs
-/// `sesslint.policy.abstention.AffectedRegion`. This crate cannot construct
-/// that type and does not invent a region. Each of those returns is
-/// [`AffectedRegionUnavailable`]. Display is [`AFFECTED_REGION_UNAVAILABLE`].
-/// This is not `true`.
-///
-/// # Errors
-///
-/// Always returns [`AffectedRegionUnavailable`] after the checks that apply.
-/// This function does not panic.
+/// `step`, then `events`.
 pub fn affected_region_identical_duplicate_collapse(
     step: &RecipeStep,
     events: &[EventValue],
-) -> Result<Infallible, AffectedRegionUnavailable> {
-    Err(refuse_identical_region(identical_duplicate_region_parts(
-        step, events,
-    )))
+) -> AffectedRegion {
+    match identical_duplicate_region_parts(step, events) {
+        IdenticalDuplicateRegion::Proven(span) => {
+            build_region(span.indices, span.ids, vec![span.ranges])
+        }
+        IdenticalDuplicateRegion::Exception(_) | IdenticalDuplicateRegion::Unproven => {
+            unproven_region()
+        }
+    }
 }
 
-fn refuse_identical_region(region: IdenticalDuplicateRegion) -> AffectedRegionUnavailable {
-    match region {
-        IdenticalDuplicateRegion::Proven(span) => {
-            let _checked = (
-                span.indices.len(),
-                span.ids.len(),
-                span.ranges.0,
-                span.ranges.1,
-            );
-            AffectedRegionUnavailable
-        }
-        IdenticalDuplicateRegion::Exception(error) => {
-            let _checked = error.message().len();
-            AffectedRegionUnavailable
-        }
-        IdenticalDuplicateRegion::Unproven => AffectedRegionUnavailable,
+fn unproven_region() -> AffectedRegion {
+    crate::codec_bridge::unproven_affected_region()
+}
+
+fn build_region(
+    indices: impl IntoIterator<Item = usize>,
+    ids: impl IntoIterator<Item = String>,
+    ranges: Vec<(usize, usize)>,
+) -> AffectedRegion {
+    let mut py_indices = Vec::new();
+    for index in indices {
+        let Ok(index) = i64::try_from(index) else {
+            return unproven_region();
+        };
+        py_indices.push(PyInt::Int(index));
+    }
+    let mut py_ranges = Vec::with_capacity(ranges.len());
+    for (start, end) in ranges {
+        let (Ok(start), Ok(end)) = (i64::try_from(start), i64::try_from(end)) else {
+            return unproven_region();
+        };
+        py_ranges.push((PyInt::Int(start), PyInt::Int(end)));
+    }
+    match AffectedRegion::new(py_indices, ids, RangesInput::Sequence(py_ranges), false) {
+        Ok(region) => region,
+        Err(_) => unproven_region(),
     }
 }
 
@@ -1933,21 +1998,18 @@ fn nonempty_id(id: Option<String>) -> Option<String> {
 
 #[cfg(test)]
 mod tests_recipes_02 {
-    use std::error::Error;
-
     use model::canonical::SessionEvent;
     use model::events::{
         copy_events_as_dicts, EventError, EventField, EventMapping, EventValue,
-        PYTHON_FLOAT_STR_UNREPRESENTABLE,
-        PYTHON_STR_UNREPRESENTABLE,
+        PYTHON_FLOAT_STR_UNREPRESENTABLE, PYTHON_STR_UNREPRESENTABLE,
     };
 
     use super::{
         affected_region_identical_duplicate_collapse, apply_compaction_projection_reunion,
-        apply_duplicate_projection_removal, compaction_projection_reunion,
-        duplicate_projection_removal, identical_duplicate_region_parts, AffectedRegionUnavailable,
+        apply_duplicate_projection_removal, build_region, compaction_projection_reunion,
+        duplicate_projection_removal, identical_duplicate_region_parts, unproven_region,
         ConservativeError, DuplicateSpan, IdenticalDuplicateRegion, IndexValue, ParamMap,
-        RecipeStep, AFFECTED_REGION_UNAVAILABLE,
+        RecipeStep,
     };
 
     fn bare(entries: Vec<(&str, EventField)>) -> EventMapping {
@@ -2071,19 +2133,16 @@ mod tests_recipes_02 {
     }
 
     fn assert_seam(step: &RecipeStep, events: &[EventValue]) {
-        let error = affected_region_identical_duplicate_collapse(step, events)
-            .expect_err("AffectedRegion is not available");
-        assert_eq!(
-            error.to_string(),
-            "sesslint.policy.abstention.AffectedRegion is not available"
-        );
-        assert_eq!(error.to_string(), AFFECTED_REGION_UNAVAILABLE);
-        assert_eq!(error.message(), error.to_string());
-        assert_eq!(error, AffectedRegionUnavailable);
-        assert!(Error::source(&error).is_none());
-        assert_ne!(error.to_string(), "true");
-        assert!(!error.to_string().contains("unproven"));
-        assert!(!error.to_string().contains("evt-"));
+        let region = affected_region_identical_duplicate_collapse(step, events);
+        let expected = match identical_duplicate_region_parts(step, events) {
+            IdenticalDuplicateRegion::Proven(span) => {
+                build_region(span.indices, span.ids, vec![span.ranges])
+            }
+            IdenticalDuplicateRegion::Exception(_) | IdenticalDuplicateRegion::Unproven => {
+                unproven_region()
+            }
+        };
+        assert_eq!(region, expected);
     }
 
     fn moved_after(events: &[EventValue], from: usize, to: usize) -> Vec<EventMapping> {
@@ -2446,11 +2505,7 @@ mod tests_recipes_02 {
         .expect("copy");
         assert_eq!(
             ids(&output),
-            vec![
-                Some("evt-call"),
-                Some("evt-result"),
-                Some("evt-boundary")
-            ]
+            vec![Some("evt-call"), Some("evt-result"), Some("evt-boundary")]
         );
         assert_ne!(output.len().to_string(), pair_message);
     }
@@ -2890,16 +2945,14 @@ mod tests_recipes_02 {
             identical_duplicate_region_parts(&none_step(), &blocked),
             proven_span(vec![1, 2], &["evt-b", "evt-c"], (1, 2))
         );
-        let seam_text = affected_region_identical_duplicate_collapse(&none_step(), &blocked)
-            .expect_err("seam")
-            .to_string();
+        let region = affected_region_identical_duplicate_collapse(&none_step(), &blocked);
+        assert!(!region.unproven());
+        assert_eq!(*region.indices(), std::collections::BTreeSet::from([1, 2]));
         assert_eq!(
-            seam_text,
-            "sesslint.policy.abstention.AffectedRegion is not available"
+            *region.ids(),
+            std::collections::BTreeSet::from(["evt-b".to_owned(), "evt-c".to_owned()])
         );
-        assert!(!seam_text.contains("canonical_json"));
-        assert!(!seam_text.contains("representable"));
-        assert_ne!(seam_text, "true");
+        assert_eq!(region.ranges(), &[(1, 2)]);
 
         let float_id = vec![
             ev(vec![
@@ -2984,82 +3037,36 @@ enum CheckFailure {
 pub fn affected_region_proven_unique_parent_restore(
     step: &RecipeStep,
     events: &[EventValue],
-) -> Result<Infallible, AffectedRegionUnavailable> {
-    Err(refuse_check(proven_unique_parent_restore_check(
-        step, events,
-    )))
+) -> AffectedRegion {
+    region_from_outcome(proven_unique_parent_restore_check(step, events))
 }
 
-/// Run the compaction-projection region checks, then stop.
+/// Declare the affected region for `compaction-projection-reunion`.
 ///
 /// Python: `affected_region_compaction_projection_reunion`. Argument order is
-/// `step`, then `events`. A truthy `correlation_id` param is rendered with
-/// `str`. Falsy values fall through to an in-range int `target_index`.
-/// [`IndexValue::Bool`] is not that index. Calls are `tool_call` or
-/// `tool_use`. Results are `tool_result`. Both cardinalities must be 1.
-/// Exactly one `compaction_boundary` must sit strictly between the pair. Ids
-/// in that closed span keep an empty string. `None` is omitted.
-///
-/// Every return in the pin constructs
-/// `sesslint.policy.abstention.AffectedRegion`. This crate cannot construct
-/// that type and does not invent a region. Each of those returns is
-/// [`AffectedRegionUnavailable`]. Display is [`AFFECTED_REGION_UNAVAILABLE`].
-/// This is not `true`.
-///
-/// # Errors
-///
-/// Always returns [`AffectedRegionUnavailable`] after the checks that apply.
-/// This function does not panic.
+/// `step`, then `events`.
 pub fn affected_region_compaction_projection_reunion(
     step: &RecipeStep,
     events: &[EventValue],
-) -> Result<Infallible, AffectedRegionUnavailable> {
-    Err(refuse_check(compaction_projection_reunion_check(
-        step, events,
-    )))
+) -> AffectedRegion {
+    region_from_outcome(compaction_projection_reunion_check(step, events))
 }
 
-/// Run the duplicate-projection region checks, then stop.
+/// Declare the affected region for `duplicate-projection-removal`.
 ///
 /// Python: `affected_region_duplicate_projection_removal`. Argument order is
-/// `step`, then `events`. Correlation resolution matches
-/// [`affected_region_compaction_projection_reunion`]. At least two
-/// `tool_result` rows must share that id. The kept fingerprint is the first
-/// result. [`IndexValue::Bool`] is not an int, so it does not select a later
-/// row. A selected row whose fingerprint differs is unproven and does not
-/// fall through. A fingerprint error stops that walk. Matching calls and
-/// children of the dropped id are included. Ranges stay empty.
-///
-/// Every return in the pin constructs
-/// `sesslint.policy.abstention.AffectedRegion`. This crate cannot construct
-/// that type and does not invent a region. Each of those returns is
-/// [`AffectedRegionUnavailable`]. Display is [`AFFECTED_REGION_UNAVAILABLE`].
-/// This is not `true`.
-///
-/// # Errors
-///
-/// Always returns [`AffectedRegionUnavailable`] after the checks that apply.
-/// This function does not panic.
+/// `step`, then `events`.
 pub fn affected_region_duplicate_projection_removal(
     step: &RecipeStep,
     events: &[EventValue],
-) -> Result<Infallible, AffectedRegionUnavailable> {
-    Err(refuse_check(duplicate_projection_removal_check(
-        step, events,
-    )))
+) -> AffectedRegion {
+    region_from_outcome(duplicate_projection_removal_check(step, events))
 }
 
-fn refuse_check(outcome: Result<CheckSpan, CheckFailure>) -> AffectedRegionUnavailable {
+fn region_from_outcome(outcome: Result<CheckSpan, CheckFailure>) -> AffectedRegion {
     match outcome {
-        Ok(span) => {
-            let _checked = (span.indices.len(), span.ids.len(), span.ranges.len());
-            AffectedRegionUnavailable
-        }
-        Err(CheckFailure::Exception(error)) => {
-            let _checked = error.message().len();
-            AffectedRegionUnavailable
-        }
-        Err(CheckFailure::Unproven) => AffectedRegionUnavailable,
+        Ok(span) => build_region(span.indices, span.ids, span.ranges),
+        Err(CheckFailure::Exception(_) | CheckFailure::Unproven) => unproven_region(),
     }
 }
 
@@ -3381,21 +3388,16 @@ fn insert_nonempty(ids: &mut BTreeSet<String>, id: Option<&str>) {
 
 #[cfg(test)]
 mod tests_recipes_03 {
-    use std::convert::Infallible;
-    use std::error::Error;
-
+    use checks::abstention::AffectedRegion;
     use model::canonical::SessionEvent;
-    use model::events::{
-        EventError, EventField, EventMapping, EventValue,
-        DETERMINISM_CANONICAL_JSON_BYTES_UNAVAILABLE,
-    };
+    use model::events::{EventError, EventField, EventMapping, EventValue};
 
     use super::{
         affected_region_compaction_projection_reunion,
         affected_region_duplicate_projection_removal, affected_region_proven_unique_parent_restore,
         compaction_projection_reunion_check, duplicate_projection_removal_check,
-        proven_unique_parent_restore_check, AffectedRegionUnavailable, CheckFailure, CheckSpan,
-        IndexValue, ParamMap, RecipeStep, AFFECTED_REGION_UNAVAILABLE,
+        proven_unique_parent_restore_check, region_from_outcome, CheckFailure, CheckSpan,
+        IndexValue, ParamMap, RecipeStep,
     };
 
     fn bare(entries: Vec<(&str, EventField)>) -> EventMapping {
@@ -3492,26 +3494,15 @@ mod tests_recipes_03 {
             .collect()
     }
 
-    fn assert_seam(
+    fn assert_region(
         step: &RecipeStep,
         events: &[EventValue],
-        call: fn(&RecipeStep, &[EventValue]) -> Result<Infallible, AffectedRegionUnavailable>,
+        call: fn(&RecipeStep, &[EventValue]) -> AffectedRegion,
+        check: fn(&RecipeStep, &[EventValue]) -> Result<CheckSpan, CheckFailure>,
     ) {
-        let error = call(step, events).expect_err("AffectedRegion is not available");
-        let text = error.to_string();
-        assert_eq!(
-            text,
-            "sesslint.policy.abstention.AffectedRegion is not available"
-        );
-        assert_eq!(text, AFFECTED_REGION_UNAVAILABLE);
-        assert_eq!(error.message(), text);
-        assert_eq!(error, AffectedRegionUnavailable);
-        assert!(Error::source(&error).is_none());
-        assert_ne!(text, "true");
-        assert!(!text.contains("unproven"));
-        assert!(!text.contains("evt-"));
-        assert!(!text.contains("representable"));
-        assert!(!text.contains(DETERMINISM_CANONICAL_JSON_BYTES_UNAVAILABLE));
+        let region = call(step, events);
+        let outcome = check(step, events);
+        assert_eq!(region, region_from_outcome(outcome));
     }
 
     fn session(id: &str, parent: Option<&str>, kind: &str) -> SessionEvent {
@@ -3536,11 +3527,7 @@ mod tests_recipes_03 {
             proven_unique_parent_restore_check(&none_step(), &[]),
             unproven()
         );
-        assert_seam(
-            &none_step(),
-            &[],
-            affected_region_proven_unique_parent_restore,
-        );
+        assert!(affected_region_proven_unique_parent_restore(&none_step(), &[]).unproven());
         let float_parent = make_step(
             IndexValue::None,
             params_of(vec![("parent_id", EventField::Float(1.5))]),
@@ -3605,16 +3592,8 @@ mod tests_recipes_03 {
             proven_unique_parent_restore_check(&target_step(1), &[note("evt-child", None)]),
             unproven()
         );
-        assert_seam(
-            &bool_target,
-            &events,
-            affected_region_proven_unique_parent_restore,
-        );
-        assert_seam(
-            &text_index,
-            &events,
-            affected_region_proven_unique_parent_restore,
-        );
+        assert!(affected_region_proven_unique_parent_restore(&bool_target, &events).unproven());
+        assert!(affected_region_proven_unique_parent_restore(&text_index, &events).unproven());
         assert_eq!(before, snapshot(&events));
     }
 
@@ -3675,16 +3654,14 @@ mod tests_recipes_03 {
             proven_unique_parent_restore_check(&high, &events),
             unproven()
         );
-        assert_seam(
+        assert_region(
             &from_at,
             &events,
             affected_region_proven_unique_parent_restore,
+            proven_unique_parent_restore_check,
         );
-        assert_seam(
-            &true_hides,
-            &events,
-            affected_region_proven_unique_parent_restore,
-        );
+        assert!(!affected_region_proven_unique_parent_restore(&from_at, &events).unproven());
+        assert!(affected_region_proven_unique_parent_restore(&true_hides, &events).unproven());
     }
 
     #[test]
@@ -3815,15 +3792,17 @@ mod tests_recipes_03 {
             proven_unique_parent_restore_check(&ignored_prefix, &pair),
             proven(&[0, 1], &["evt-child", "evt-parent"], &[])
         );
-        assert_seam(
+        assert_region(
             &target_step(1),
             &pair,
             affected_region_proven_unique_parent_restore,
+            proven_unique_parent_restore_check,
         );
-        assert_seam(
+        assert_region(
             &param_parent,
             &overridden,
             affected_region_proven_unique_parent_restore,
+            proven_unique_parent_restore_check,
         );
         assert_eq!(before, snapshot(&pair));
 
@@ -3837,10 +3816,11 @@ mod tests_recipes_03 {
             proven_unique_parent_restore_check(&target_step(1), &sessions),
             proven(&[0, 1], &["evt-child", "evt-parent"], &[])
         );
-        assert_seam(
+        assert_region(
             &target_step(1),
             &sessions,
             affected_region_proven_unique_parent_restore,
+            proven_unique_parent_restore_check,
         );
     }
 
@@ -3886,21 +3866,9 @@ mod tests_recipes_03 {
             proven_unique_parent_restore_check(&empty_list, &pair),
             proven(&[0, 1], &["evt-child", "evt-parent"], &[])
         );
-        assert_seam(
-            &float_param,
-            &pair,
-            affected_region_proven_unique_parent_restore,
-        );
-        assert_seam(
-            &list_param,
-            &pair,
-            affected_region_proven_unique_parent_restore,
-        );
-        assert_seam(
-            &target_step(2),
-            &events,
-            affected_region_proven_unique_parent_restore,
-        );
+        assert!(affected_region_proven_unique_parent_restore(&float_param, &pair).unproven());
+        assert!(affected_region_proven_unique_parent_restore(&list_param, &pair).unproven());
+        assert!(affected_region_proven_unique_parent_restore(&target_step(2), &events).unproven());
     }
 
     fn reunion() -> Vec<EventValue> {
@@ -3987,15 +3955,12 @@ mod tests_recipes_03 {
                 &[(0, 2)]
             )
         );
-        assert_seam(
-            &bool_target,
-            &events,
-            affected_region_compaction_projection_reunion,
-        );
-        assert_seam(
+        assert!(affected_region_compaction_projection_reunion(&bool_target, &events).unproven());
+        assert_region(
             &falsy,
             &events,
             affected_region_compaction_projection_reunion,
+            compaction_projection_reunion_check,
         );
         assert_eq!(before, snapshot(&events));
     }
@@ -4081,16 +4046,13 @@ mod tests_recipes_03 {
             compaction_projection_reunion_check(&step, &two_calls),
             unproven()
         );
-        assert_seam(
+        assert_region(
             &step,
             &events,
             affected_region_compaction_projection_reunion,
+            compaction_projection_reunion_check,
         );
-        assert_seam(
-            &step,
-            &adjacent,
-            affected_region_compaction_projection_reunion,
-        );
+        assert!(affected_region_compaction_projection_reunion(&step, &adjacent).unproven());
     }
 
     #[test]
@@ -4135,15 +4097,12 @@ mod tests_recipes_03 {
             compaction_projection_reunion_check(&float_param, &reunion()),
             stopped(EventError::PythonFloatStr)
         );
-        assert_seam(
-            &float_param,
-            &reunion(),
-            affected_region_compaction_projection_reunion,
-        );
-        assert_seam(
+        assert!(affected_region_compaction_projection_reunion(&float_param, &reunion()).unproven());
+        assert_region(
             &step,
             &float_between,
             affected_region_compaction_projection_reunion,
+            compaction_projection_reunion_check,
         );
 
         let mut call = session("evt-call", None, "tool_call");
@@ -4164,10 +4123,11 @@ mod tests_recipes_03 {
                 &[(0, 2)]
             )
         );
-        assert_seam(
+        assert_region(
             &step,
             &sessions,
             affected_region_compaction_projection_reunion,
+            compaction_projection_reunion_check,
         );
     }
 
@@ -4253,19 +4213,20 @@ mod tests_recipes_03 {
             duplicate_projection_removal_check(&corr_step("corr-synthetic"), &differ),
             unproven()
         );
-        assert_seam(
+        assert_region(
             &corr_step("corr-synthetic"),
             &events,
             affected_region_duplicate_projection_removal,
+            duplicate_projection_removal_check,
         );
-        assert_seam(
+        assert!(affected_region_duplicate_projection_removal(
             &make_step(
                 IndexValue::Int(1),
                 params_of(vec![("correlation_id", text("corr-synthetic"))]),
             ),
             &events,
-            affected_region_duplicate_projection_removal,
-        );
+        )
+        .unproven());
         assert_eq!(before, snapshot(&events));
     }
 
@@ -4379,16 +4340,23 @@ mod tests_recipes_03 {
             duplicate_projection_removal_check(&step, &float_kind),
             stopped(EventError::PythonFloatStr)
         );
-        assert_seam(&step, &events, affected_region_duplicate_projection_removal);
-        assert_seam(
+        assert_region(
+            &step,
+            &events,
+            affected_region_duplicate_projection_removal,
+            duplicate_projection_removal_check,
+        );
+        assert_region(
             &step,
             &blocked,
             affected_region_duplicate_projection_removal,
+            duplicate_projection_removal_check,
         );
-        assert_seam(
+        assert_region(
             &aimed,
             &blocked,
             affected_region_duplicate_projection_removal,
+            duplicate_projection_removal_check,
         );
 
         let mut call = session("evt-call", None, "tool_call");
@@ -4408,10 +4376,11 @@ mod tests_recipes_03 {
             duplicate_projection_removal_check(&step, &sessions),
             proven(&[0, 1, 2], &["evt-call", "evt-drop", "evt-keep"], &[])
         );
-        assert_seam(
+        assert_region(
             &step,
             &sessions,
             affected_region_duplicate_projection_removal,
+            duplicate_projection_removal_check,
         );
     }
 }
@@ -4578,11 +4547,15 @@ pub fn apply_identical_duplicate_drop(
 ///
 /// Always returns [`AffectedRegionUnavailable`] after the checks that apply.
 /// This function does not panic.
+/// Declare the affected region for `identical-duplicate-drop`.
+///
+/// Python: `affected_region_identical_duplicate_drop`. Argument order is
+/// `step`, then `events`.
 pub fn affected_region_identical_duplicate_drop(
     step: &RecipeStep,
     events: &[EventValue],
-) -> Result<Infallible, AffectedRegionUnavailable> {
-    Err(refuse_check(identical_duplicate_drop_check(step, events)))
+) -> AffectedRegion {
+    region_from_outcome(identical_duplicate_drop_check(step, events))
 }
 
 /// Renumber `seq` to `0..n-1` without reordering events.
@@ -4609,27 +4582,12 @@ pub fn apply_seq_renumber(
     Ok(out)
 }
 
-/// Run the seq-renumber check, then stop.
+/// Declare the affected region for `seq-renumber`.
 ///
-/// Python: `affected_region_seq_renumber`. `step` and `events` are discarded.
-/// The pin returns an empty `AffectedRegion`, including when an event id
-/// cannot be read. Nothing in the events is inspected.
-///
-/// Every return in the pin constructs
-/// `sesslint.policy.abstention.AffectedRegion`. This crate cannot construct
-/// that type and does not invent a region. The return is
-/// [`AffectedRegionUnavailable`]. Display is [`AFFECTED_REGION_UNAVAILABLE`].
-/// This is not `true`.
-///
-/// # Errors
-///
-/// Always returns [`AffectedRegionUnavailable`] after the check. This function
-/// does not panic.
-pub fn affected_region_seq_renumber(
-    step: &RecipeStep,
-    events: &[EventValue],
-) -> Result<Infallible, AffectedRegionUnavailable> {
-    Err(refuse_check(seq_renumber_check(step, events)))
+/// Python: `affected_region_seq_renumber`. `step` and `events` are ignored and
+/// an empty proven [`AffectedRegion`] is returned.
+pub fn affected_region_seq_renumber(step: &RecipeStep, events: &[EventValue]) -> AffectedRegion {
+    region_from_outcome(seq_renumber_check(step, events))
 }
 
 pub fn recipe_terminal_suffix_discard() -> Result<Recipe, RegistryError> {
@@ -5049,11 +5007,9 @@ fn seq_renumber_check(step: &RecipeStep, events: &[EventValue]) -> Result<CheckS
 #[cfg(test)]
 mod tests_recipes_04 {
     use std::collections::BTreeSet;
-    use std::error::Error;
 
-    use model::canonical::{
-        SessionEvent,
-    };
+    use checks::abstention::AffectedRegion;
+    use model::canonical::SessionEvent;
     use model::codes::{SL003, SL004, SL005, SL104, SL108};
     use model::events::{
         EventError, EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE,
@@ -5067,9 +5023,9 @@ mod tests_recipes_04 {
         affected_region_seq_renumber, apply_compaction_projection_reunion,
         apply_duplicate_projection_removal, apply_identical_duplicate_collapse,
         apply_identical_duplicate_drop, apply_proven_unique_parent_restore, apply_seq_renumber,
-        apply_terminal_suffix_discard, identical_duplicate_drop_check, seq_renumber_check,
-        AffectedRegionUnavailable, CheckFailure, CheckSpan, ConservativeError, IndexValue,
-        ParamMap, RecipeStep, AFFECTED_REGION_UNAVAILABLE, ALL, CONSERVATIVE_RECIPES, RECIPES,
+        apply_terminal_suffix_discard, identical_duplicate_drop_check, region_from_outcome,
+        seq_renumber_check, CheckFailure, CheckSpan, ConservativeError, IndexValue, ParamMap,
+        RecipeStep, ALL, CONSERVATIVE_RECIPES, RECIPES,
     };
     use crate::registry::CallableId;
 
@@ -5169,22 +5125,11 @@ mod tests_recipes_04 {
         Err(CheckFailure::Unproven)
     }
 
-    fn assert_seam(error: &AffectedRegionUnavailable) {
-        let text = error.to_string();
-        assert_eq!(
-            text,
-            "sesslint.policy.abstention.AffectedRegion is not available"
-        );
-        assert_eq!(text, AFFECTED_REGION_UNAVAILABLE);
-        assert_eq!(error.message(), text);
-        assert_eq!(*error, AffectedRegionUnavailable);
-        assert!(Error::source(error).is_none());
-        assert_ne!(text, "true");
-        assert!(!text.contains("true"));
-        assert!(!text.contains("unproven"));
-        assert!(!text.contains("evt-"));
-        assert!(!text.contains("representable"));
-        assert!(!text.contains("float"));
+    fn assert_unproven(region: &AffectedRegion) {
+        assert!(region.unproven());
+        assert!(region.indices().is_empty());
+        assert!(region.ids().is_empty());
+        assert!(region.ranges().is_empty());
     }
 
     fn assert_precondition(events: &[EventValue], step: &RecipeStep, expected: &str) {
@@ -5490,8 +5435,12 @@ mod tests_recipes_04 {
             identical_duplicate_drop_check(&step, &events),
             proven(&[0, 2], &["evt-keep"], &[(0, 2)])
         );
-        let error = affected_region_identical_duplicate_drop(&step, &events).expect_err("seam");
-        assert_seam(&error);
+        let region = affected_region_identical_duplicate_drop(&step, &events);
+        assert!(!region.unproven());
+        assert_eq!(
+            region,
+            region_from_outcome(identical_duplicate_drop_check(&step, &events))
+        );
         assert_eq!(snapshot(&events), before);
 
         let wrong_variant = make_step(
@@ -5505,8 +5454,9 @@ mod tests_recipes_04 {
             identical_duplicate_drop_check(&wrong_variant, &events),
             proven(&[0, 2], &["evt-keep"], &[(0, 2)])
         );
-        assert_seam(
-            &affected_region_identical_duplicate_drop(&wrong_variant, &events).expect_err("seam"),
+        assert_eq!(
+            affected_region_identical_duplicate_drop(&wrong_variant, &events),
+            region_from_outcome(identical_duplicate_drop_check(&wrong_variant, &events))
         );
         assert_eq!(
             identical_duplicate_drop_check(
@@ -5546,13 +5496,10 @@ mod tests_recipes_04 {
             identical_duplicate_drop_check(&drop_step(IndexValue::None, ints(&[0, 9])), &events),
             unproven()
         );
-        assert_seam(
-            &affected_region_identical_duplicate_drop(
-                &drop_step(IndexValue::None, ints(&[0, 9])),
-                &events,
-            )
-            .expect_err("bounds seam"),
-        );
+        assert_unproven(&affected_region_identical_duplicate_drop(
+            &drop_step(IndexValue::None, ints(&[0, 9])),
+            &events,
+        ));
     }
 
     #[test]
@@ -5605,9 +5552,10 @@ mod tests_recipes_04 {
             identical_duplicate_drop_check(&aimed, &events),
             Err(CheckFailure::Exception(EventError::PythonFloatStr))
         );
-        assert_seam(&affected_region_identical_duplicate_drop(&aimed, &events).expect_err("seam"));
-        assert_seam(
-            &affected_region_identical_duplicate_drop(&bool_indexes, &events).expect_err("seam"),
+        assert_unproven(&affected_region_identical_duplicate_drop(&aimed, &events));
+        assert_eq!(
+            affected_region_identical_duplicate_drop(&bool_indexes, &events),
+            region_from_outcome(identical_duplicate_drop_check(&bool_indexes, &events))
         );
 
         let same = vec![
@@ -5669,8 +5617,9 @@ mod tests_recipes_04 {
                 &[(0, 2)]
             )
         );
-        assert_seam(
-            &affected_region_identical_duplicate_drop(&session_step, &sessions).expect_err("seam"),
+        assert_eq!(
+            affected_region_identical_duplicate_drop(&session_step, &sessions),
+            region_from_outcome(identical_duplicate_drop_check(&session_step, &sessions))
         );
         assert_precondition(
             &sessions,
@@ -5758,9 +5707,9 @@ mod tests_recipes_04 {
                 &events
             )
         );
-        let error = affected_region_seq_renumber(&step, &events).expect_err("seam");
-        assert_seam(&error);
-        assert_ne!(error.to_string(), "true");
+        let region = affected_region_seq_renumber(&step, &events);
+        assert_eq!(region, AffectedRegion::default());
+        assert!(!region.unproven());
         assert_eq!(snapshot(&events), before);
     }
 
@@ -5954,6 +5903,7 @@ mod tests_recipes_04 {
     fn register_defined_recipes() {
         use crate::registry::{clear_registry, get_recipe, list_recipes, register_recipe};
 
+        let _lock = crate::registry::test_registry_lock();
         clear_registry();
         super::register_all().expect("register");
         let names: Vec<String> = list_recipes()

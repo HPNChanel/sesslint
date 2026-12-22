@@ -3,9 +3,9 @@
   "module": "sesslint.repair.recipes_sl002",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipes_sl002_py_sha256": "535f3226281b68d39c62508d88afe3d85b9231c19f247246a0a939542f7e82a8",
-  "recipes_sl002_rs_sha256": "9709940eaad4b323f675968b6f7f567793f1bcf88b3de0e86cf8d0628e45387b",
+  "recipes_sl002_rs_sha256": "d25ce3b9d503e7961dc49dc2d83564af778f2809c273bc13c571cfd924690d16",
   "known_parity_gaps": [
-    "GAP-recipes-sl002-affected-region: Python affected_region_torn_terminal_record_discard returns sesslint.policy.abstention.AffectedRegion. Rust returns AffectedRegionUnavailable; parity asserts Rust Display only."
+    "GAP-recipes-sl002-float-id: model::events::event_id rejects float event ids with PythonFloatStr; affected_region_torn_terminal_record_discard fails closed with unproven=True on float ids."
   ],
   "vectors": [
     {
@@ -787,8 +787,7 @@
         }
       },
       "expected": {
-        "mode": "gap",
-        "gap_id": "GAP-recipes-sl002-affected-region",
+        "mode": "comparable",
         "region": {
           "unproven": true,
           "indices": [],
@@ -856,8 +855,7 @@
         }
       },
       "expected": {
-        "mode": "gap",
-        "gap_id": "GAP-recipes-sl002-affected-region",
+        "mode": "comparable",
         "region": {
           "unproven": false,
           "indices": [
@@ -905,8 +903,7 @@
         }
       },
       "expected": {
-        "mode": "gap",
-        "gap_id": "GAP-recipes-sl002-affected-region",
+        "mode": "comparable",
         "region": {
           "unproven": true,
           "indices": [],
@@ -963,8 +960,7 @@
         }
       },
       "expected": {
-        "mode": "gap",
-        "gap_id": "GAP-recipes-sl002-affected-region",
+        "mode": "comparable",
         "region": {
           "unproven": true,
           "indices": [],
@@ -1001,7 +997,7 @@
       },
       "expected": {
         "mode": "gap",
-        "gap_id": "GAP-recipes-sl002-affected-region",
+        "gap_id": "GAP-recipes-sl002-float-id",
         "region": {
           "unproven": false,
           "indices": [
@@ -1084,8 +1080,7 @@
         }
       },
       "expected": {
-        "mode": "gap",
-        "gap_id": "GAP-recipes-sl002-affected-region",
+        "mode": "comparable",
         "region": {
           "unproven": false,
           "indices": [
@@ -1128,8 +1123,7 @@
         }
       },
       "expected": {
-        "mode": "gap",
-        "gap_id": "GAP-recipes-sl002-affected-region",
+        "mode": "comparable",
         "region": {
           "unproven": false,
           "indices": [

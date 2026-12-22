@@ -1,19 +1,21 @@
 //! Parity for `sesslint.repair.planner` against pinned Python vectors.
 
+use model::codes::{Repairability, Severity};
+use model::events::{EventField, EventMapping};
+use model::finding::{Finding, FindingInput, PyValue, SourceRef, SCHEMA_VERSION};
 use repair::planner::{
-    compute_events_source_hash, get_plan_schema_path, load_plan_schema, plan, PlanError, PlanKey,
-    PlanPolicy, PlanProfile, PlanSchemaError, PlanStep, PlanValue, RepairPlan, ALL,
-    ALLOWED_LOSS_CLASSES, EMPTY_EVENTS_HASH, EVENT_DROP_RECIPES, MAX_STEPS, NON_EVENT_LOSS_CLASSES,
-    PLAN_VERSION, RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE, SCHEMA_PATH_UNAVAILABLE,
+    compute_events_source_hash, get_plan_schema_path, load_plan_schema, plan, PlanKey, PlanPolicy,
+    PlanProfile, PlanStep, PlanValue, RepairPlan, SourceHashEvent, ALL, ALLOWED_LOSS_CLASSES,
+    EMPTY_EVENTS_HASH, EVENT_DROP_RECIPES, MAX_STEPS, NON_EVENT_LOSS_CLASSES, PLAN_VERSION,
     SYNTHETIC_STEP_FP,
 };
 use std::fmt;
 use std::path::PathBuf;
 
 const VECTORS_REL: &str = "../../parity/vectors/repair.planner/vectors.json";
-const EXPECTED_VECTOR_COUNT: usize = 17;
+const EXPECTED_VECTOR_COUNT: usize = 19;
 const EXPECTED_VECTORS_SHA256: &str =
-    "2901da906b2536df62ddda8792c6b5dbdb4ef525be7a21045dcfcb16d5e989a1";
+    "80edb4026095ba7cbd688f1b247e0593092c24fb888f00d76d0473bc20cd0bad";
 
 #[derive(Debug, Clone)]
 struct VectorCase {
@@ -34,12 +36,9 @@ fn planner_module_parity_vectors() {
     let normalized = raw.replace("\r\n", "\n");
     let digest = sha256_hex(normalized.as_bytes());
     assert!(
-        normalized.contains("GAP-planner-register-all"),
-        "vectors must record the register_all gap"
-    );
-    assert!(
-        normalized.contains("GAP-planner-schema-path"),
-        "vectors must record the schema path gap"
+        !normalized.contains("GAP-planner-register-all")
+            && !normalized.contains("GAP-planner-schema-path"),
+        "closed planner gaps must not remain in vectors"
     );
     assert_eq!(
         digest, EXPECTED_VECTORS_SHA256,
@@ -247,25 +246,218 @@ fn assert_repair_plan_from_dict(case: &VectorCase) {
     assert_eq!(err.to_string(), want, "{}", case.id);
 }
 
+fn json_to_py_value(value: &JsonValue) -> PyValue {
+    match value {
+        JsonValue::Null => PyValue::None,
+        JsonValue::Bool(flag) => PyValue::bool_value(*flag),
+        JsonValue::Number(raw) => {
+            if raw.contains('.') {
+                panic!("float evidence not supported in PyValue: {raw}")
+            } else {
+                PyValue::int(raw.parse::<i64>().expect("i64"))
+            }
+        }
+        JsonValue::Str(text) => PyValue::string(text),
+        JsonValue::Array(items) => PyValue::list(items.iter().map(json_to_py_value).collect()),
+        JsonValue::Object(entries) => PyValue::map(
+            entries
+                .iter()
+                .map(|(k, v)| (PyValue::string(k), json_to_py_value(v)))
+                .collect(),
+        ),
+    }
+}
+
+fn json_to_event_field(value: &JsonValue) -> EventField {
+    match value {
+        JsonValue::Null => EventField::Null,
+        JsonValue::Bool(flag) => EventField::Bool(*flag),
+        JsonValue::Number(raw) => {
+            if raw.contains('.') {
+                EventField::Float(raw.parse::<f64>().expect("float"))
+            } else {
+                EventField::Int(raw.parse::<i64>().expect("i64"))
+            }
+        }
+        JsonValue::Str(text) => EventField::Str(text.clone()),
+        JsonValue::Array(items) => {
+            EventField::List(items.iter().map(json_to_event_field).collect())
+        }
+        JsonValue::Object(entries) => EventField::Mapping(EventMapping::new(
+            entries
+                .iter()
+                .map(|(k, v)| (k.clone(), json_to_event_field(v)))
+                .collect(),
+        )),
+    }
+}
+
+fn findings_from_construct(construct: &[(String, JsonValue)]) -> Vec<Finding> {
+    let Ok(items) = array_field(construct, "findings") else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .map(|node| {
+            let obj = match node {
+                JsonValue::Object(entries) => entries,
+                _ => panic!("finding must be object"),
+            };
+            let code = string_field(obj, "code").expect("code");
+            let fp = string_field(obj, "fingerprint").expect("fingerprint");
+            let rec_id = optional_string_field(obj, "record_id");
+            let rep = match optional_string_field(obj, "repairability").as_deref() {
+                Some("DETERMINISTIC") => Repairability::Deterministic,
+                Some("LOSSY_EXPLICIT") => Repairability::LossyExplicit,
+                Some("UNSUPPORTED") => Repairability::Unsupported,
+                _ => Repairability::Manual,
+            };
+            let evidence = match json_field(obj, "evidence") {
+                Ok(val) => json_to_py_value(val),
+                Err(_) => PyValue::None,
+            };
+            let source =
+                SourceRef::try_new("<canonical>", None, rec_id.as_deref()).expect("source");
+            Finding::try_new(FindingInput {
+                code: PyValue::string(code),
+                severity: PyValue::severity(Severity::Error),
+                repairability: PyValue::repairability(rep),
+                message: PyValue::string("synthetic target marker"),
+                source: PyValue::source(source),
+                related_ids: PyValue::tuple(Vec::new()),
+                fingerprint: PyValue::string(fp),
+                schema_version: PyValue::string(SCHEMA_VERSION),
+                message_template: PyValue::None,
+                evidence,
+            })
+            .expect("finding")
+        })
+        .collect()
+}
+
+fn events_from_construct(construct: &[(String, JsonValue)]) -> Vec<SourceHashEvent> {
+    let Ok(items) = array_field(construct, "events") else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .map(|node| match node {
+            JsonValue::Object(entries) => SourceHashEvent::Mapping(EventMapping::new(
+                entries
+                    .iter()
+                    .map(|(k, v)| (k.clone(), json_to_event_field(v)))
+                    .collect(),
+            )),
+            _ => panic!("event must be object"),
+        })
+        .collect()
+}
+
 fn assert_plan_call(case: &VectorCase) {
-    if optional_string_field(&case.construct, "gap").as_deref() == Some("register_all") {
+    if bool_field(&case.construct, "expect_ok").unwrap_or(false) {
         let profile = optional_string_field(&case.construct, "profile")
             .unwrap_or_else(|| "neutral".to_owned());
-        let policy = PlanPolicy::str_value("conservative");
-        let err = plan(
-            &[],
-            &[],
+        let policy = optional_string_field(&case.construct, "policy")
+            .unwrap_or_else(|| "conservative".to_owned());
+        let findings = findings_from_construct(&case.construct);
+        let events = events_from_construct(&case.construct);
+        let got = plan(
+            &findings,
+            &events,
             &PlanProfile::str_value(&profile),
             None,
-            &policy,
+            &PlanPolicy::str_value(&policy),
             false,
             None,
         )
-        .expect_err(&case.id);
-        assert_eq!(err, PlanError::RegisterAll, "{}", case.id);
+        .unwrap_or_else(|err| panic!("{}: {err}", case.id));
         assert_eq!(
-            err.to_string(),
-            RECIPES_CONSERVATIVE_REGISTER_ALL_UNAVAILABLE,
+            string_field(&case.expected, "mode").expect("mode"),
+            "repair_plan",
+            "{}",
+            case.id
+        );
+        assert_eq!(
+            got.version(),
+            string_field(&case.expected, "version").expect("version"),
+            "{}",
+            case.id
+        );
+        assert_eq!(
+            got.source_hash(),
+            string_field(&case.expected, "source_hash").expect("source_hash"),
+            "{}",
+            case.id
+        );
+        assert_eq!(
+            got.profile(),
+            string_field(&case.expected, "profile").expect("profile"),
+            "{}",
+            case.id
+        );
+        assert_eq!(
+            got.fingerprint(),
+            string_field(&case.expected, "fingerprint").expect("fingerprint"),
+            "{}",
+            case.id
+        );
+        assert_eq!(
+            got.steps().len() as i64,
+            i64_field(&case.expected, "step_count").expect("step_count"),
+            "{}",
+            case.id
+        );
+        let want_steps = array_field(&case.expected, "steps").expect("steps");
+        for (actual, want_node) in got.steps().iter().zip(want_steps.iter()) {
+            let JsonValue::Object(want) = want_node else {
+                panic!("step want object");
+            };
+            assert_eq!(
+                actual.recipe(),
+                string_field(want, "recipe").expect("recipe"),
+                "{}",
+                case.id
+            );
+            assert_eq!(
+                actual.target_finding_fp(),
+                string_field(want, "target_finding_fp").expect("fp"),
+                "{}",
+                case.id
+            );
+        }
+        assert_eq!(
+            got.blocked().len() as i64,
+            i64_field(&case.expected, "blocked_count").expect("blocked_count"),
+            "{}",
+            case.id
+        );
+        let want_blocked = array_field(&case.expected, "blocked").expect("blocked");
+        for (actual, want_node) in got.blocked().iter().zip(want_blocked.iter()) {
+            let JsonValue::Object(want) = want_node else {
+                panic!("blocked want object");
+            };
+            assert_eq!(
+                actual.finding_fp(),
+                string_field(want, "finding_fp").expect("fp"),
+                "{}",
+                case.id
+            );
+            assert_eq!(
+                actual.code(),
+                string_field(want, "code").expect("code"),
+                "{}",
+                case.id
+            );
+            assert_eq!(
+                actual.reason(),
+                string_field(want, "reason").expect("reason"),
+                "{}",
+                case.id
+            );
+        }
+        assert_eq!(
+            got.total_lost(),
+            i128::from(i64_field(&case.expected, "total_lost").expect("total_lost")),
             "{}",
             case.id
         );
@@ -278,26 +470,54 @@ fn assert_plan_call(case: &VectorCase) {
     assert_eq!(err.to_string(), want, "{}", case.id);
 }
 
+fn plan_map_get<'a>(value: &'a PlanValue, key: &str) -> Option<&'a PlanValue> {
+    let PlanValue::Map(entries) = value else {
+        return None;
+    };
+    entries
+        .iter()
+        .find(|(k, _)| matches!(k, PlanKey::Str(name) if name == key))
+        .map(|(_, v)| v)
+}
+
 fn assert_schema_path_gap(case: &VectorCase) {
-    let _pin_is_file = bool_field(&case.expected, "is_file").expect("is_file");
-    let _pin_suffix = string_field(&case.expected, "suffix").expect("suffix");
-    let err = get_plan_schema_path();
-    assert_eq!(err, PlanSchemaError, "{}", case.id);
-    assert_eq!(err.to_string(), SCHEMA_PATH_UNAVAILABLE, "{}", case.id);
-    assert!(
-        !err.to_string().contains("sesslint.plan.v1.json"),
+    let want_is_file = bool_field(&case.expected, "is_file").expect("is_file");
+    let want_suffix = string_field(&case.expected, "suffix").expect("suffix");
+    let path = get_plan_schema_path();
+    assert_eq!(path.is_file(), want_is_file, "{}", case.id);
+    assert_eq!(
+        path.file_name().and_then(|s| s.to_str()),
+        Some(want_suffix.as_str()),
         "{}",
         case.id
     );
 }
 
 fn assert_schema_load_gap(case: &VectorCase) {
-    let _pin_key = string_field(&case.expected, "schema_key").expect("schema_key");
-    let _pin_id = string_field(&case.expected, "schema_id").expect("schema_id");
-    let _pin_version = string_field(&case.expected, "version_const").expect("version_const");
-    let err = load_plan_schema();
-    assert_eq!(err, PlanSchemaError, "{}", case.id);
-    assert_eq!(err.to_string(), SCHEMA_PATH_UNAVAILABLE, "{}", case.id);
+    let want_key = string_field(&case.expected, "schema_key").expect("schema_key");
+    let want_id = string_field(&case.expected, "schema_id").expect("schema_id");
+    let want_version = string_field(&case.expected, "version_const").expect("version_const");
+    let schema = load_plan_schema().unwrap_or_else(|err| panic!("{}: {err}", case.id));
+    assert_eq!(
+        plan_map_get(&schema, "$schema"),
+        Some(&PlanValue::str_value(want_key)),
+        "{}",
+        case.id
+    );
+    assert_eq!(
+        plan_map_get(&schema, "$id"),
+        Some(&PlanValue::str_value(want_id)),
+        "{}",
+        case.id
+    );
+    let props = plan_map_get(&schema, "properties").expect("properties");
+    let ver = plan_map_get(props, "version").expect("version");
+    assert_eq!(
+        plan_map_get(ver, "const"),
+        Some(&PlanValue::str_value(want_version)),
+        "{}",
+        case.id
+    );
 }
 
 fn plan_policy_from_json(value: &JsonValue) -> PlanPolicy {

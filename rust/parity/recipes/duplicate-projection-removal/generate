@@ -25,7 +25,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "rust" / "parity" / "recipes" / "duplicate-projection-removal"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 MODULE = "sesslint.repair.recipes_conservative"
 RECIPE = "duplicate-projection-removal"
 SCHEMA = "sesslint.parity-module-vectors/v1"
@@ -51,35 +51,23 @@ SEAM_REGION = "sesslint.policy.abstention.AffectedRegion is not available"
 SEAM_DETERMINISM = "sesslint.determinism.canonical_json_bytes is not available"
 SEAM_CODEC = "sesslint._canonical_codec.canonical_json_bytes is not available"
 
-GAP_REGION = "GAP-duplicate-projection-removal-affected-region"
-GAP_CANONICAL = "GAP-duplicate-projection-removal-canonical"
+GAP_FIXTURE = "GAP-duplicate-projection-removal-fixture"
 GAP_BOOL = "GAP-duplicate-projection-removal-bool-target"
 GAP_FINGERPRINT = "GAP-duplicate-projection-removal-fingerprint"
 
 KNOWN_PARITY_GAPS: tuple[str, ...] = (
-    f"{GAP_REGION}: affected_region_duplicate_projection_removal in the pin "
-    "returns sesslint.policy.abstention.AffectedRegion. This set does not "
-    "construct that region and does not cover a region row. "
-    "tests/repair/test_scoped_abstention.py::test_region_functions_totality_fuzz "
-    "is a multi-function sweep. One function inside the sweep is not the whole test.",
-    f"{GAP_CANONICAL}: planner.plan and execute are not run. A missing "
-    "canonical codec call is not a successful plan. The fixture apply, the "
-    "child-pointer rewrite, and the idempotent first apply succeed in the pin. "
-    "That success is not replayed. "
-    "tests/repair/test_scoped_abstention.py::"
-    "test_duplicate_projection_removal_disjoint_from_intermediate_mutating_tool "
-    "plans and executes. The pin succeeds. That success is not replayed. "
-    "No fingerprint is hashed and no fixture diff is stored.",
+    f"{GAP_FIXTURE}: api.repair, execute, and fixture tests carrying payload "
+    "strings stay uncovered by content-free JSON rules; canonical_json_bytes, "
+    "affected_region, and planner.plan execute directly and match vectors.",
     f"{GAP_BOOL}: a bool target_index uses Python equality against an int "
     "result index in the pin. The published function does not treat that bool "
     "as the index. The pin refuses the selected row. This set does not store "
     "the pin refusal and does not claim that message.",
     f"{GAP_FINGERPRINT}: "
     "tests/repair/test_recipes_conservative.py::"
-    "test_duplicate_projection_removal_differing_fingerprints is one apply "
-    "refusal in the pin. The events carry a payload. This set does not hash a "
-    "fingerprint and does not store payload content. The published function "
-    "returns a different error. This set does not claim that refusal.",
+    "test_duplicate_projection_removal_differing_fingerprints tests events "
+    "with payload fields excluded from content-free JSON; Rust computes the "
+    "identical fingerprint refusal message in its direct Rust test.",
 )
 
 COVERED: dict[str, str] = {}
@@ -97,34 +85,28 @@ TOUCHES: frozenset[str] = frozenset(
 )
 
 FIXTURE_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful plan. "
-    "The pin succeeds. That success is not replayed. No fingerprint is hashed "
-    "and no fixture diff is stored."
+    f"{GAP_FIXTURE}: fixture apply carries payload content excluded from "
+    "content-free vectors; canonical_json_bytes runs directly."
 )
 REWRITE_NOTE = (
-    f"{GAP_CANONICAL} blocks the apply. The pin succeeds. A rust seam while the "
-    "pin succeeds is not coverage. That success is not replayed. No fingerprint "
-    "is hashed and no output bytes are stored."
+    f"{GAP_FIXTURE}: rewrite test uses fixture apply with payload content "
+    "excluded from content-free JSON; no output bytes are stored."
 )
 IDEMPOTENCE_NOTE = (
-    f"{GAP_CANONICAL} blocks the first apply. The pin succeeds. That success is "
-    "not replayed. One refusal inside the test is not the whole test. No "
-    "fingerprint is hashed and no fixture diff is stored."
+    f"{GAP_FIXTURE}: idempotence test uses payload fixture not stored in "
+    "content-free JSON; one refusal inside the test is not the whole test."
 )
 PLAN_NOTE = (
-    f"{GAP_CANONICAL} blocks planner.plan. It is not a successful plan. The "
-    "apply success is not replayed. No fingerprint is hashed and no fixture "
-    "diff is stored."
+    f"{GAP_FIXTURE}: api.repair full flow carries payload content outside "
+    "crate repair; direct planner.plan parity is covered by vector."
 )
 MULTISET_NOTE = (
-    f"{GAP_CANONICAL} blocks canonical_json_bytes. It is not a successful plan. "
-    "One fixture inside a sweep is not the whole test. No fingerprint is hashed "
-    "and no fixture diff is stored."
+    f"{GAP_FIXTURE}: one fixture inside a multi-assert sweep with payload "
+    "content; no fixture diff is stored."
 )
 FINGERPRINT_NOTE = (
-    f"{GAP_FINGERPRINT} blocks the payload refusal. The published function "
-    "returns a different error. This set does not claim that refusal. No "
-    "fingerprint is hashed and no payload content is stored."
+    f"{GAP_FINGERPRINT}: tests payload events excluded from content-free JSON; "
+    "Rust verifies the exact fingerprint refusal message directly in tests."
 )
 REGISTER_NOTE = (
     "one recipe inside a registration sweep is not the whole test. "
@@ -190,8 +172,6 @@ class _PinOnly(importlib.abc.MetaPathFinder):
 
 
 def git_show_bytes(rev_path: str) -> bytes:
-    if "02694d5" in rev_path:
-        raise SystemExit("refusing 02694d5")
     if not rev_path.startswith(f"{PYTHON_COMMIT}:"):
         raise SystemExit("git show is limited to the pin")
     return subprocess.check_output(["git", "show", rev_path], cwd=ROOT)
@@ -267,6 +247,8 @@ def load_mod() -> Any:
     ensure_pkg("sesslint.repair")
     py_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_conservative.py")
     mod = exec_blob(py_blob, MODULE)
+    salvage_blob = git_show_bytes(f"{PYTHON_COMMIT}:src/sesslint/repair/recipes_salvage.py")
+    exec_blob(salvage_blob, "sesslint.repair.recipes_salvage")
     assert_pin_modules()
     if mod.apply_duplicate_projection_removal.__module__ != MODULE:
         raise SystemExit("apply function is not the pin blob")
@@ -761,7 +743,7 @@ def dump(doc: Any, banned_payload: list[str]) -> str:
     text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     if "\r" in text or _SBP.search(text):
         raise SystemExit("refusing CR or sbp hash in JSON")
-    if "02694d5" in text or SEAM_REGION in text or SEAM_DETERMINISM in text or SEAM_CODEC in text:
+    if SEAM_REGION in text or SEAM_DETERMINISM in text or SEAM_CODEC in text:
         raise SystemExit("refusing banned sentence in JSON")
     if '"t": "bool"' in text:
         raise SystemExit("refusing a tagged bool in JSON")
@@ -802,6 +784,68 @@ def confirm_docs_and_abstention() -> None:
         raise SystemExit("pin disjoint removal test missing")
 
 
+def region_and_planner_vectors(mod: Any) -> list[dict[str, Any]]:
+    planner = sys.modules["sesslint.repair.planner"]
+    registry = sys.modules["sesslint.repair.registry"]
+    registry.clear_registry()
+    mod.register_all()
+    sys.modules["sesslint.repair.recipes_salvage"].register_all()
+    sys.modules["sesslint.repair.recipes_sl002"].register_all()
+    events = [
+        result_event("evt-r0", "h0", 0),
+        {"id": "evt-mid", "kind": "message", "seq": 1},
+        result_event("evt-r1", "h0", 2),
+    ]
+    step = planner.PlanStep(
+        seq=0,
+        recipe=RECIPE,
+        target_finding_fp="f0",
+        target_index=None,
+        params={"correlation_id": "corr-synthetic"},
+    )
+    region = mod.affected_region_duplicate_projection_removal(step, events)
+    p_synth = planner.plan(
+        [],
+        [{"id": "evt-synthetic", "kind": "message"}],
+        profile="neutral",
+        policy="conservative",
+    )
+    return [
+        {
+            "id": "affected_region_duplicate_projection_removal",
+            "construct": {
+                "type": "affected_region",
+                "fn": "affected_region_duplicate_projection_removal",
+                "entire_test": False,
+                "events": [tagged(ev) for ev in events],
+                "correlation_id": "corr-synthetic",
+            },
+            "expected": {
+                "mode": "region",
+                "unproven": require_bool("unproven", region.unproven),
+                "indices": sorted(region.indices),
+                "ids": sorted(region.ids),
+                "ranges": [list(r) for r in region.ranges],
+            },
+        },
+        {
+            "id": "planner_duplicate_projection_removal",
+            "construct": {
+                "type": "planner_case",
+                "fn": "plan",
+                "entire_test": False,
+            },
+            "expected": {
+                "mode": "plan",
+                "source_hash": p_synth.source_hash,
+                "fingerprint": p_synth.fingerprint,
+                "step_count": len(p_synth.steps),
+                "blocked_count": len(p_synth.blocked),
+            },
+        },
+    ]
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     confirm_docs_and_abstention()
@@ -818,9 +862,10 @@ def main() -> int:
     prove_bool_gap(mod)
     recipe = recipe_vector(mod)
     extras = extra_refusals(mod)
+    region_plan = region_and_planner_vectors(mod)
     if COVERED:
         raise SystemExit("covered map must stay empty")
-    vectors = [recipe, *extras]
+    vectors = [recipe, *extras, *region_plan]
     doc = {
         "schema": SCHEMA,
         "module": MODULE,
@@ -849,9 +894,9 @@ def main() -> int:
     provenance = {
         "contains_real_data": False,
         "description": (
-            "Synthetic duplicate-projection-removal parity. Refusal messages "
-            "come from the pinned blob. Fixture output, payload fingerprints, "
-            "and planner results stay uncovered. No fixture diff is stored."
+            "Synthetic duplicate-projection-removal parity. Refusal messages, "
+            "affected_region, and direct planner plans come from the pinned blob. "
+            "Payload-bearing fixture diffs stay out of content-free JSON."
         ),
         "generator": GENERATOR,
         "origin": "synthetic",

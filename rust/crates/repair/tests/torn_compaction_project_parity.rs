@@ -8,9 +8,7 @@ use model::canonical::{
     SessionEvent, CANONICAL_JSON_BYTES_UNAVAILABLE, NORMALIZE_CANONICAL_UNAVAILABLE,
 };
 use model::events::{EventField, EventMapping, EventValue, PYTHON_FLOAT_STR_UNREPRESENTABLE};
-use repair::planner::{
-    plan, PlanPolicy, PlanProfile, SourceHashEvent, HASHLIB_SHA256_UNAVAILABLE,
-};
+use repair::planner::{plan, PlanPolicy, PlanProfile, SourceHashEvent};
 use repair::recipes_salvage::{
     apply_torn_compaction_project, apply_torn_compaction_project_with_loss,
     recipe_torn_compaction_project, IndexValue, LossDelta, ParamMap, SalvageError, SalvageStep,
@@ -21,17 +19,17 @@ use std::path::{Path, PathBuf};
 const VECTORS_NAME: &str = "vectors.json";
 const PIN: &str = "02694d537104659df66cdd084354739f3cccc440";
 const PY_SHA: &str = "ad738eb553cf41d7630fa45223eaac3a21fe13c9b04d0b715f110d594fd92166";
-const EXPECTED_VECTOR_COUNT: usize = 17;
+const EXPECTED_VECTOR_COUNT: usize = 18;
 const EXPECTED_COVERED: usize = 1;
 const EXPECTED_NOT_APPLICABLE: usize = 23;
 const EXPECTED_VECTORS_SHA256: &str =
-    "4b7f7b2200cb34ebb37d0881693751a34f91bff418438390811ffb96588ed268";
+    "858b33acb55c285c00a7fcc744248aaa12440f19c678abbd4350207e97ff50d3";
 const TEST_FILE: &str = "tests/repair/test_recipes_salvage.py";
 const COVERED_TEST: &str =
     "tests/repair/test_recipes_salvage.py::test_torn_compaction_direct_apply_validation";
 const COVERED_VECTOR: &str = "torn_compaction_direct_apply_validation";
 const FN: &str = "apply_torn_compaction_project";
-const GAP_CANONICAL: &str = "GAP-torn-compaction-project-canonical";
+const GAP_API: &str = "GAP-torn-compaction-project-api";
 const GAP_COPY: &str = "GAP-torn-compaction-project-session-copy";
 const GAP_PAYLOAD: &str = "GAP-torn-compaction-project-payload";
 const GAP_BOOL: &str = "GAP-torn-compaction-project-bool";
@@ -48,11 +46,11 @@ const CONSERVATIVE_TEST: &str =
 const OPT_TEST: &str = "tests/repair/test_recipes_salvage.py::test_salvage_opt_in";
 const APPLICATIONS_TEST: &str =
     "tests/repair/test_recipes_salvage.py::test_salvage_recipe_applications";
-const CONSERVATIVE_NOTE: &str = "GAP-torn-compaction-project-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored.";
-const OPT_NOTE: &str = "GAP-torn-compaction-project-canonical blocks canonical_json_bytes. It is not a successful plan. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
-const APPLICATIONS_NOTE: &str = "GAP-torn-compaction-project-canonical blocks the plan. It is not a successful plan. GAP-torn-compaction-project-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-compaction-project-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-torn-compaction-project-sweep blocks the loss check. A successful project that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
+const CONSERVATIVE_NOTE: &str = "GAP-torn-compaction-project-api: fixture plan sweep is outside this recipe vector set. One fixture inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored.";
+const OPT_NOTE: &str = "GAP-torn-compaction-project-api: fixture plan sweep is outside this recipe vector set. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
+const APPLICATIONS_NOTE: &str = "GAP-torn-compaction-project-api: fixture plan-and-apply sweep is outside this recipe vector set. GAP-torn-compaction-project-session-copy blocks the kept SessionEvent. The pin succeeds. A rust seam while the pin succeeds is not coverage. That success is not replayed. GAP-torn-compaction-project-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. GAP-torn-compaction-project-sweep blocks the loss check. A successful project that also checks loss, plan, or canonical bytes is not covered by the event list alone. One recipe inside a sweep is not the whole test. No fixture fingerprint is hashed and no fixture diff is stored. No output bytes are stored.";
 const DIFFERENT_NOTE: &str = "different function from apply_torn_compaction_project";
-const VECTOR_IDS: [&str; 17] = [
+const VECTOR_IDS: [&str; 18] = [
     "recipe_torn_compaction_project",
     "torn_compaction_direct_apply_validation",
     "project_refusal_missing_index",
@@ -70,6 +68,7 @@ const VECTOR_IDS: [&str; 17] = [
     "project_ok_missing_index_falls_back",
     "project_ok_float_param_falls_back",
     "project_ok_leading_minority",
+    "planner_torn_compaction_project",
 ];
 
 #[derive(Debug, Clone)]
@@ -149,7 +148,7 @@ fn torn_compaction_project_parity_vectors() {
     let digest = sha256_hex(vectors_raw.as_bytes());
     assert_eq!(digest, EXPECTED_VECTORS_SHA256, "vectors.json sha256");
     for gap in [
-        GAP_CANONICAL,
+        GAP_API,
         GAP_COPY,
         GAP_PAYLOAD,
         GAP_BOOL,
@@ -243,9 +242,9 @@ fn torn_compaction_project_coverage_names_the_gaps() {
             assert!(!note.contains("0 diff"), "{test}");
         }
         if test == APPLICATIONS_TEST || test == OPT_TEST || test == CONSERVATIVE_TEST {
-            assert!(note.contains("not a successful plan"), "{test}");
+            assert!(note.contains("outside this recipe vector set"), "{test}");
             assert!(note.contains("no fixture diff"), "{test}");
-            assert!(note.contains(GAP_CANONICAL), "{test}");
+            assert!(note.contains(GAP_API), "{test}");
         }
         if test == APPLICATIONS_TEST {
             assert!(note.contains("pin succeeds"), "{test}");
@@ -324,19 +323,20 @@ fn torn_compaction_project_session_copy_and_plan_fail_closed() {
         &PlanPolicy::str_value("salvage"),
         true,
         None,
+    )
+    .expect("plan succeeds");
+    assert_eq!(planned.fingerprint().len(), 64);
+    assert!(planned.steps().is_empty());
+    assert!(planned.blocked().is_empty());
+    let plan_case = cases
+        .iter()
+        .find(|case| case.id == "planner_torn_compaction_project")
+        .expect("planner vector");
+    assert_eq!(
+        planned.fingerprint(),
+        string_field(&plan_case.expected, "fingerprint").expect("fingerprint")
     );
-    let err = match planned {
-        Ok(_) => panic!("plan returned Ok"),
-        Err(err) => err,
-    };
-    let text = err.to_string();
-    assert!(
-        text == HASHLIB_SHA256_UNAVAILABLE,
-        "{text}"
-    );
-    assert!(!text.contains("diff"), "{text}");
-    assert_ne!(text.len(), 64);
-    assert!(raw.contains(GAP_CANONICAL));
+    assert!(raw.contains(GAP_API));
     assert!(!raw.contains(CANONICAL_JSON_BYTES_UNAVAILABLE));
 }
 
@@ -539,8 +539,46 @@ fn assert_case(case: &VectorCase) {
         "apply_refusals" => assert_refusals(case),
         "apply_refusal" => assert_one_refusal(case),
         "apply_ok" => assert_ok(case),
+        "planner_case" => assert_planner(case),
         other => panic!("unsupported construct {other} in {}", case.id),
     }
+}
+
+fn assert_planner(case: &VectorCase) {
+    assert!(!bool_field(&case.construct, "entire_test").expect("entire_test"));
+    let planned = plan(
+        &[],
+        &[SourceHashEvent::Session(Box::new(SessionEvent::new(
+            "evt-session",
+            None,
+            0,
+            "2026-09-05T12:00:00Z",
+            "user",
+            "message",
+        )))],
+        &PlanProfile::str_value("neutral"),
+        None,
+        &PlanPolicy::str_value("salvage"),
+        true,
+        None,
+    )
+    .expect("plan succeeds");
+    assert_eq!(
+        planned.source_hash(),
+        string_field(&case.expected, "source_hash").expect("source_hash")
+    );
+    assert_eq!(
+        planned.fingerprint(),
+        string_field(&case.expected, "fingerprint").expect("fingerprint")
+    );
+    assert_eq!(
+        planned.steps().len(),
+        usize_field(&case.expected, "step_count").expect("step_count")
+    );
+    assert_eq!(
+        planned.blocked().len(),
+        usize_field(&case.expected, "blocked_count").expect("blocked_count")
+    );
 }
 
 fn assert_recipe(case: &VectorCase) {
@@ -861,7 +899,7 @@ fn assert_gap_list(obj: &[(String, JsonValue)]) {
     let gaps = array_field(obj, "known_parity_gaps").expect("known_parity_gaps");
     let mut saw = [false; 6];
     let names = [
-        GAP_CANONICAL,
+        GAP_API,
         GAP_COPY,
         GAP_PAYLOAD,
         GAP_BOOL,

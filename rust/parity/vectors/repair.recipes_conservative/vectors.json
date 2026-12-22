@@ -3,10 +3,8 @@
   "module": "sesslint.repair.recipes_conservative",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "recipes_conservative_py_sha256": "06c439a569ceb6aebad8bf4afa0c65a3a28c78819e14ecf1df66df11c73620c0",
-  "recipes_conservative_rs_sha256": "28bde31641473e6e70dc5a184b49b9ac7f91f7fc3122074229f68f25ac59b267",
-  "known_parity_gaps": [
-    "GAP-recipes-conservative-affected-region: Python affected_region_* returns sesslint.policy.abstention.AffectedRegion. Rust returns AffectedRegionUnavailable; parity asserts the seam only."
-  ],
+  "recipes_conservative_rs_sha256": "4dd65d02ca6b5f96bae83638722ee9a8da30356aaec67a1e41c794f20eb9c6d1",
+  "known_parity_gaps": [],
   "vectors": [
     {
       "id": "module_all_export_order",
@@ -605,6 +603,321 @@
           "mode": "precondition",
           "error_type": "PreconditionFailed",
           "message": "identical-duplicate-collapse: kind mismatch between 'tool_call' and 'tool_result'"
+        }
+      }
+    },
+    {
+      "id": "affected_region_matrix",
+      "construct": {
+        "type": "affected_region_matrix",
+        "cases": [
+          {
+            "fn": "affected_region_identical_duplicate_collapse",
+            "events": [
+              {
+                "id": "d1",
+                "kind": "message",
+                "content_hash": "h1"
+              },
+              {
+                "id": "d2",
+                "kind": "message",
+                "content_hash": "h1"
+              }
+            ],
+            "step": {
+              "seq": 0,
+              "recipe": "identical-duplicate-collapse",
+              "target_finding_fp": "f0",
+              "target_index": {
+                "t": "int",
+                "v": 0
+              },
+              "params": {
+                "t": "map",
+                "entries": []
+              }
+            }
+          },
+          {
+            "fn": "affected_region_proven_unique_parent_restore",
+            "events": [
+              {
+                "id": "root",
+                "kind": "message",
+                "seq": 0
+              },
+              {
+                "id": "child",
+                "kind": "message",
+                "seq": 1,
+                "parent_id": "missing"
+              }
+            ],
+            "step": {
+              "seq": 0,
+              "recipe": "proven-unique-parent-restore",
+              "target_finding_fp": "f0",
+              "target_index": {
+                "t": "int",
+                "v": 1
+              },
+              "params": {
+                "t": "map",
+                "entries": [
+                  [
+                    "parent_id",
+                    {
+                      "t": "str",
+                      "v": "root"
+                    }
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "fn": "affected_region_compaction_projection_reunion",
+            "events": [
+              {
+                "id": "c1",
+                "kind": "tool_call",
+                "correlation_id": "corr-1",
+                "seq": 0
+              },
+              {
+                "id": "b1",
+                "kind": "compaction_boundary",
+                "seq": 1
+              },
+              {
+                "id": "r1",
+                "kind": "tool_result",
+                "correlation_id": "corr-1",
+                "seq": 2
+              }
+            ],
+            "step": {
+              "seq": 0,
+              "recipe": "compaction-projection-reunion",
+              "target_finding_fp": "f0",
+              "target_index": {
+                "t": "int",
+                "v": 0
+              },
+              "params": {
+                "t": "map",
+                "entries": [
+                  [
+                    "correlation_id",
+                    {
+                      "t": "str",
+                      "v": "corr-1"
+                    }
+                  ],
+                  [
+                    "boundary_index",
+                    {
+                      "t": "int",
+                      "v": 1
+                    }
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "fn": "affected_region_duplicate_projection_removal",
+            "events": [
+              {
+                "id": "c1",
+                "kind": "tool_call",
+                "correlation_id": "corr-1",
+                "seq": 0
+              },
+              {
+                "id": "r1",
+                "kind": "tool_result",
+                "correlation_id": "corr-1",
+                "seq": 1,
+                "content_hash": "h1"
+              },
+              {
+                "id": "r2",
+                "kind": "tool_result",
+                "correlation_id": "corr-1",
+                "seq": 2,
+                "content_hash": "h1"
+              }
+            ],
+            "step": {
+              "seq": 0,
+              "recipe": "duplicate-projection-removal",
+              "target_finding_fp": "f0",
+              "target_index": {
+                "t": "int",
+                "v": 2
+              },
+              "params": {
+                "t": "map",
+                "entries": [
+                  [
+                    "result_indexes",
+                    {
+                      "t": "list",
+                      "items": [
+                        {
+                          "t": "int",
+                          "v": 1
+                        },
+                        {
+                          "t": "int",
+                          "v": 2
+                        }
+                      ]
+                    }
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "fn": "affected_region_identical_duplicate_drop",
+            "events": [
+              {
+                "id": "d1",
+                "kind": "message",
+                "content_hash": "h1"
+              },
+              {
+                "id": "d2",
+                "kind": "message",
+                "content_hash": "h1"
+              }
+            ],
+            "step": {
+              "seq": 0,
+              "recipe": "identical-duplicate-drop",
+              "target_finding_fp": "f0",
+              "target_index": {
+                "t": "int",
+                "v": 0
+              },
+              "params": {
+                "t": "map",
+                "entries": []
+              }
+            }
+          },
+          {
+            "fn": "affected_region_seq_renumber",
+            "events": [
+              {
+                "id": "a",
+                "kind": "message",
+                "seq": 5
+              }
+            ],
+            "step": {
+              "seq": 0,
+              "recipe": "seq-renumber",
+              "target_finding_fp": "f0",
+              "target_index": {
+                "t": "null"
+              },
+              "params": {
+                "t": "map",
+                "entries": []
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "mode": "comparable",
+        "pin": {
+          "rows": [
+            {
+              "fn": "affected_region_identical_duplicate_collapse",
+              "unproven": false,
+              "indices": [
+                0,
+                1
+              ],
+              "ids": [
+                "d1",
+                "d2"
+              ],
+              "ranges": [
+                [
+                  0,
+                  1
+                ]
+              ]
+            },
+            {
+              "fn": "affected_region_proven_unique_parent_restore",
+              "unproven": false,
+              "indices": [
+                0,
+                1
+              ],
+              "ids": [
+                "child",
+                "root"
+              ],
+              "ranges": []
+            },
+            {
+              "fn": "affected_region_compaction_projection_reunion",
+              "unproven": false,
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "ids": [
+                "b1",
+                "c1",
+                "r1"
+              ],
+              "ranges": [
+                [
+                  0,
+                  2
+                ]
+              ]
+            },
+            {
+              "fn": "affected_region_duplicate_projection_removal",
+              "unproven": false,
+              "indices": [
+                0,
+                1,
+                2
+              ],
+              "ids": [
+                "c1",
+                "r1",
+                "r2"
+              ],
+              "ranges": []
+            },
+            {
+              "fn": "affected_region_identical_duplicate_drop",
+              "unproven": true,
+              "indices": [],
+              "ids": [],
+              "ranges": []
+            },
+            {
+              "fn": "affected_region_seq_renumber",
+              "unproven": false,
+              "indices": [],
+              "ids": [],
+              "ranges": []
+            }
+          ]
         }
       }
     }

@@ -16,35 +16,27 @@ from pathlib import Path
 from typing import Any, Final
 
 SCHEMA = "sesslint.parity-module-vectors/v1"
-PYTHON_COMMIT = "e91d50b2ecea57ef4dd900e3b0b87b14946e847e"
+PYTHON_COMMIT = "02694d537104659df66cdd084354739f3cccc440"
 WRITEBACK_PY_SHA256 = (
     "b03898de0ad01063e56535a345dad5e2a8d9c36988d74560a213b1094f05b31d"
 )
 WRITEBACK_RS_SHA256 = (
-    "5da293060ede3fc4fe2acfdbfa33b75be77da599238acfc402d1beb771f41e79"
+    "db94ebafbdc8ec812a826409a8a6e7169196fe02711a0c2e2670858c9ce9788a"
 )
 MODULE = "sesslint.repair.writeback"
-HASHLIB_SEAM = "hashlib.sha256 is not available"
-CANONICAL_SEAM = "sesslint._canonical_codec.canonical_json_bytes is not available"
 
 KNOWN_PARITY_GAPS: Final[tuple[str, ...]] = (
-    "GAP-writeback-hashlib: Python hashes emitted bytes with hashlib.sha256 for "
-    "ProjectionSummary; Rust returns hashlib.sha256 is not available and does not "
-    "construct ProjectionSummary.",
-    "GAP-writeback-canonical-record-hash: When source_record_hash is non-empty and the "
-    "line parses, Python recomputes canonical_bytes and compares; Rust returns "
-    "sesslint._canonical_codec.canonical_json_bytes is not available without hashing.",
-    "GAP-writeback-r4-record-drift: Python R4 after a successful re-parse compares "
-    "recomputed sha256 to stored hash (record hash drift message); Rust does not "
-    "perform that comparison after the canonical seam.",
-    "GAP-writeback-r3-with-record-hash: Python R3 on a later line while earlier lines "
-    "carry source_record_hash; Rust stops at canonical_json_bytes on the first hashed "
-    "line and does not reach line-level R3.",
     "GAP-writeback-api-integration: tests/repair/test_writeback.py api.repair and "
     "api.verify paths are outside repair::writeback.",
 )
 
 COVERED_BY_VECTORS: Final[dict[str, str]] = {
+    "tests/repair/test_writeback.py::test_writeback_identity_passthrough": (
+        "identity_passthrough"
+    ),
+    "tests/repair/test_writeback.py::test_writeback_drops_line_when_all_events_dropped": (
+        "drops_line_when_all_events_dropped"
+    ),
     "tests/repair/test_writeback.py::test_writeback_refuses_unsupported_format_r6": (
         "refuses_unsupported_format_r6"
     ),
@@ -54,8 +46,23 @@ COVERED_BY_VECTORS: Final[dict[str, str]] = {
     "tests/repair/test_writeback.py::test_writeback_refuses_synthesized_event_r1": (
         "refuses_synthesized_event_r1"
     ),
+    "tests/repair/test_writeback.py::test_writeback_refuses_rewritten_event_r3": (
+        "refuses_rewritten_event_r3"
+    ),
+    "tests/repair/test_writeback.py::test_writeback_refuses_source_drift_r4": (
+        "refuses_source_drift_r4"
+    ),
     "tests/repair/test_writeback.py::test_writeback_refuses_reorder_r5": (
         "refuses_reorder_r5"
+    ),
+    "tests/repair/test_writeback.py::test_single_jsonl_record_and_interior_cr_are_preserved": (
+        "preserves_interior_cr_parametrize"
+    ),
+    "tests/repair/test_writeback.py::test_writeback_drop_lines_discards_torn_record": (
+        "drop_lines_discards_torn_record"
+    ),
+    "tests/repair/test_writeback.py::test_writeback_keeps_uninterpreted_lines": (
+        "keeps_uninterpreted_lines"
     ),
 }
 
@@ -299,14 +306,8 @@ def emit_construct(
             "message": str(exc),
             "pin": {"mode": "refusal", "reason": exc.reason},
         }
-    seam = (
-        CANONICAL_SEAM
-        if events_have_nonempty_record_hash(source_events)
-        else HASHLIB_SEAM
-    )
     return {
-        "mode": "rust_seam",
-        "seam": seam,
+        "mode": "comparable",
         "pin": {
             "mode": "success",
             "emitted_b64": b64(out),
@@ -630,6 +631,60 @@ def build_vectors(writeback: Any, claude: Any, canonical: Any, errors: Any) -> l
         }
     )
 
+    import dataclasses  # noqa: WPS433
+
+    rewritten_last = dataclasses.replace(events_basic[-1], id="synthetic-rewritten-r3")
+    out_r3 = [*events_basic[:-1], rewritten_last]
+    vectors.append(
+        {
+            "id": "refuses_rewritten_event_r3",
+            "construct": {
+                "type": "emit_vendor_bytes",
+                "source_b64": b64(src_basic),
+                "source_events": [event_dict(e) for e in events_basic],
+                "output_events": [event_dict(e) for e in out_r3],
+                "emit_format": "claude-code-jsonl",
+                "drop_lines": None,
+            },
+            "expected": emit_construct(
+                writeback,
+                errors,
+                source=src_basic,
+                source_events=events_basic,
+                output_events=out_r3,
+                emit_format="claude-code-jsonl",
+            ),
+        }
+    )
+
+    first_nl = src_basic.find(b"\n")
+    first_obj = json.loads(src_basic[:first_nl].decode("utf-8"))
+    first_obj["synthetic_drift"] = True
+    drifted_src = (
+        json.dumps(first_obj, separators=(",", ":")).encode("utf-8") + src_basic[first_nl:]
+    )
+    vectors.append(
+        {
+            "id": "refuses_source_drift_r4",
+            "construct": {
+                "type": "emit_vendor_bytes",
+                "source_b64": b64(drifted_src),
+                "source_events": [event_dict(e) for e in events_basic],
+                "output_events": [event_dict(e) for e in events_basic],
+                "emit_format": "claude-code-jsonl",
+                "drop_lines": None,
+            },
+            "expected": emit_construct(
+                writeback,
+                errors,
+                source=drifted_src,
+                source_events=events_basic,
+                output_events=events_basic,
+                emit_format="claude-code-jsonl",
+            ),
+        }
+    )
+
     return vectors
 
 
@@ -761,6 +816,24 @@ def main() -> int:
     }
     (out_dir / "coverage.json").write_text(
         json.dumps(coverage_doc, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    provenance = {
+        "contains_real_data": False,
+        "description": (
+            "Synthetic sesslint.repair.writeback parity (emit_vendor_bytes "
+            "refusals R1-R6, canonical record-hash verification, and ProjectionSummary)."
+        ),
+        "generator": "rust/parity/vectors/repair.writeback/generate",
+        "origin": "synthetic",
+        "python_commit": PYTHON_COMMIT,
+        "known_parity_gaps": list(KNOWN_PARITY_GAPS),
+    }
+    prov_payload = json.dumps(provenance, indent=2, ensure_ascii=False) + "\n"
+    scan_committed_text(prov_payload)
+    (out_dir / "PROVENANCE.json").write_text(
+        prov_payload,
         encoding="utf-8",
         newline="\n",
     )

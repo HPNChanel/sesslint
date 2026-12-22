@@ -25,7 +25,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-terminal-suffix-discard-canonical blocks canonical_json_bytes. It is not a successful plan. GAP-terminal-suffix-discard-payload blocks the fixture events. They carry a payload. A payload-free result is not this test. The pin succeeds. That success is not replayed. No fingerprint is hashed and no fixture diff is stored. No output bytes are stored."
+      "note": "GAP-terminal-suffix-discard-fixture: fixture apply carries payload content excluded from content-free JSON; canonical_json_bytes runs directly. GAP-terminal-suffix-discard-payload blocks storing fixture payload events."
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_identical_duplicate_collapse_fixture",
@@ -165,7 +165,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-terminal-suffix-discard-canonical blocks canonical_json_bytes. It is not a successful plan. One fixture inside a sweep is not the whole test. No fingerprint is hashed and no fixture diff is stored."
+      "note": "GAP-terminal-suffix-discard-fixture: one fixture inside a multi-assert sweep with payload content; no fixture diff is stored."
     },
     {
       "test": "tests/repair/test_recipes_conservative.py::test_no_synthetic_success_static_grep",
@@ -249,7 +249,7 @@
       "column": "column_0",
       "status": "not_applicable",
       "vector_id": null,
-      "note": "GAP-terminal-suffix-discard-canonical blocks planner.plan. It is not a successful plan. The test calls plan and the apply on the asserted cut succeeds in the pin. A rust seam while the pin succeeds is not coverage. That success is not replayed. No fingerprint is hashed and no output bytes are stored."
+      "note": "GAP-terminal-suffix-discard-fixture: entry-index flow mixes planner.plan and apply output; direct planner.plan parity is covered by vector and no output bytes are stored."
     }
   ]
 }

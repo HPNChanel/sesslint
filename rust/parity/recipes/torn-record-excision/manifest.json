@@ -3,13 +3,13 @@
   "module": "sesslint.repair.recipes_salvage",
   "recipe": "torn-record-excision",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
-  "recipes_salvage_rs_sha256": "7d4e52fda15fbdc6a5d4b131ef01138132f9026553d26cf5798c479be8f7b584",
-  "vector_count": 6,
-  "vectors_sha256": "419d36a6cf323741e9ebbcb4143ef6f65bdf06ea76261edfd4a7b2caed93fbaf",
+  "recipes_salvage_rs_sha256": "2819164642babf27bedb21a5c4160278177e369c68a0b6b05c2743101ef9b672",
+  "vector_count": 7,
+  "vectors_sha256": "3548eb9ea5deb5c07b2aa186c362510b8039cfb0ff38427cf974aea6402661b6",
   "generator": "rust/parity/recipes/torn-record-excision/generate",
   "known_parity_gaps": [
-    "GAP-torn-record-excision-affected-region: RECIPE_TORN_RECORD_EXCISION.affected_region is absent. This set does not construct sesslint.policy.abstention.AffectedRegion and does not cover a region row.",
-    "GAP-torn-record-excision-planner: planner.plan and api.repair are not executed. A missing canonical codec call is not a successful plan. No fingerprint is hashed and no fixture diff is stored.",
-    "GAP-torn-record-excision-session-copy: the apply validation test copies SessionEvent records inside a multi-assert sweep. That success is not replayed as Ok. One refusal inside the sweep is not the whole test."
+    "GAP-torn-record-excision-affected-region: RECIPE_TORN_RECORD_EXCISION.affected_region is absent. Neither Python nor Rust defines affected_region for SL001.",
+    "GAP-torn-record-excision-api: api.repair E2E file write-back lives outside crate repair; planner.plan and canonical hashing execute directly and are covered by vectors.",
+    "GAP-torn-record-excision-session-copy: the apply validation test mixes SessionEvent payload copy with a multi-assert refusal sweep; apply succeeds on SessionEvent and refuses unsafe params."
   ]
 }

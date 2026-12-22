@@ -5,6 +5,6 @@
   "origin": "synthetic",
   "python_commit": "02694d537104659df66cdd084354739f3cccc440",
   "known_parity_gaps": [
-    "GAP-repair-executor-import-stops: execute after the step cap, load_session_source for an existing file, and load_source_for_format import sesslint.adapters.load. Rust stops at compute_plan_fingerprint, snapshot_input, or is_vendor_format seams."
+    "GAP-repair-executor-downstream-io: snapshot_input, is_vendor_format, and compute_plan_fingerprint seams are closed; canonical stream event iteration stops at sesslint.io.iter_events (downstream scan crate) and partial header schema check order follows model::canonical::parse_session_header."
   ]
 }
